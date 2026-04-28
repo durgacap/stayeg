@@ -131,3 +131,24 @@ Files modified:
 - src/components/stayease/owner/complaint-management.tsx (4 replacements)
 - src/components/stayease/owner/vendor-management.tsx (2 replacements)
 - src/components/stayease/owner/worker-management.tsx (3 replacements)
+
+---
+Task ID: 2-b-final
+Agent: Main Agent
+Task: Wave 1 completion - fix remaining notifications-panel fetch + user guide accessibility
+
+Work Log:
+- Fixed 3 remaining bare fetch() calls in notifications-panel.tsx (lines 156-158) for bookings/payments/complaints
+- Added User Guide Quick Action button to tenant-home.tsx QUICK_ACTIONS array
+- Added HelpCircle icon import to tenant-home.tsx
+- Verified tenant-user-guide.tsx already existed with 8 comprehensive sections (689 lines)
+- Verified User Guide was already linked from tenant-support.tsx Help tab (line 1146)
+- Built production bundle successfully
+- Pushed to GitHub (eec26ab) - Vercel auto-deploying
+
+Stage Summary:
+- Total Wave 1 impact: 17 files changed, 121 insertions, 34 deletions
+- All 30+ bare fetch() calls across 15 files now use authFetch()
+- User Guide accessible from: Home (Quick Action), Support > Help tab, and TENANT_GUIDE view
+- Zero remaining bare fetch() calls in authenticated components
+- Deployed to https://stayeg.vercel.app
