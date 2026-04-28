@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Star,
@@ -23,89 +23,29 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Slider } from '@/components/ui/slider';
 import { Progress } from '@/components/ui/progress';
 import { toast } from '@/lib/toast';
-import { BADGE, AVATARS } from '@/lib/constants';
-import type { Review } from '@/lib/types';
+import { BADGE } from '@/lib/constants';
+import { authFetch } from '@/lib/api-client';
+import { useAppStore } from '@/store/use-app-store';
 import { fadeIn, scaleIn, staggerContainer, staggerItem } from '@/lib/animations';
 
-// ---- MOCK DATA ----
+// ---- Types (matches API response, mapped to camelCase) ----
 
-const MOCK_REVIEWS: Review[] = [
-  {
-    id: 'r1',
-    pgId: 'pg1',
-    userId: 'u1',
-    userName: 'Arjun K.',
-    userAvatar: AVATARS[0],
-    rating: 5,
-    comment: 'Absolutely fantastic PG! The rooms are spacious, clean, and well-maintained. The food quality is excellent and the warden is very supportive. WiFi is super fast which is great for work-from-home. Highly recommended for anyone looking for a premium stay in Koramangala.',
-    cleanliness: 5,
-    safety: 5,
-    valueForMoney: 4,
-    amenities: 5,
-    management: 5,
-    createdAt: '2025-01-10T14:30:00Z',
-  },
-  {
-    id: 'r2',
-    pgId: 'pg1',
-    userId: 'u2',
-    userName: 'Priya M.',
-    userAvatar: AVATARS[1],
-    rating: 4,
-    comment: 'Good PG overall. The location is perfect - close to metro and many restaurants. Rooms are decent but could be a bit bigger. The common area is nicely maintained. Food is average but they do offer variety. Security is top-notch with CCTV and guards 24/7.',
-    cleanliness: 4,
-    safety: 5,
-    valueForMoney: 3,
-    amenities: 4,
-    management: 4,
-    createdAt: '2025-01-05T09:15:00Z',
-  },
-  {
-    id: 'r3',
-    pgId: 'pg1',
-    userId: 'u3',
-    userName: 'Rahul S.',
-    userAvatar: AVATARS[2],
-    rating: 4,
-    comment: 'Been staying here for 6 months now and it has been a great experience. The management is responsive to complaints and fixes issues quickly. The gym is well-equipped and the laundry service is reliable. Only downside is the water pressure in bathrooms could be better.',
-    cleanliness: 4,
-    safety: 4,
-    valueForMoney: 4,
-    amenities: 4,
-    management: 5,
-    createdAt: '2024-12-28T18:45:00Z',
-  },
-  {
-    id: 'r4',
-    pgId: 'pg1',
-    userId: 'u4',
-    userName: 'Sneha R.',
-    userAvatar: AVATARS[3],
-    rating: 5,
-    comment: 'Best PG I have stayed in Bangalore! The owner genuinely cares about tenants. They organized a Diwali party and monthly game nights which makes it feel like a community. The study room is a huge plus for students. AC works perfectly even in summer.',
-    cleanliness: 5,
-    safety: 5,
-    valueForMoney: 5,
-    amenities: 5,
-    management: 5,
-    createdAt: '2024-12-20T11:00:00Z',
-  },
-  {
-    id: 'r5',
-    pgId: 'pg1',
-    userId: 'u5',
-    userName: 'Meera J.',
-    userAvatar: AVATARS[4],
-    rating: 3,
-    comment: 'Decent PG for the price point. The location is good and safety is maintained well. However, the food quality has declined in the last couple of months. The WiFi sometimes drops during peak hours. Management should look into these issues.',
-    cleanliness: 3,
-    safety: 4,
-    valueForMoney: 3,
-    amenities: 3,
-    management: 3,
-    createdAt: '2024-12-15T16:20:00Z',
-  },
-];
+interface ReviewData {
+  id: string;
+  pgId: string;
+  userId: string;
+  userName: string;
+  userAvatar?: string;
+  rating: number;
+  comment: string;
+  cleanliness: number;
+  safety: number;
+  valueForMoney: number;
+  amenities: number;
+  management: number;
+  helpfulCount: number;
+  createdAt: string;
+}
 
 const CATEGORY_LABELS = [
   { key: 'cleanliness' as const, label: 'Cleanliness' },
@@ -118,10 +58,11 @@ const CATEGORY_LABELS = [
 // ---- COMPONENT ----
 
 export default function RatingsReviews({ pgId }: { pgId: string }) {
+  const currentUser = useAppStore((s) => s.currentUser);
+
+  const [reviews, setReviews] = useState<ReviewData[]>([]);
+  const [isLoadingReviews, setIsLoadingReviews] = useState(true);
   const [expandedReview, setExpandedReview] = useState<string | null>(null);
-  const [helpfulCounts, setHelpfulCounts] = useState<Record<string, number>>({
-    r1: 24, r2: 12, r3: 8, r4: 31, r5: 5,
-  });
   const [helpfulClicked, setHelpfulClicked] = useState<Record<string, boolean>>({});
 
   // Write review state
@@ -139,9 +80,47 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
 
+  // Fetch reviews from API
+  const fetchReviews = useCallback(async () => {
+    try {
+      setIsLoadingReviews(true);
+      const res = await authFetch(`/api/reviews?pgId=${pgId}`);
+      if (!res.ok) {
+        console.error('Failed to fetch reviews:', res.status);
+        return;
+      }
+      const data = await res.json();
+      // Map snake_case API response to camelCase for the component
+      const mapped: ReviewData[] = (data || []).map((r: Record<string, unknown>) => ({
+        id: r.id,
+        pgId: r.pg_id,
+        userId: r.user_id || '',
+        userName: (r.users as Record<string, string> | null)?.name || 'Anonymous User',
+        userAvatar: (r.users as Record<string, string> | null)?.avatar || undefined,
+        rating: r.rating,
+        comment: r.comment,
+        cleanliness: r.cleanliness,
+        safety: r.safety,
+        valueForMoney: r.value_for_money,
+        amenities: r.amenities,
+        management: r.management,
+        helpfulCount: r.helpful_count || 0,
+        createdAt: r.created_at,
+      }));
+      setReviews(mapped);
+    } catch (error) {
+      console.error('Error fetching reviews:', error);
+    } finally {
+      setIsLoadingReviews(false);
+    }
+  }, [pgId]);
+
+  useEffect(() => {
+    fetchReviews();
+  }, [fetchReviews]);
+
   // Computed stats
   const stats = useMemo(() => {
-    const reviews = MOCK_REVIEWS;
     const totalReviews = reviews.length;
     const avgRating = totalReviews > 0
       ? reviews.reduce((sum, r) => sum + r.rating, 0) / totalReviews
@@ -170,20 +149,33 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
     }));
 
     return { totalReviews, avgRating, avgCategories, distribution };
-  }, []);
+  }, [reviews]);
 
-  const handleHelpful = (reviewId: string) => {
+  const handleHelpful = async (reviewId: string) => {
     if (helpfulClicked[reviewId]) return;
-    setHelpfulCounts((prev) => ({ ...prev, [reviewId]: (prev[reviewId] || 0) + 1 }));
-    setHelpfulClicked((prev) => ({ ...prev, [reviewId]: true }));
-    toast.success('Thanks for your feedback!');
+
+    try {
+      const res = await authFetch(`/api/reviews/${reviewId}/helpful`, { method: 'PATCH' });
+      if (res.ok) {
+        setHelpfulClicked((prev) => ({ ...prev, [reviewId]: true }));
+        // Update helpful count in local state
+        setReviews((prev) =>
+          prev.map((r) =>
+            r.id === reviewId ? { ...r, helpfulCount: r.helpfulCount + 1 } : r
+          )
+        );
+        toast.success('Thanks for your feedback!');
+      }
+    } catch (error) {
+      console.error('Error marking helpful:', error);
+    }
   };
 
   const handleReport = () => {
     toast.info('Report submitted. Our team will review this review.');
   };
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (overallRating === 0) {
       toast.error('Please select an overall rating');
       return;
@@ -194,10 +186,36 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
     }
 
     setIsSubmittingReview(true);
-    setTimeout(() => {
+    try {
+      const res = await authFetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pgId,
+          userId: currentUser?.id || null,
+          rating: overallRating,
+          cleanliness: categoryRatings.cleanliness,
+          safety: categoryRatings.safety,
+          valueForMoney: categoryRatings.valueForMoney,
+          amenities: categoryRatings.amenities,
+          management: categoryRatings.management,
+          comment: reviewText,
+        }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        toast.error(err.error || 'Failed to submit review');
+        setIsSubmittingReview(false);
+        return;
+      }
+
       setIsSubmittingReview(false);
       setShowConfetti(true);
       toast.success('Review submitted successfully! Thank you for your feedback.');
+
+      // Refresh reviews
+      fetchReviews();
 
       setTimeout(() => {
         setShowConfetti(false);
@@ -212,7 +230,11 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
           management: 3,
         });
       }, 2000);
-    }, 1500);
+    } catch (error) {
+      console.error('Error submitting review:', error);
+      toast.error('Failed to submit review');
+      setIsSubmittingReview(false);
+    }
   };
 
   const formatStar = (rating: number) => {
@@ -479,106 +501,129 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
         className="space-y-3"
       >
         <h3 className="text-base font-semibold text-foreground">
-          Recent Reviews ({MOCK_REVIEWS.length})
+          Recent Reviews ({reviews.length})
         </h3>
 
-        {MOCK_REVIEWS.map((review, index) => {
-          const isExpanded = expandedReview === review.id;
-          const isLong = review.comment.length > 200;
+        {isLoadingReviews ? (
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-8 text-center">
+              <motion.div
+                animate={{ rotate: 360 }}
+                transition={{ repeat: Infinity, duration: 1 }}
+                className="inline-block"
+              >
+                <MessageSquare className="size-6 text-brand-teal" />
+              </motion.div>
+              <p className="text-sm text-muted-foreground mt-2">Loading reviews...</p>
+            </CardContent>
+          </Card>
+        ) : reviews.length === 0 ? (
+          <Card className="border-0 shadow-sm">
+            <CardContent className="p-8 text-center">
+              <MessageSquare className="size-8 text-muted-foreground mx-auto" />
+              <p className="text-sm text-muted-foreground mt-2">No reviews yet</p>
+              <p className="text-xs text-muted-foreground mt-1">Be the first to share your experience!</p>
+            </CardContent>
+          </Card>
+        ) : (
+          reviews.map((review, index) => {
+            const isExpanded = expandedReview === review.id;
+            const isLong = review.comment.length > 200;
 
-          return (
-            <motion.div
-              key={review.id}
-              variants={staggerItem}
-              transition={{ delay: index * 0.05 }}
-            >
-              <Card className="border-0 shadow-sm">
-                <CardContent className="p-4">
-                  {/* Header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <Avatar className="size-10 ring-2 ring-brand-teal/10">
-                        <AvatarImage src={review.userAvatar} alt={review.userName} />
-                        <AvatarFallback className="bg-brand-teal/10 text-brand-teal text-sm font-semibold">
-                          {review.userName.charAt(0)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-semibold text-foreground">
-                            {review.userName}
+            return (
+              <motion.div
+                key={review.id}
+                variants={staggerItem}
+                transition={{ delay: index * 0.05 }}
+              >
+                <Card className="border-0 shadow-sm">
+                  <CardContent className="p-4">
+                    {/* Header */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar className="size-10 ring-2 ring-brand-teal/10">
+                          <AvatarImage src={review.userAvatar} alt={review.userName} />
+                          <AvatarFallback className="bg-brand-teal/10 text-brand-teal text-sm font-semibold">
+                            {review.userName.charAt(0)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-semibold text-foreground">
+                              {review.userName}
+                            </p>
+                            {review.rating >= 5 && (
+                              <Badge className={`${BADGE.green} text-[10px] border-0 px-1.5 py-0`}>
+                                Top Reviewer
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {formatDate(review.createdAt)}
                           </p>
-                          {review.rating >= 5 && (
-                            <Badge className={`${BADGE.green} text-[10px] border-0 px-1.5 py-0`}>
-                              Top Reviewer
-                            </Badge>
-                          )}
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {formatDate(review.createdAt)}
-                        </p>
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {renderStars(review.rating, 'sm')}
                       </div>
                     </div>
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      {renderStars(review.rating, 'sm')}
+
+                    {/* Review Text */}
+                    <div className="mt-3">
+                      <p className="text-sm text-foreground/90 leading-relaxed">
+                        {isExpanded || !isLong
+                          ? review.comment
+                          : review.comment.slice(0, 200) + '...'}
+                      </p>
+                      {isLong && (
+                        <button
+                          onClick={() => setExpandedReview(isExpanded ? null : review.id)}
+                          className="text-xs text-brand-teal hover:underline mt-1 font-medium"
+                        >
+                          {isExpanded ? 'Show less' : 'Read more'}
+                        </button>
+                      )}
                     </div>
-                  </div>
 
-                  {/* Review Text */}
-                  <div className="mt-3">
-                    <p className="text-sm text-foreground/90 leading-relaxed">
-                      {isExpanded || !isLong
-                        ? review.comment
-                        : review.comment.slice(0, 200) + '...'}
-                    </p>
-                    {isLong && (
+                    {/* Category Breakdown */}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {CATEGORY_LABELS.map((cat) => (
+                        <span
+                          key={cat.key}
+                          className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground"
+                        >
+                          {cat.label}: {review[cat.key]}/5
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Actions */}
+                    <div className="mt-3 flex items-center gap-3">
                       <button
-                        onClick={() => setExpandedReview(isExpanded ? null : review.id)}
-                        className="text-xs text-brand-teal hover:underline mt-1 font-medium"
+                        onClick={() => handleHelpful(review.id)}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                          helpfulClicked[review.id]
+                            ? 'bg-brand-teal/10 text-brand-teal'
+                            : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                        }`}
                       >
-                        {isExpanded ? 'Show less' : 'Read more'}
+                        <ThumbsUp className={`size-3 ${helpfulClicked[review.id] ? 'fill-brand-teal' : ''}`} />
+                        Helpful ({review.helpfulCount || 0})
                       </button>
-                    )}
-                  </div>
-
-                  {/* Category Breakdown */}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {CATEGORY_LABELS.map((cat) => (
-                      <span
-                        key={cat.key}
-                        className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground"
+                      <button
+                        onClick={handleReport}
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground hover:bg-red-50 hover:text-red-600 transition-colors"
                       >
-                        {cat.label}: {review[cat.key]}/5
-                      </span>
-                    ))}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="mt-3 flex items-center gap-3">
-                    <button
-                      onClick={() => handleHelpful(review.id)}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
-                        helpfulClicked[review.id]
-                          ? 'bg-brand-teal/10 text-brand-teal'
-                          : 'bg-muted text-muted-foreground hover:bg-muted/80'
-                      }`}
-                    >
-                      <ThumbsUp className={`size-3 ${helpfulClicked[review.id] ? 'fill-brand-teal' : ''}`} />
-                      Helpful ({helpfulCounts[review.id] || 0})
-                    </button>
-                    <button
-                      onClick={handleReport}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground hover:bg-red-50 hover:text-red-600 transition-colors"
-                    >
-                      <Flag className="size-3" />
-                      Report
-                    </button>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          );
-        })}
+                        <Flag className="size-3" />
+                        Report
+                      </button>
+                    </div>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            );
+          })
+        )}
       </motion.div>
     </div>
   );

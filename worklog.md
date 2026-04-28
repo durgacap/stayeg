@@ -152,3 +152,80 @@ Stage Summary:
 - User Guide accessible from: Home (Quick Action), Support > Help tab, and TENANT_GUIDE view
 - Zero remaining bare fetch() calls in authenticated components
 - Deployed to https://stayeg.vercel.app
+
+---
+Task ID: 2a
+Agent: Make Nearby Services page real and contextual
+Task: Replace hardcoded fake data and fake SVG map with real PG-aware data and Google Maps embed
+
+Work Log:
+- Read existing nearby-services.tsx (296 lines) - had hardcoded Bangalore places, fake SVG map placeholder, no data fetching
+- Added imports: useState, useEffect, authFetch, useAppStore, PG type
+- Added new icons: Building2, ExternalLink (removed unused Loader2)
+- Created GoogleMapEmbed component replacing BangaloreMapPlaceholder - uses Google Maps Embed API with PG address/name as search query
+- Map includes PG location badge overlay and "Open in Maps" link
+- Added state management: activePG, loading, noBooking
+- useEffect fetches active PG from: selectedPG (store) → active booking lookup via /api/bookings?userId= → /api/pgs/{pgId}
+- Created buildPopularPlaces() function: parses PG amenities JSON, maps amenity names to relevant nearby service suggestions with Google Maps URLs, always includes essential places (metro, hospital, restaurant, mall, park)
+- Service category cards now onClick → open Google Maps search for that service near the PG location
+- Added LoadingState skeleton with animated pulse placeholders matching page layout
+- Added EmptyState when no active booking found (shows Building2 icon + message)
+- Header subtitle now shows active PG name dynamically
+- All existing styling, animations, color scheme, and layout preserved exactly
+
+Stage Summary:
+- 1 file modified: src/components/stayease/tenant/nearby-services.tsx
+- Fake SVG map → real Google Maps embed (contextual to PG address)
+- Hardcoded places → dynamic based on PG amenities + location
+- Service cards → functional Google Maps links
+- Added loading skeleton + empty state for no active booking
+- NEARBY_SERVICES constant unchanged (still used as service category template)
+- All framer-motion animations preserved
+
+---
+Task ID: 2b
+Agent: Create reviews Supabase table and API endpoint
+Task: Create reviews table migration, API routes, and convert ratings-reviews component from mock to real API
+
+Work Log:
+- Created SQL migration: supabase/migrations/004_create_reviews_table.sql
+  - reviews table with 14 columns (id, pg_id, user_id, 6 category ratings, comment, helpful_count, is_flagged, timestamps)
+  - Foreign keys to pgs(id) CASCADE and users(id) SET NULL
+  - CHECK constraints on all rating fields (1-5)
+  - Indexes on pg_id, user_id, created_at DESC
+  - RLS enabled with 3 policies (public read, authenticated insert, owner/admin update)
+  - update_pg_rating() trigger function + 3 triggers (insert, update-when-changed, delete)
+  - Triggers auto-recalculate pgs.rating and pgs.total_reviews on review changes
+- Created API route: src/app/api/reviews/route.ts
+  - GET /api/reviews?pgId=xxx — fetches reviews with joined user name/avatar, ordered by created_at DESC, limited to 50
+  - POST /api/reviews — creates review with validation (rating 1-5, comment required, max 2000 chars), handles 23505 duplicate
+  - PATCH handler in route.ts (also available at [id]/helpful)
+- Created helpful route: src/app/api/reviews/[id]/helpful/route.ts
+  - PATCH /api/reviews/[id]/helpful — increments helpful_count atomically via supabase.raw('helpful_count + 1')
+- Created migration endpoint: src/app/api/reviews/migrate/route.ts
+  - POST /api/reviews/migrate — runs table+index+RLS+policy creation via exec_sql, creates trigger function and 3 triggers with duplicate_object exception handling
+- Rewrote ratings-reviews.tsx to use real API:
+  - Removed MOCK_REVIEWS constant (5 hardcoded reviews) and AVATARS/Review type imports
+  - Added ReviewData interface matching API response (with helpfulCount field)
+  - Added authFetch + useAppStore imports, useEffect/useCallback for data fetching
+  - fetchReviews() maps snake_case API response to camelCase (pg_id→pgId, value_for_money→valueForMoney, users.name→userName, etc.)
+  - handleHelpful() → PATCH /api/reviews/${reviewId}/helpful with authFetch, updates local state
+  - handleSubmitReview() → POST /api/reviews with authFetch, sends currentUser.id as userId, refetches reviews on success
+  - Added loading skeleton spinner during review fetch
+  - Added "No reviews yet" empty state with MessageSquare icon
+  - helpful counts now come from API (review.helpfulCount) instead of hardcoded Record
+  - All UI, animations, colors, layout preserved exactly (confetti, stagger, sliders, stars, badges)
+  - setTimeout only kept for confetti dismissal animation (2s after success), not for fake API delay
+- Verified: zero MOCK_REVIEWS references remain in entire src/ directory
+
+Stage Summary:
+- 4 new files created:
+  - supabase/migrations/004_create_reviews_table.sql
+  - src/app/api/reviews/route.ts (GET/POST/PATCH)
+  - src/app/api/reviews/[id]/helpful/route.ts (PATCH)
+  - src/app/api/reviews/migrate/route.ts (POST)
+- 1 file rewritten: src/components/stayease/tenant/ratings-reviews.tsx (mock → real API)
+- Reviews table design: 14 columns, 3 indexes, RLS with 3 policies, auto-rating triggers on pgs table
+- API endpoints: 4 total (GET list, POST create, PATCH helpful, POST migrate)
+- Component now fully functional with real Supabase data — loading, empty, populated states all handled
+- Migration must be run via POST /api/reviews/migrate or by executing the SQL file in Supabase dashboard
