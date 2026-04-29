@@ -155,7 +155,11 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
     if (helpfulClicked[reviewId]) return;
 
     try {
-      const res = await authFetch(`/api/reviews/${reviewId}/helpful`, { method: 'PATCH' });
+      const res = await authFetch(`/api/reviews`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: reviewId, action: 'helpful' }),
+      });
       if (res.ok) {
         setHelpfulClicked((prev) => ({ ...prev, [reviewId]: true }));
         // Update helpful count in local state

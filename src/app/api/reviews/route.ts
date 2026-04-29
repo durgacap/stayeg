@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession } from '@/lib/api-auth';
 
 // GET /api/reviews?pgId=xxx — List reviews for a PG
 export async function GET(request: NextRequest) {
@@ -32,11 +33,15 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/reviews — Create a review
+// POST /api/reviews — Create a review (auth required)
 export async function POST(request: NextRequest) {
   try {
+    // Auth guard: require login to post reviews
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
+
     const body = await request.json();
-    const { pgId, userId, rating, cleanliness, safety, valueForMoney, amenities, management, comment } = body;
+    const { pgId, rating, cleanliness, safety, valueForMoney, amenities, management, comment } = body;
 
     if (!pgId || !rating || !comment) {
       return NextResponse.json(
@@ -49,17 +54,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Rating must be 1-5' }, { status: 400 });
     }
 
+    // Force userId to authenticated user
+    const reviewUserId = authResult.user.id;
+
     const { data, error } = await supabase
       .from('reviews')
       .insert({
         pg_id: pgId,
-        user_id: userId || null,
+        user_id: reviewUserId,
         rating: Math.round(rating),
-        cleanliness: Math.round(cleanliness || 3),
-        safety: Math.round(safety || 3),
-        value_for_money: Math.round(valueForMoney || 3),
-        amenities: Math.round(amenities || 3),
-        management: Math.round(management || 3),
+        cleanliness: Math.round(cleanliness || 0),
+        safety: Math.round(safety || 0),
+        value_for_money: Math.round(valueForMoney || 0),
+        amenities: Math.round(amenities || 0),
+        management: Math.round(management || 0),
         comment: comment.trim().slice(0, 2000),
       })
       .select('id, created_at')
@@ -80,20 +88,26 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH /api/reviews/:id/helpful — Mark review as helpful
+// PATCH /api/reviews — Mark review as helpful (accepts id from body)
 export async function PATCH(request: NextRequest) {
   try {
-    const urlParts = request.nextUrl.pathname.split('/');
-    const reviewId = urlParts[urlParts.length - 1];
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
 
-    if (!reviewId || reviewId === 'helpful') {
+    const body = await request.json();
+    const { id, action } = body;
+
+    if (!id) {
       return NextResponse.json({ error: 'Review ID required' }, { status: 400 });
     }
 
+    const increment = action === 'unhelpful' ? -1 : 1;
+    const clampedIncrement = increment > 0 ? 'helpful_count + 1' : 'GREATEST(helpful_count - 1, 0)';
+
     const { data, error } = await supabase
       .from('reviews')
-      .update({ helpful_count: supabase.raw('helpful_count + 1') })
-      .eq('id', reviewId)
+      .update({ helpful_count: supabase.raw(clampedIncrement) })
+      .eq('id', id)
       .select('id, helpful_count')
       .single();
 

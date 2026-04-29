@@ -49,21 +49,26 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { userId, pgId, bookingId, amount, type, method } = body;
 
-    if (!userId || !pgId || !amount) {
+    // TENANT can only create payments for themselves
+    const paymentUserId = authResult.user.role === 'TENANT' ? authResult.user.id : userId;
+    // Tenants cannot set status to COMPLETED directly
+    const paymentStatus = (authResult.user.role === 'TENANT') ? 'PENDING' : (status || 'COMPLETED');
+
+    if (!paymentUserId || !pgId || !amount) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
 
     const { data: payment, error } = await supabase
       .from('payments')
       .insert({
-        user_id: userId,
+        user_id: paymentUserId,
         pg_id: pgId,
         booking_id: bookingId || null,
         amount,
         type: type || 'RENT',
         method: method || 'UPI',
-        status: 'COMPLETED',
-        paid_date: new Date().toISOString(),
+        status: paymentStatus,
+        paid_date: paymentStatus === 'COMPLETED' ? new Date().toISOString() : null,
       })
       .select()
       .single();
@@ -87,11 +92,28 @@ export async function PUT(request: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
     }
+    // Ownership check
+    if (authResult.user.role === 'TENANT') {
+      const { data: existingPayment } = await supabase
+        .from('payments')
+        .select('user_id')
+        .eq('id', id)
+        .single();
+      if (!existingPayment || existingPayment.user_id !== authResult.user.id) {
+        return NextResponse.json({ error: 'Payment not found' }, { status: 404 });
+      }
+    }
+
     const updateData: Record<string, unknown> = {};
     if (status) updateData.status = status;
     if (paidDate) updateData.paid_date = new Date(paidDate).toISOString();
     if (method) updateData.method = method;
     if (status === 'COMPLETED' && !paidDate) updateData.paid_date = new Date().toISOString();
+
+    // Tenants cannot change status directly
+    if (authResult.user.role === 'TENANT') {
+      delete updateData.status;
+    }
 
     const { data: payment, error } = await supabase
       .from('payments')

@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     if (email || phone) {
       let query = supabase
         .from('users')
-        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at');
+        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at,password_hash');
 
       if (email) query = query.eq('email', email.toLowerCase().trim());
       if (phone) query = query.eq('phone', phone.trim());
@@ -48,6 +48,16 @@ export async function GET(request: NextRequest) {
 
       const user = users[0];
 
+      // Password verification
+      if (user.password_hash && password) {
+        const isValid = await verifyPassword(password, user.password_hash);
+        if (!isValid) {
+          return NextResponse.json({ error: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 401 });
+        }
+      } else if (user.password_hash && !password) {
+        return NextResponse.json({ error: 'Password required', code: 'PASSWORD_REQUIRED' }, { status: 401 });
+      }
+
       // Generate JWT token
       const token = await signToken({
         userId: user.id,
@@ -64,6 +74,10 @@ export async function GET(request: NextRequest) {
 
     // If pgId provided, get tenants for that PG
     if (pgId) {
+      // Only owners or admins can list PG tenants
+      const pgAuthResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
+      if ('error' in pgAuthResult) return pgAuthResult.error;
+
       const { data: bookings, error } = await supabase
         .from('bookings')
         .select('*, user:users(id,name,email,phone,avatar,gender), bed:beds(id,bed_number,status)')
@@ -167,6 +181,9 @@ export async function POST(request: NextRequest) {
     const userRole = role || 'TENANT';
     const isApproved = userRole === 'OWNER' ? false : true;
 
+    // Hash password before storing
+    const hashedPassword = await hashPassword(password);
+
     const { data: insertedUser, error: insertError } = await supabase
       .from('users')
       .insert({
@@ -180,6 +197,7 @@ export async function POST(request: NextRequest) {
         bio: bio || null,
         city: city || null,
         occupation: occupation || null,
+        password_hash: hashedPassword,
       })
       .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
       .single();

@@ -49,14 +49,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { userId, pgId, title, description, category, priority } = body;
 
-    if (!userId || !pgId || !title) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    // TENANT can only file complaints as themselves
+    const complaintUserId = authResult.user.role === 'TENANT' ? authResult.user.id : userId;
+
+    if (!complaintUserId || !pgId || !title || !description) {
+      return NextResponse.json({ error: 'Missing required fields (userId, pgId, title, description)' }, { status: 400 });
     }
 
     const { data: complaint, error } = await supabase
       .from('complaints')
       .insert({
-        user_id: userId,
+        user_id: complaintUserId,
         pg_id: pgId,
         title,
         description,

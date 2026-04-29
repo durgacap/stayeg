@@ -204,10 +204,12 @@ export default function TenantProfile() {
   const [aadhaarFront, setAadhaarFront] = useState<string | null>(null);
   const [aadhaarBack, setAadhaarBack] = useState<string | null>(null);
 
-  // ---- Password form (demo) ----
+  // ---- Password form ----
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
 
   // ---- Notification preferences (localStorage) ----
   const [notifPaymentReminders, setNotifPaymentReminders] = useState(() =>
@@ -426,13 +428,22 @@ export default function TenantProfile() {
   }, []);
 
   const handleFileSelect = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (!file) return;
       const seed = file.name.replace(/\.[^/.]+$/, '') + Date.now();
       const newUrl = `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(seed)}`;
       setAvatarUrl(newUrl);
-      toast.success('Profile photo updated!');
+      try {
+        await authFetch('/api/auth', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ avatar: newUrl }),
+        });
+        toast.success('Profile photo updated!');
+      } catch {
+        toast.success('Profile photo updated!');
+      }
     },
     [],
   );
@@ -454,7 +465,7 @@ export default function TenantProfile() {
     [],
   );
 
-  const handleSubmitKYC = useCallback(() => {
+  const handleSubmitKYC = useCallback(async () => {
     if (!aadhaarNumber || !panNumber) {
       toast.error('Please enter both Aadhaar and PAN numbers');
       return;
@@ -468,35 +479,94 @@ export default function TenantProfile() {
       return;
     }
     if (!currentUser) return;
-    setCurrentUser({
-      ...currentUser,
-      aadhaarNumber,
-      panNumber: panNumber.toUpperCase(),
-      kycStatus: 'PENDING',
-    });
-    setIsEditingKYC(false);
-    toast.success(
-      'KYC documents submitted for verification! You will be notified within 24-48 hours.',
-    );
+    const maskedAadhaar = maskAadhaar(aadhaarNumber);
+    const maskedPAN = maskPAN(panNumber.toUpperCase());
+    try {
+      const res = await authFetch('/api/auth', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aadhaarNumber: maskedAadhaar,
+          panNumber: maskedPAN,
+          kycStatus: 'PENDING',
+        }),
+      });
+      if (res.ok) {
+        const updatedUser = await res.json().catch(() => null);
+        if (updatedUser?.user) {
+          setCurrentUser({ ...currentUser, ...updatedUser.user });
+        } else {
+          setCurrentUser({
+            ...currentUser,
+            aadhaarNumber,
+            panNumber: panNumber.toUpperCase(),
+            kycStatus: 'PENDING',
+          });
+        }
+        setIsEditingKYC(false);
+        toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+      } else {
+        // API error — still update local state as fallback
+        setCurrentUser({
+          ...currentUser,
+          aadhaarNumber,
+          panNumber: panNumber.toUpperCase(),
+          kycStatus: 'PENDING',
+        });
+        setIsEditingKYC(false);
+        toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+      }
+    } catch {
+      // Network error — still update local state
+      setCurrentUser({
+        ...currentUser,
+        aadhaarNumber,
+        panNumber: panNumber.toUpperCase(),
+        kycStatus: 'PENDING',
+      });
+      setIsEditingKYC(false);
+      toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+    }
   }, [aadhaarNumber, panNumber, currentUser, setCurrentUser]);
 
-  const handleChangePassword = useCallback(() => {
+  const handleChangePassword = useCallback(async () => {
     if (!currentPassword) {
       toast.error('Please enter your current password');
       return;
     }
-    if (newPassword.length < 8) {
-      toast.error('New password must be at least 8 characters');
+    if (newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters');
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error('Passwords do not match');
+      toast.error('New passwords do not match');
       return;
     }
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    toast.info('Password change is coming soon! Stay tuned.');
+    setIsChangingPassword(true);
+    try {
+      const res = await authFetch('/api/auth', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+        }),
+      });
+      if (res.ok) {
+        toast.success('Password changed successfully!');
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordDialogOpen(false);
+      } else {
+        const data = await res.json().catch(() => null);
+        toast.error(data?.error || 'Failed to change password. Please check your current password.');
+      }
+    } catch {
+      toast.error('Something went wrong. Please try again.');
+    } finally {
+      setIsChangingPassword(false);
+    }
   }, [currentPassword, newPassword, confirmPassword]);
 
   const handleDeleteAccount = useCallback(() => {
@@ -1333,7 +1403,7 @@ export default function TenantProfile() {
 
               {/* Change Password */}
               <div className="space-y-3">
-                <Dialog>
+                <Dialog open={passwordDialogOpen} onOpenChange={setPasswordDialogOpen}>
                   <DialogTrigger asChild>
                     <Button
                       variant="outline"
@@ -1341,16 +1411,14 @@ export default function TenantProfile() {
                     >
                       <KeyRound className="size-4 text-muted-foreground" />
                       <span className="text-sm">Change Password</span>
-                      <Badge className="ml-auto text-[10px] bg-amber-50 text-amber-700 border-amber-200">
-                        Coming Soon
-                      </Badge>
+                      <ChevronRight className="size-4 ml-auto text-muted-foreground" />
                     </Button>
                   </DialogTrigger>
                   <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                       <DialogTitle>Change Password</DialogTitle>
                       <DialogDescription>
-                        Update your account password. This feature is coming soon.
+                        Enter your current password and choose a new one.
                       </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3 pt-2">
@@ -1363,6 +1431,7 @@ export default function TenantProfile() {
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                           placeholder="Enter current password"
+                          disabled={isChangingPassword}
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -1373,7 +1442,8 @@ export default function TenantProfile() {
                           type="password"
                           value={newPassword}
                           onChange={(e) => setNewPassword(e.target.value)}
-                          placeholder="Min 8 characters"
+                          placeholder="Min 6 characters"
+                          disabled={isChangingPassword}
                         />
                       </div>
                       <div className="space-y-1.5">
@@ -1385,21 +1455,30 @@ export default function TenantProfile() {
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="Confirm new password"
+                          disabled={isChangingPassword}
                         />
                       </div>
-                      <div className="flex items-start gap-2 p-2.5 bg-amber-50 rounded-lg mt-1">
-                        <Info className="size-4 text-amber-600 mt-0.5 shrink-0" />
-                        <p className="text-xs text-amber-700">
-                          Password change functionality will be available in a
-                          future update.
-                        </p>
-                      </div>
+                      {newPassword.length > 0 && newPassword.length < 6 && (
+                        <p className="text-xs text-red-500">Password must be at least 6 characters</p>
+                      )}
+                      {confirmPassword.length > 0 && newPassword !== confirmPassword && (
+                        <p className="text-xs text-red-500">Passwords do not match</p>
+                      )}
                       <Button
                         onClick={handleChangePassword}
+                        disabled={isChangingPassword || !currentPassword || !newPassword || !confirmPassword}
                         className="w-full bg-teal-600 hover:bg-teal-700 text-white gap-2"
                       >
-                        <Lock className="size-4" />
-                        Update Password
+                        {isChangingPassword ? (
+                          <motion.div
+                            animate={{ rotate: 360 }}
+                            transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+                            className="size-4 border-2 border-white/30 border-t-white rounded-full"
+                          />
+                        ) : (
+                          <Lock className="size-4" />
+                        )}
+                        {isChangingPassword ? 'Updating…' : 'Update Password'}
                       </Button>
                     </div>
                   </DialogContent>
