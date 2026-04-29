@@ -1,32 +1,36 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
-const log = (msg) => fs.appendFileSync('/home/z/my-project/server-manager.log', new Date().toISOString() + ' ' + msg + '\n');
+const logFile = '/home/z/my-project/dev.log';
 
 function startServer() {
-    log('Starting next server...');
-    const child = spawn('node', [
-        'node_modules/.bin/next', 'start', '--port', '3000', '-H', '0.0.0.0'
-    ], {
-        cwd: '/home/z/my-project',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, NODE_OPTIONS: '--max-old-space-size=512' }
-    });
-    
-    child.stdout.on('data', (d) => {
-        const msg = d.toString().trim();
-        if (msg) console.log(msg);
-    });
-    
-    child.stderr.on('data', (d) => {
-        const msg = d.toString().trim();
-        if (msg) console.error(msg);
-    });
-    
-    child.on('exit', (code, signal) => {
-        log('Server died: code=' + code + ' signal=' + signal);
-        setTimeout(startServer, 2000);
-    });
+  const child = spawn('bun', ['run', 'dev'], {
+    cwd: '/home/z/my-project',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: false
+  });
+  
+  child.stdout.on('data', (data) => {
+    const msg = data.toString();
+    process.stdout.write(msg);
+    fs.appendFileSync(logFile, msg);
+  });
+  
+  child.stderr.on('data', (data) => {
+    const msg = data.toString();
+    process.stderr.write(msg);
+    fs.appendFileSync(logFile, msg);
+  });
+  
+  child.on('exit', (code) => {
+    console.log(`Server exited with code ${code}, restarting in 2s...`);
+    setTimeout(startServer, 2000);
+  });
+  
+  child.on('error', (err) => {
+    console.error('Server error:', err);
+    setTimeout(startServer, 2000);
+  });
 }
 
+fs.writeFileSync(logFile, '');
 startServer();
-log('Manager process started');
