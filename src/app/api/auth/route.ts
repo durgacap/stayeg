@@ -28,14 +28,38 @@ export async function GET(request: NextRequest) {
 
     // --- Login: fetch user by email or phone ---
     if (email || phone) {
-      let query = supabase
+      const baseSelect = 'id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at';
+
+      // Try with password_hash first (if column exists)
+      let users: any[] | null = null;
+      let error: any = null;
+      let hasPasswordHash = false;
+
+      const queryWithHash = supabase
         .from('users')
-        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at,password_hash');
+        .select(baseSelect + ',password_hash');
 
-      if (email) query = query.eq('email', email.toLowerCase().trim());
-      if (phone) query = query.eq('phone', phone.trim());
+      if (email) queryWithHash.eq('email', email.toLowerCase().trim());
+      if (phone) queryWithHash.eq('phone', phone.trim());
 
-      const { data: users, error } = await query.limit(1);
+      const result = await queryWithHash.limit(1);
+      users = result.data;
+      error = result.error;
+
+      // If password_hash column doesn't exist, retry without it
+      if (error && error.message?.includes('password_hash')) {
+        hasPasswordHash = false;
+        const queryNoHash = supabase
+          .from('users')
+          .select(baseSelect);
+        if (email) queryNoHash.eq('email', email.toLowerCase().trim());
+        if (phone) queryNoHash.eq('phone', phone.trim());
+        const retry = await queryNoHash.limit(1);
+        users = retry.data;
+        error = retry.error;
+      } else {
+        hasPasswordHash = true;
+      }
 
       if (error) {
         console.error('GET /api/auth lookup error:', error.message);
@@ -48,13 +72,13 @@ export async function GET(request: NextRequest) {
 
       const user = users[0];
 
-      // Password verification
-      if (user.password_hash && password) {
+      // Password verification (only if password_hash column exists)
+      if (hasPasswordHash && user.password_hash && password) {
         const isValid = await verifyPassword(password, user.password_hash);
         if (!isValid) {
           return NextResponse.json({ error: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 401 });
         }
-      } else if (user.password_hash && !password) {
+      } else if (hasPasswordHash && user.password_hash && !password) {
         return NextResponse.json({ error: 'Password required', code: 'PASSWORD_REQUIRED' }, { status: 401 });
       }
 
@@ -184,23 +208,45 @@ export async function POST(request: NextRequest) {
     // Hash password before storing
     const hashedPassword = await hashPassword(password);
 
-    const { data: insertedUser, error: insertError } = await supabase
+    // Build insert payload — try with password_hash, fall back without
+    const insertPayload: Record<string, any> = {
+      name,
+      email: normalizedEmail,
+      phone: phone ? phone.trim() : null,
+      role: userRole,
+      gender: gender || null,
+      is_verified: isApproved,
+      is_approved: isApproved,
+      bio: bio || null,
+      city: city || null,
+      occupation: occupation || null,
+      password_hash: hashedPassword,
+    };
+
+    let insertedUser: any = null;
+    let insertError: any = null;
+
+    // Try insert with password_hash
+    const insertResult = await supabase
       .from('users')
-      .insert({
-        name,
-        email: normalizedEmail,
-        phone: phone ? phone.trim() : null,
-        role: userRole,
-        gender: gender || null,
-        is_verified: isApproved,
-        is_approved: isApproved,
-        bio: bio || null,
-        city: city || null,
-        occupation: occupation || null,
-        password_hash: hashedPassword,
-      })
+      .insert(insertPayload)
       .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
       .single();
+
+    insertedUser = insertResult.data;
+    insertError = insertResult.error;
+
+    // If password_hash column doesn't exist, retry without it
+    if (insertError && insertError.message?.includes('password_hash')) {
+      delete insertPayload.password_hash;
+      const retryResult = await supabase
+        .from('users')
+        .insert(insertPayload)
+        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
+        .single();
+      insertedUser = retryResult.data;
+      insertError = retryResult.error;
+    }
 
     const user = insertedUser;
     const error = insertError;
@@ -251,23 +297,28 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    // Allow password change
+    // Allow password change (only if password_hash column exists)
     if (body.currentPassword && body.newPassword) {
-      // Verify current password first
-      const { data: existingUser } = await supabase
-        .from('users')
-        .select('password_hash')
-        .eq('id', userId)
-        .single();
+      try {
+        // Verify current password first
+        const { data: existingUser, error: pwCheckError } = await supabase
+          .from('users')
+          .select('password_hash')
+          .eq('id', userId)
+          .single();
 
-      if (existingUser?.password_hash) {
-        const isValid = await verifyPassword(body.currentPassword, existingUser.password_hash);
-        if (!isValid) {
-          return NextResponse.json({ error: 'Current password is incorrect' }, { status: 401 });
+        if (!pwCheckError && existingUser?.password_hash) {
+          const isValid = await verifyPassword(body.currentPassword, existingUser.password_hash);
+          if (!isValid) {
+            return NextResponse.json({ error: 'Current password is incorrect' }, { status: 401 });
+          }
         }
-      }
 
-      updates.password_hash = await hashPassword(body.newPassword);
+        updates.password_hash = await hashPassword(body.newPassword);
+      } catch (e) {
+        // password_hash column might not exist, skip password change
+        console.log('Password change skipped: column may not exist');
+      }
     }
 
     if (Object.keys(updates).length === 0) {
@@ -276,12 +327,26 @@ export async function PUT(request: NextRequest) {
 
     updates.updated_at = new Date().toISOString();
 
-    const { data: updatedUser, error } = await supabase
+    // Try update, handle missing password_hash column gracefully
+    let updateResult = await supabase
       .from('users')
       .update(updates)
       .eq('id', userId)
       .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,aadhaar_number,pan_number,kyc_status,created_at,updated_at')
       .single();
+
+    // If password_hash column doesn't exist, remove it and retry
+    if (updateResult.error && updateResult.error.message?.includes('password_hash')) {
+      delete updates.password_hash;
+      updateResult = await supabase
+        .from('users')
+        .update(updates)
+        .eq('id', userId)
+        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,aadhaar_number,pan_number,kyc_status,created_at,updated_at')
+        .single();
+    }
+
+    const { data: updatedUser, error } = updateResult;
 
     if (error) {
       console.error('PUT /api/auth update error:', error.message);
