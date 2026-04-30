@@ -341,41 +341,31 @@ export default function StayeGApp() {
     return () => window.removeEventListener('stayeg:auth-expired', handleAuthExpired);
   }, [logout]);
 
-  // Check token validity on mount — if token expired, logout immediately
+  // Check token validity on mount — if token missing/expired, logout immediately
   useEffect(() => {
     if (isLoggedIn && typeof window !== 'undefined') {
+      const token = localStorage.getItem('stayeg-jwt-token');
+      if (!token) {
+        // No token but user is "logged in" — stale session, logout
+        logout();
+        return;
+      }
+      // Check if token is expired (client-safe base64 decode)
       try {
-        const raw = localStorage.getItem('stayeg-auth-storage');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          const token = parsed?.token;
-          if (!token) {
-            // No token but user is "logged in" — stale session, logout
-            logout();
-            return;
-          }
-          // Check if token is expired (client-safe base64 decode)
-          try {
-            const parts = token.split('.');
-            if (parts.length === 3) {
-              const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-              if (payload.exp && Date.now() / 1000 > payload.exp) {
-                // Token expired — clear and logout
-                delete parsed.token;
-                localStorage.setItem('stayeg-auth-storage', JSON.stringify(parsed));
-                logout();
-              }
-            }
-          } catch {
-            // Token parse error — logout to be safe
+        const parts = token.split('.');
+        if (parts.length === 3) {
+          const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+          const payload = JSON.parse(atob(b64));
+          if (payload.exp && Date.now() / 1000 > payload.exp) {
+            // Token expired — clear and logout
+            localStorage.removeItem('stayeg-jwt-token');
             logout();
           }
-        } else {
-          // No stored auth state but isLoggedIn=true — logout
-          logout();
         }
       } catch {
-        // Ignore parse errors
+        // Token parse error — logout to be safe
+        localStorage.removeItem('stayeg-jwt-token');
+        logout();
       }
     }
   }, [isLoggedIn, logout]);

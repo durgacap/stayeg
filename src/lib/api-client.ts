@@ -4,46 +4,47 @@
  * Supports JWT Bearer token authentication (preferred)
  * and falls back to x-user-email header for backward compatibility.
  * 
- * Reads the JWT token from the Zustand persisted store (localStorage)
- * and automatically attaches it as the Authorization header.
+ * JWT token is stored in a SEPARATE localStorage key to avoid
+ * being overwritten by Zustand's persist middleware.
  */
 
-import { verifyTokenClient, extractToken } from '@/lib/jwt';
+import { verifyTokenClient } from '@/lib/jwt';
 
-const STORAGE_KEY = 'stayeg-auth-storage';
-
-interface PersistedAuthState {
-  state?: {
-    currentUser?: {
-      email?: string;
-    };
-    token?: string;
-  };
-  token?: string;
-}
+// IMPORTANT: Use a separate key from Zustand persist!
+// Zustand persist writes to 'stayeg-auth-storage' and overwrites the entire object.
+// We store the JWT token in its own key to prevent it from being wiped.
+const TOKEN_KEY = 'stayeg-jwt-token';
+const AUTH_STORAGE_KEY = 'stayeg-auth-storage';
 
 function getPersistedAuth(): { email: string | null; token: string | null } {
   if (typeof window === 'undefined') return { email: null, token: null };
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { email: null, token: null };
-    const parsed: PersistedAuthState = JSON.parse(raw);
+    // 1. Read JWT token from its own dedicated key
+    const token = localStorage.getItem(TOKEN_KEY);
 
-    // First try to get the stored JWT token
-    const token = parsed?.token || parsed?.state?.token || null;
-
-    // Validate the token is still valid (client-safe decode, no crypto)
     if (token) {
+      // Validate the token is still valid (client-safe decode, no crypto)
       const payload = verifyTokenClient(token);
       if (payload) {
         return { email: payload.email, token };
       }
       // Token expired or invalid — clear it
+      localStorage.removeItem(TOKEN_KEY);
     }
 
-    // Legacy fallback: use email
-    const email = parsed?.state?.currentUser?.email || null;
-    return { email, token: null };
+    // Legacy fallback: read email from Zustand persisted state
+    try {
+      const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const email = parsed?.state?.currentUser?.email || null;
+        return { email, token: null };
+      }
+    } catch {
+      // ignore
+    }
+
+    return { email: null, token: null };
   } catch {
     return { email: null, token: null };
   }
@@ -51,17 +52,14 @@ function getPersistedAuth(): { email: string | null; token: string | null } {
 
 /**
  * Save a JWT token to localStorage for persistence across page loads.
+ * Uses a SEPARATE key from Zustand persist to avoid being overwritten.
  */
 export function saveAuthToken(token: string): void {
   if (typeof window === 'undefined') return;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const existing = raw ? JSON.parse(raw) : {};
-    // Store token at root level for easy access
-    const updated = { ...existing, token };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(TOKEN_KEY, token);
   } catch {
-    // Silently fail — auth will fall back to email header
+    // Silently fail
   }
 }
 
@@ -71,14 +69,24 @@ export function saveAuthToken(token: string): void {
 export function clearAuthToken(): void {
   if (typeof window === 'undefined') return;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const existing = JSON.parse(raw);
-      delete existing.token;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
-    }
+    localStorage.removeItem(TOKEN_KEY);
   } catch {
     // Silently fail
+  }
+}
+
+/**
+ * Check if a valid (non-expired) JWT token exists in storage.
+ */
+export function hasValidToken(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) return false;
+    const payload = verifyTokenClient(token);
+    return payload !== null;
+  } catch {
+    return false;
   }
 }
 
