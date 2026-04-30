@@ -86,6 +86,9 @@ export function clearAuthToken(): void {
  * Wrapper around `fetch` that injects authentication headers:
  * - Authorization: Bearer <jwt> (if token available)
  * - x-user-email: <email> (legacy fallback)
+ *
+ * Also handles 401 responses by auto-logging out the user
+ * (expired or invalid JWT token).
  */
 export async function authFetch(
   input: RequestInfo | URL,
@@ -104,5 +107,19 @@ export async function authFetch(
     headers.set('x-user-email', email);
   }
 
-  return fetch(input, { ...init, headers });
+  const response = await fetch(input, { ...init, headers });
+
+  // Auto-logout on 401 — expired or invalid JWT token
+  if (response.status === 401) {
+    // Only trigger logout if the request was authenticated (had a token)
+    if (token) {
+      clearAuthToken();
+      // Dispatch a custom event so the app can react without importing the store
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('stayeg:auth-expired'));
+      }
+    }
+  }
+
+  return response;
 }

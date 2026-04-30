@@ -328,9 +328,57 @@ function MainContent() {
 }
 
 export default function StayeGApp() {
-  const { currentView, currentRole, isLoggedIn } = useAppStore();
+  const { currentView, currentRole, isLoggedIn, logout } = useAppStore();
   const [showOwnerGuide, setShowOwnerGuide] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
+
+  // Auto-logout on JWT token expiry (401 responses from API)
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      logout();
+    };
+    window.addEventListener('stayeg:auth-expired', handleAuthExpired);
+    return () => window.removeEventListener('stayeg:auth-expired', handleAuthExpired);
+  }, [logout]);
+
+  // Check token validity on mount — if token expired, logout immediately
+  useEffect(() => {
+    if (isLoggedIn && typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem('stayeg-auth-storage');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const token = parsed?.token;
+          if (!token) {
+            // No token but user is "logged in" — stale session, logout
+            logout();
+            return;
+          }
+          // Check if token is expired (client-safe base64 decode)
+          try {
+            const parts = token.split('.');
+            if (parts.length === 3) {
+              const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+              if (payload.exp && Date.now() / 1000 > payload.exp) {
+                // Token expired — clear and logout
+                delete parsed.token;
+                localStorage.setItem('stayeg-auth-storage', JSON.stringify(parsed));
+                logout();
+              }
+            }
+          } catch {
+            // Token parse error — logout to be safe
+            logout();
+          }
+        } else {
+          // No stored auth state but isLoggedIn=true — logout
+          logout();
+        }
+      } catch {
+        // Ignore parse errors
+      }
+    }
+  }, [isLoggedIn, logout]);
 
   useEffect(() => {
     if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_guide_seen')) {

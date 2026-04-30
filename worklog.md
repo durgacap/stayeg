@@ -29,3 +29,28 @@ Stage Summary:
 - Tenant profile now fully functional (password change, KYC, avatar)
 - Zero new lint errors introduced
 - Server confirmed running on port 3000
+
+---
+Task ID: 2
+Agent: Main Agent
+Task: Investigate and fix "everything lost" issue — 401 Unauthorized errors
+
+Work Log:
+- User reported all features lost, seeing old dashboard
+- Investigated full codebase: 54 component files, 20+ API routes confirmed on disk
+- Found root cause: JWT tokens expire after 7 days, but Zustand store keeps isLoggedIn=true
+- The PG listing (GET /api/pgs) has NO auth guard → returns 200 (works)
+- All other endpoints (analytics, complaints, bookings, payments) require JWT → return 401 (broken)
+- Result: Owner dashboard renders but shows empty/broken data
+- Fixed api-client.ts: Added 401 interceptor that auto-logouts expired sessions
+- Fixed page.tsx: Added token expiry check on mount + event listener for auth-expired events
+- Verified .env still has all required variables (Supabase, JWT_SECRET, ADMIN_SECRET, DATABASE_URL)
+- Server compiles successfully after changes
+
+Stage Summary:
+- Root cause identified: JWT token expiry (7 days) not handled by frontend
+- Two fixes applied: auto-logout on 401 + token expiry check on mount
+- User will be auto-logged out on next page load and must re-login to get fresh token
+- All existing features confirmed on disk: 13 owner components, 17 tenant components, 20+ API routes
+- WhatsApp integration confirmed in dashboard-analytics.tsx (wa.me rent reminders)
+- Profile page with KYC, notification settings, password change all confirmed
