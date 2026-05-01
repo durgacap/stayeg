@@ -85,3 +85,51 @@ Stage Summary:
 - Frontend password validation aligned with backend (8 chars min)
 - Server running and healthy (HTTP 200, 193 KB)
 - Only pre-existing lint errors remain (server-manager.js, unrelated)
+
+---
+Task ID: 5
+Agent: Auth & Security Agent
+Task: POST login endpoint, CSP header, email verification
+
+Work Log:
+- Created POST /api/auth/login endpoint (credentials in body, not URL)
+- Updated login-page.tsx to use POST for email and demo login
+- Added Content-Security-Policy header to middleware
+- Created POST /api/auth/verify-email endpoint
+
+Stage Summary:
+- Login no longer exposes credentials in URL/query strings
+- CSP header protects against XSS/script injection
+- Email verification endpoint ready for integration
+
+---
+Task ID: 6
+Agent: UI & Auth Flow Agent
+Task: Password reset UI, forgot password page, type updates
+
+Work Log:
+- Created forgot-password-page.tsx with email form and success state
+- Added dynamic import and view routing in page.tsx
+- Added "Forgot Password?" link to login-page.tsx
+- Added FORGOT_PASSWORD to AppView type
+
+Stage Summary:
+- Users can now request password reset from login page
+- Clean UX with loading state, success confirmation, and back navigation
+
+---
+Task ID: 4
+Agent: Config & Cleanup Agent
+Task: Production config fixes, dead code removal, dependency cleanup
+
+Work Log:
+- Fixed next.config.ts: removed ignoreBuildErrors, cleaned dev origins
+- Standardized domain to stayeg.in across sitemap.ts and all files
+- Deleted dead setup/migration API routes
+- Removed unused dependencies (next-auth, next-intl, msg91otp, pg, postgres, etc.)
+- Created proper 404 not-found.tsx page
+
+Stage Summary:
+- Configuration hardened for production
+- Bundle size reduced by removing unused packages
+- Domain consistency achieved

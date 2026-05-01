@@ -24,6 +24,7 @@ export type AppView =
   | 'PRICING'
   | 'LOGIN'
   | 'SIGNUP'
+  | 'FORGOT_PASSWORD'
   // Tenant (new mobile-first views)
   | 'TENANT_HOME'
   | 'TENANT_EXPLORE'

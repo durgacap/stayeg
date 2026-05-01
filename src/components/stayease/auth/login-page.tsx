@@ -34,7 +34,7 @@ export default function LoginPage() {
   const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('email');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  /** Email login — calls GET /api/auth?email=... */
+  /** Email login — calls POST /api/auth/login */
   const handleEmailLogin = async () => {
     if (!email || !email.includes('@')) {
       showToast('Please enter a valid email address');
@@ -44,7 +44,11 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch(`/api/auth?email=${encodeURIComponent(email)}`);
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
       const data = await res.json();
 
       if (res.ok && data.user && data.token) {
@@ -162,12 +166,16 @@ export default function LoginPage() {
       // Try to login via email for known demo users
       const demoEmails: Record<string, string> = {
         OWNER: 'rajesh@stayease.in',
-        TENANT: 'tenant@stayeg.com',
+        TENANT: 'tenant@stayeg.in',
         VENDOR: 'suresh@services.in',
       };
       const demoEmail = demoEmails[role];
       if (demoEmail) {
-        const res = await fetch(`/api/auth?email=${encodeURIComponent(demoEmail)}`);
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: demoEmail }),
+        });
         const data = await res.json();
         if (res.ok && data.user && data.token) {
           login(data.user, data.token);
@@ -412,6 +420,16 @@ export default function LoginPage() {
                     <Users className="size-4 mr-2" />
                     Continue as Guest
                   </Button>
+
+                  {/* Forgot Password */}
+                  <div className="text-center mt-4">
+                    <button
+                      onClick={() => setCurrentView('FORGOT_PASSWORD')}
+                      className="text-sm text-brand-teal hover:text-foreground font-medium"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
 
                   {/* Sign Up Link */}
                   <p className="text-center text-sm text-muted-foreground mt-5">

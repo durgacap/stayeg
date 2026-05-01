@@ -1,8 +1,8 @@
 # StayEg Robots.txt
-# https://stayeg.com
+# https://stayeg.in
 
 # Sitemap
-Sitemap: https://stayeg.com/sitemap.xml
+Sitemap: https://stayeg.in/sitemap.xml
 
 # Crawl-delay (respectful crawling)
 Crawl-delay: 1

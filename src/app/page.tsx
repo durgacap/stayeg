@@ -36,6 +36,7 @@ const safeDynamic = (importFn: () => Promise<any>) => importFn().catch(() => () 
 // Lazy load all other views on-demand (ssr: false to prevent compilation OOM)
 const LoginPage = dynamic(() => import('@/components/stayease/auth/login-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const SignupPage = dynamic(() => import('@/components/stayease/auth/signup-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const ForgotPasswordPage = dynamic(() => import('@/components/stayease/auth/forgot-password-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const SiteFooter = dynamic(() => import('@/components/stayease/site-footer').catch(() => () => null), { ssr: false });
 const PGListing = dynamic(() => import('@/components/stayease/tenant/pg-listing').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const PGDetail = dynamic(() => import('@/components/stayease/tenant/pg-detail').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -120,8 +121,8 @@ const OWNER_MOBILE_NAV = [
   { view: 'OWNER_COMPLAINTS' as const, label: 'Alerts', icon: AlertTriangle },
 ];
 
-const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP']);
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'TENANT_PROFILE', 'PG_DETAIL', 'BOOKING']);
+const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'TENANT_PROFILE', 'PG_DETAIL', 'BOOKING']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
@@ -232,6 +233,7 @@ function MainContent() {
   const renderView = () => {
     if (currentView === 'LOGIN') return <LoginPage />;
     if (currentView === 'SIGNUP') return <SignupPage />;
+    if (currentView === 'FORGOT_PASSWORD') return <ForgotPasswordPage />;
     if (currentView === 'DATABASE_SETUP_V2') return <DatabaseSetupV2 />;
 
     if (currentRole === 'TENANT' || currentRole === 'VENDOR') {

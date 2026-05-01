@@ -158,7 +158,7 @@ const jsonLd = {
       contactPoint: {
         "@type": "ContactPoint",
         contactType: "customer support",
-        email: "support@stayeg.com",
+        email: "support@stayeg.in",
         telephone: "+91-80-1234-5678",
         availableLanguage: ["English", "Hindi"],
       },
