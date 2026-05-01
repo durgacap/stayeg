@@ -40,24 +40,30 @@ export async function POST(request: NextRequest) {
       role: user.role,
     });
 
-    console.log(`🔑 Password reset token for ${user.email}: ${resetToken}`);
-
     // Try to send via email if Resend is configured
     if (process.env.RESEND_API_KEY && user.email) {
       try {
         const Resend = (await import('resend')).Resend;
         const resend = new Resend(process.env.RESEND_API_KEY);
+
+        // HTML-escape user data to prevent XSS
+        const safeName = (user.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         
         await resend.emails.send({
           from: 'StayEg <noreply@stayeg.in>',
           to: user.email,
           subject: 'Reset your StayEg password',
           html: `
-            <h2>Password Reset Request</h2>
-            <p>Hi ${user.name},</p>
-            <p>You requested to reset your password. Use this token to set a new password:</p>
-            <p><strong>${resetToken}</strong></p>
-            <p>This token expires in 1 hour. If you didn't request this, please ignore this email.</p>
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 20px;">
+              <div style="text-align: center; margin-bottom: 24px;">
+                <h1 style="color: #00ADB5; margin: 0;">StayEg</h1>
+              </div>
+              <h2>Password Reset Request</h2>
+              <p>Hi ${safeName},</p>
+              <p>You requested to reset your password. Use this token to set a new password:</p>
+              <p><strong>${resetToken}</strong></p>
+              <p>This token expires in 1 hour. If you didn't request this, please ignore this email.</p>
+            </div>
           `,
         });
       } catch (emailError) {

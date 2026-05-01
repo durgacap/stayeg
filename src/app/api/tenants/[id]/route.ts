@@ -1,28 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSession } from '@/lib/api-auth';
-
-// Auth helper: verify user is an owner via x-user-email
-async function getOwnerSession(request: NextRequest) {
-  const userEmail = request.headers.get('x-user-email');
-  if (!userEmail) {
-    return { error: NextResponse.json({ error: 'Authentication required: missing user identity' }, { status: 401 }) };
-  }
-  const { data: user, error } = await supabase
-    .from('users')
-    .select('id, email, role')
-    .eq('email', userEmail)
-    .limit(1)
-    .single();
-
-  if (error || !user) {
-    return { error: NextResponse.json({ error: 'Authentication failed: user not found' }, { status: 401 }) };
-  }
-  if (user.role !== 'OWNER') {
-    return { error: NextResponse.json({ error: 'Forbidden: owner access required' }, { status: 403 }) };
-  }
-  return { user };
-}
+import { requireSessionWithRole } from '@/lib/api-auth';
 
 // ============================
 // GET /api/tenants/[id] — fetch single tenant booking details
@@ -33,7 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authResult = await getOwnerSession(request);
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const { id } = await params;
@@ -70,7 +48,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authResult = await getOwnerSession(request);
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const { id } = await params;
@@ -145,7 +123,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authResult = await getOwnerSession(request);
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const { id } = await params;

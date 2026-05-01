@@ -93,7 +93,6 @@ export function hasValidToken(): boolean {
 /**
  * Wrapper around `fetch` that injects authentication headers:
  * - Authorization: Bearer <jwt> (if token available)
- * - x-user-email: <email> (legacy fallback)
  *
  * Also handles 401 responses by auto-logging out the user
  * (expired or invalid JWT token).
@@ -103,16 +102,11 @@ export async function authFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const headers = new Headers(init?.headers);
-  const { email, token } = getPersistedAuth();
+  const { token } = getPersistedAuth();
 
-  // Prefer JWT Bearer token
+  // JWT Bearer token
   if (token && !headers.has('authorization')) {
     headers.set('authorization', `Bearer ${token}`);
-  }
-
-  // Legacy fallback: email header (for backward compat during migration)
-  if (email && !headers.has('x-user-email')) {
-    headers.set('x-user-email', email);
   }
 
   const response = await fetch(input, { ...init, headers });

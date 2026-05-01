@@ -534,8 +534,8 @@ export default function TenantProfile() {
       toast.error('Please enter your current password');
       return;
     }
-    if (newPassword.length < 6) {
-      toast.error('New password must be at least 6 characters');
+    if (newPassword.length < 8) {
+      toast.error('New password must be at least 8 characters');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1458,8 +1458,8 @@ export default function TenantProfile() {
                           disabled={isChangingPassword}
                         />
                       </div>
-                      {newPassword.length > 0 && newPassword.length < 6 && (
-                        <p className="text-xs text-red-500">Password must be at least 6 characters</p>
+                      {newPassword.length > 0 && newPassword.length < 8 && (
+                        <p className="text-xs text-red-500">Password must be at least 8 characters</p>
                       )}
                       {confirmPassword.length > 0 && newPassword !== confirmPassword && (
                         <p className="text-xs text-red-500">Passwords do not match</p>

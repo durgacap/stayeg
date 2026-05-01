@@ -96,7 +96,7 @@ export default function LoginPage() {
 
       if (res.ok) {
         setShowOTP(true);
-        showToast(data.simulated ? 'OTP generated (demo mode — enter any 6 digits)' : 'OTP sent to ' + phone);
+        showToast('OTP sent to ' + phone);
       } else {
         showToast(data.error || 'Failed to send OTP');
       }
@@ -499,7 +499,7 @@ export default function LoginPage() {
                   <div className="flex items-center gap-2 mt-4 px-2">
                     <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
                     <p className="text-[11px] text-muted-foreground">
-                      Demo mode: enter any 6 digits to verify.
+                      Enter the OTP sent to your phone to verify.
                     </p>
                   </div>
                 </motion.div>

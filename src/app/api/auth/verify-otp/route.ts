@@ -86,8 +86,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Simulated mode: accept any 6-digit OTP
-    // Try all phone format variants
+    // Simulated mode: verify OTP against stored otp_code in database
     let user = null;
     for (const variant of phoneVariants) {
       user = await findUserByPhone(variant);
@@ -97,6 +96,31 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: 'User not found. Please sign up first.' }, { status: 404 });
     }
+
+    // Verify the OTP against stored otp_code and check expiry
+    const { data: otpRecord, error: otpError } = await supabase
+      .from('users')
+      .select('otp_code, otp_expires_at')
+      .eq('id', user.id)
+      .single();
+
+    if (otpError || !otpRecord) {
+      return NextResponse.json({ error: 'Failed to verify OTP' }, { status: 500 });
+    }
+
+    if (!otpRecord.otp_code || otpRecord.otp_code !== otp) {
+      return NextResponse.json({ error: 'Invalid OTP. Please try again.' }, { status: 401 });
+    }
+
+    if (otpRecord.otp_expires_at && new Date(otpRecord.otp_expires_at) < new Date()) {
+      return NextResponse.json({ error: 'OTP has expired. Please request a new one.' }, { status: 401 });
+    }
+
+    // Clear the OTP after successful verification
+    await supabase
+      .from('users')
+      .update({ otp_code: null, otp_expires_at: null })
+      .eq('id', user.id);
 
     const token = await signToken({ userId: user.id, email: user.email, role: user.role });
 

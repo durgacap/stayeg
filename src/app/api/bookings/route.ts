@@ -131,6 +131,10 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function PUT(request: NextRequest) {
+  return PATCH(request);
+}
+
 export async function PATCH(request: NextRequest) {
   try {
     // Auth guard: verify user session before updating booking

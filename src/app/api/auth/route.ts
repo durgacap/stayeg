@@ -157,9 +157,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!password || password.length < 6) {
+    if (!password || password.length < 8) {
       return NextResponse.json(
-        { error: 'Password must be at least 6 characters' },
+        { error: 'Password must be at least 8 characters' },
         { status: 400 }
       );
     }
@@ -315,9 +315,8 @@ export async function PUT(request: NextRequest) {
         }
 
         updates.password_hash = await hashPassword(body.newPassword);
-      } catch (e) {
+      } catch (_e) {
         // password_hash column might not exist, skip password change
-        console.log('Password change skipped: column may not exist');
       }
     }
 

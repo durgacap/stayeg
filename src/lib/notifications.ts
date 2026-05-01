@@ -16,12 +16,29 @@ interface NotificationPayload {
 }
 
 /**
+ * HTML-escape user-generated content to prevent XSS in email templates.
+ */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;')
+    .replace(/\n/g, '<br>');
+}
+
+/**
  * Send a notification (email + SMS) to a user.
  * Stores the notification in the database for in-app display.
  */
 export async function sendNotification(payload: NotificationPayload): Promise<{ success: boolean; emailSent: boolean; smsSent: boolean }> {
   let emailSent = false;
   let smsSent = false;
+
+  // HTML-safe versions for email templates
+  const safeTitle = escapeHtml(payload.title);
+  const safeMessage = escapeHtml(payload.message);
 
   // Try email via Resend
   if (payload.email && process.env.RESEND_API_KEY) {
@@ -38,8 +55,8 @@ export async function sendNotification(payload: NotificationPayload): Promise<{ 
             <div style="text-align: center; margin-bottom: 24px;">
               <h1 style="color: #00ADB5; margin: 0;">StayEg</h1>
             </div>
-            <h2 style="color: #1a1a1a;">${payload.title}</h2>
-            <p style="color: #555; line-height: 1.6;">${payload.message}</p>
+            <h2 style="color: #1a1a1a;">${safeTitle}</h2>
+            <p style="color: #555; line-height: 1.6;">${safeMessage}</p>
             <hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">
             <p style="color: #999; font-size: 12px; text-align: center;">
               This is an automated notification from StayEg. Please do not reply to this email.
@@ -51,8 +68,6 @@ export async function sendNotification(payload: NotificationPayload): Promise<{ 
     } catch (err) {
       console.warn('Email send failed:', err);
     }
-  } else {
-    console.log(`📧 [SIMULATED EMAIL] To: ${payload.email || 'N/A'} — ${payload.title}: ${payload.message}`);
   }
 
   // Try SMS via MSG91
@@ -77,8 +92,6 @@ export async function sendNotification(payload: NotificationPayload): Promise<{ 
     } catch (err) {
       console.warn('SMS send failed:', err);
     }
-  } else {
-    console.log(`📱 [SIMULATED SMS] To: ${payload.phone || 'N/A'} — ${payload.title}: ${payload.message}`);
   }
 
   return { success: true, emailSent, smsSent };
@@ -91,7 +104,7 @@ export async function sendWelcomeEmail(user: { name: string; email: string; role
   await sendNotification({
     userId: '',
     type: 'WELCOME',
-    title: 'Welcome to StayEg! 🎉',
+    title: 'Welcome to StayEg!',
     message: `Hi ${user.name},\n\nWelcome to StayEg! ${
       user.role === 'TENANT' 
         ? 'Find your perfect PG accommodation with us.' 

@@ -59,7 +59,17 @@ export function middleware(request: NextRequest) {
 
   // Add CORS headers for API routes
   if (path.startsWith('/api/')) {
-    response.headers.set('Access-Control-Allow-Origin', '*');
+    // Restrict CORS to allowed origins
+    const allowedOrigins = process.env.ALLOWED_ORIGINS
+      ? process.env.ALLOWED_ORIGINS.split(',')
+      : ['https://stayeg.in', 'https://www.stayeg.in'];
+    const origin = request.headers.get('origin') || '';
+    const isAllowed = allowedOrigins.some(allowed =>
+      origin === allowed || origin.endsWith('.space.z.ai')
+    );
+    if (isAllowed) {
+      response.headers.set('Access-Control-Allow-Origin', origin);
+    }
     response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-secret');
     response.headers.set('Access-Control-Max-Age', '86400');

@@ -106,7 +106,7 @@ export default function SignupPage() {
     if (!form.fullName.trim()) { showToast('Please enter your full name'); return false; }
     if (!isValidEmail(form.email)) { showToast('Please enter a valid email address'); return false; }
     if (form.phone.length < 10) { showToast('Please enter a valid phone number'); return false; }
-    if (form.password.length < 6) { showToast('Password must be at least 6 characters'); return false; }
+    if (form.password.length < 8) { showToast('Password must be at least 8 characters'); return false; }
     if (form.password !== form.confirmPassword) { showToast('Passwords do not match'); return false; }
     return true;
   };
@@ -396,7 +396,7 @@ export default function SignupPage() {
                             {passwordStrength.label}
                           </p>
                           <p className="text-[11px] text-muted-foreground">
-                            {form.password.length}/6 min
+                            {form.password.length}/8 min
                           </p>
                         </div>
                       </div>

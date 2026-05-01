@@ -95,3 +95,25 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update worker' }, { status: 500 });
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  try {
+    // Auth guard: only OWNER and ADMIN can remove workers
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
+    if ('error' in authResult) return authResult.error;
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'id is required' }, { status: 400 });
+    }
+
+    const { error } = await supabase.from('workers').delete().eq('id', id);
+    if (error) throw error;
+
+    return NextResponse.json({ success: true, message: 'Worker removed successfully' });
+  } catch (error) {
+    console.error('DELETE /api/workers error:', error);
+    return NextResponse.json({ error: 'Failed to remove worker' }, { status: 500 });
+  }
+}

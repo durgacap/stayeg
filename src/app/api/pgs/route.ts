@@ -158,3 +158,55 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to update PG' }, { status: 500 });
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  try {
+    // Auth guard: only OWNER and ADMIN can delete PGs
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
+    if ('error' in authResult) return authResult.error;
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'id is required' }, { status: 400 });
+    }
+
+    // Verify the PG belongs to the owner (unless admin)
+    const { data: pg, error: fetchError } = await supabase
+      .from('pgs')
+      .select('owner_id')
+      .eq('id', id)
+      .single();
+
+    if (fetchError || !pg) {
+      return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+    }
+
+    if (authResult.user.role === 'OWNER' && pg.owner_id !== authResult.user.id) {
+      return NextResponse.json({ error: 'Forbidden: you can only delete your own PGs' }, { status: 403 });
+    }
+
+    // Check for active bookings
+    const { data: activeBookings } = await supabase
+      .from('bookings')
+      .select('id')
+      .eq('pg_id', id)
+      .in('status', ['PENDING', 'CONFIRMED', 'ACTIVE'])
+      .limit(1);
+
+    if (activeBookings && activeBookings.length > 0) {
+      return NextResponse.json(
+        { error: 'Cannot delete PG with active bookings. Cancel all bookings first.' },
+        { status: 409 }
+      );
+    }
+
+    const { error } = await supabase.from('pgs').delete().eq('id', id);
+    if (error) throw error;
+
+    return NextResponse.json({ success: true, message: 'PG deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting PG:', error);
+    return NextResponse.json({ error: 'Failed to delete PG' }, { status: 500 });
+  }
+}

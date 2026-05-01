@@ -47,12 +47,12 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { userId, pgId, bookingId, amount, type, method } = body;
+    const { userId, pgId, bookingId, amount, type, method, status: paymentBodyStatus } = body;
 
     // TENANT can only create payments for themselves
     const paymentUserId = authResult.user.role === 'TENANT' ? authResult.user.id : userId;
     // Tenants cannot set status to COMPLETED directly
-    const paymentStatus = (authResult.user.role === 'TENANT') ? 'PENDING' : (status || 'COMPLETED');
+    const paymentStatus = (authResult.user.role === 'TENANT') ? 'PENDING' : (paymentBodyStatus || 'COMPLETED');
 
     if (!paymentUserId || !pgId || !amount) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });

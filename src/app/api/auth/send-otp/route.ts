@@ -88,8 +88,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Simulated OTP fallback — OTP is stored in DB and logged
-    console.log(`📱 SIMULATED OTP for ${cleanPhone}: ${otp} (expires: ${expiresAt})`);
+    // Simulated OTP fallback — OTP is stored in DB
+    // In development mode, log for testing; never log in production
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`[DEV] SIMULATED OTP for ${cleanPhone}: ${otp}`);
+    }
 
     return NextResponse.json({ 
       success: true, 
