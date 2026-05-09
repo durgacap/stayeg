@@ -14,6 +14,8 @@ interface AppState {
   isGuest: boolean;
   currentUser: User | null;
   currentRole: UserRole;
+  selectedRole: UserRole;
+  setSelectedRole: (role: UserRole) => void;
   setIsLoggedIn: (val: boolean) => void;
   setIsGuest: (val: boolean) => void;
   setCurrentUser: (user: User | null) => void;
@@ -26,6 +28,11 @@ interface AppState {
   setCurrentView: (view: AppView) => void;
   viewHistory: AppView[];
   goBack: () => void;
+  clearHistory: () => void;
+  newMessageContext: Record<string, unknown> | null;
+  setNewMessageContext: (ctx: Record<string, unknown> | null) => void;
+  selectedTenantId: string | null;
+  setSelectedTenantId: (id: string | null) => void;
   
   // Selected PG for detail view
   selectedPG: PG | null;
@@ -93,6 +100,8 @@ export const useAppStore = create<AppState>()(
       isGuest: true,
       currentUser: null,
       currentRole: 'TENANT',
+      selectedRole: 'TENANT',
+      setSelectedRole: (role) => set({ selectedRole: role }),
       setIsLoggedIn: (val) => set({ isLoggedIn: val, isGuest: !val }),
       setIsGuest: (val) => set({ isGuest: val, isLoggedIn: !val }),
       setCurrentUser: (user) => set({ currentUser: user }),
@@ -143,6 +152,11 @@ export const useAppStore = create<AppState>()(
           set({ currentView: 'LANDING' });
         }
       },
+      clearHistory: () => set({ viewHistory: [] }),
+      newMessageContext: null,
+      setNewMessageContext: (ctx) => set({ newMessageContext: ctx }),
+      selectedTenantId: null,
+      setSelectedTenantId: (id) => set({ selectedTenantId: id }),
       
       // Selected items
       selectedPG: null,

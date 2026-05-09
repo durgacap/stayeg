@@ -157,3 +157,32 @@ export async function requireResourceOwner(
 
   return result;
 }
+
+// ============================
+// Rate limiting
+// ============================
+
+const _rateLimitMap = new Map<string, { count: number; resetTime: number }>();
+
+export function authRateLimit(request: NextRequest): NextResponse | null {
+  const ip = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') || 'unknown';
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxRequests = 10;
+
+  let entry = _rateLimitMap.get(ip);
+  if (!entry || now > entry.resetTime) {
+    entry = { count: 0, resetTime: now + windowMs };
+    _rateLimitMap.set(ip, entry);
+  }
+
+  entry.count++;
+  if (entry.count > maxRequests) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please try again later.' },
+      { status: 429 }
+    );
+  }
+
+  return null;
+}

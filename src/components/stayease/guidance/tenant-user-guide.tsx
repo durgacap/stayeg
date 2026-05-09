@@ -520,11 +520,11 @@ function SectionContent({ section }: { section: GuideSection }) {
 export default function TenantUserGuide() {
   const [expandedSections, setExpandedSections] = useState<string[]>(['search-find-pg']);
 
-  const handleValueChange = (value: string | undefined) => {
+  const handleValueChange = (value: any) => {
     setExpandedSections((prev) => {
       if (!value) return prev;
-      if (prev.includes(value)) return prev;
-      return [...prev, value];
+      const arr = Array.isArray(value) ? value : [value];
+      return arr;
     });
   };
 

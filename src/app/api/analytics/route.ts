@@ -216,9 +216,9 @@ export async function GET(request: NextRequest) {
             // Also check the composite key even if booking.id exists
             if (booking.user_id && booking.pg_id && paidKeys.has(`${booking.user_id}:${booking.pg_id}`)) continue;
 
-            const user = (booking.users as { name: string; phone: string | null } | null) || {};
-            const bed = (booking.beds as { bed_number: number; price: number | null; rooms: { room_code: string } | null } | null) || {};
-            const pg = (booking.pgs as { name: string } | null) || {};
+            const user = (booking.users as any) || {};
+            const bed = (booking.beds as any) || {};
+            const pg = (booking.pgs as any) || {};
             const room = bed.rooms || {};
 
             let status: string;

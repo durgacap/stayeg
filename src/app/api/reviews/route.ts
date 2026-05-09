@@ -102,11 +102,20 @@ export async function PATCH(request: NextRequest) {
     }
 
     const increment = action === 'unhelpful' ? -1 : 1;
-    const clampedIncrement = increment > 0 ? 'helpful_count + 1' : 'GREATEST(helpful_count - 1, 0)';
+
+    // Read-then-update pattern (supabase.raw not available)
+    const { data: existing } = await supabase
+      .from('reviews')
+      .select('helpful_count')
+      .eq('id', id)
+      .single();
+
+    const currentCount = existing?.helpful_count || 0;
+    const newCount = Math.max(currentCount + increment, 0);
 
     const { data, error } = await supabase
       .from('reviews')
-      .update({ helpful_count: supabase.raw(clampedIncrement) })
+      .update({ helpful_count: newCount })
       .eq('id', id)
       .select('id, helpful_count')
       .single();
