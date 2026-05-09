@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if this is a verification token (has type claim)
-    if ((payload as Record<string, unknown>).type !== 'email_verification') {
+    if ((payload as any).type !== 'email_verification') {
       return NextResponse.json({ error: 'Invalid token type' }, { status: 400 });
     }
 

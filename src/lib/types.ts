@@ -52,6 +52,12 @@ export type AppView =
   | 'OWNER_COMPLAINTS'
   | 'OWNER_QR'
   | 'OWNER_SUPPORT'
+  | 'REMINDERS'
+  | 'NEW_MESSAGE'
+  | 'AI_CHAT'
+  | 'TENANTS'
+  | 'MESSAGES'
+  | 'RENT'
   // Vendor
   | 'VENDOR_DASHBOARD'
   | 'VENDOR_SERVICES'

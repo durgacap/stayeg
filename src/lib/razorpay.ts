@@ -85,6 +85,20 @@ export async function verifyPayment(params: {
 }
 
 /**
+ * Verify a RazorPay webhook signature.
+ */
+export function verifyWebhookSignature(rawBody: string, signature: string): boolean {
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keySecret) return true; // Simulated mode
+  const crypto = require('crypto');
+  const expectedSignature = crypto
+    .createHmac('sha256', keySecret)
+    .update(rawBody)
+    .digest('hex');
+  return expectedSignature === signature;
+}
+
+/**
  * Get the RazorPay key ID (for frontend integration).
  */
 export function getKeyId(): string | null {

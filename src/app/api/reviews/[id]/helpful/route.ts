@@ -13,9 +13,18 @@ export async function PATCH(
       return NextResponse.json({ error: 'Review ID required' }, { status: 400 });
     }
 
+    // Read-then-update pattern (supabase.raw not available)
+    const { data: existing } = await supabase
+      .from('reviews')
+      .select('helpful_count')
+      .eq('id', reviewId)
+      .single();
+
+    const newCount = (existing?.helpful_count || 0) + 1;
+
     const { data, error } = await supabase
       .from('reviews')
-      .update({ helpful_count: supabase.raw('helpful_count + 1') })
+      .update({ helpful_count: newCount })
       .eq('id', reviewId)
       .select('id, helpful_count')
       .single();

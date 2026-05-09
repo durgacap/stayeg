@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const error = result.error;
 
     // Handle missing password_hash column gracefully
-    let user = null;
+    let user: any = null;
     if (error && error.message?.includes('password_hash')) {
       const retryQuery = supabase.from('users').select(baseSelect);
       if (email) retryQuery.eq('email', email.toLowerCase().trim());

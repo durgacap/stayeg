@@ -1,3 +1,5 @@
+'use client';
+
 import { Building2, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 

@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
 
         if (msg91Data.type === 'success') {
           // OTP verified via MSG91 — find user
-          let user = null;
+          let user: any = null;
           for (const variant of phoneVariants) {
             user = await findUserByPhone(variant);
             if (user) break;
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Simulated mode: verify OTP against stored otp_code in database
-    let user = null;
+    let user: any = null;
     for (const variant of phoneVariants) {
       user = await findUserByPhone(variant);
       if (user) break;
