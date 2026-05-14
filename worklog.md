@@ -186,3 +186,26 @@ Stage Summary:
 - Server stable for 8h+ post-Cleanup #12
 - Next expected cleanup: ~21:32 IST May 14 (~13.5h from now)
 - Pattern consistent: daily single-event cleanup at ~21:32 IST
+
+---
+Task ID: 13-recovery
+Agent: Super Z (Main)
+Task: Cleanup #13 detection and recovery + continued monitoring
+
+Work Log:
+- Cleanup #13 detected at 09:48 IST May 14 (04:18 UTC) — response size 191,654 bytes (expected 110,140)
+- Confirmed: .env = 50 bytes (SQLite overwrite), dev server PID 656 on port 3000
+- Recovery: killed dev server → restored .env (1,028 bytes, PostgreSQL) → bun run build → npx next start --port 3000
+- Verified: HTTP 200, 110,140 bytes
+- Recovery time: ~2 minutes
+- ⚠️ Cleanup #13 timing anomaly: 09:48 IST (04:18 UTC), breaks established ~21:32 IST daily pattern
+- Possible causes: schedule shift, second cleanup trigger, or platform maintenance
+- Continued monitoring 09:53–11:03 IST: all checks HTTP 200, 110,140 bytes — stable
+- Dev job 78214 skipped every cycle (port conflict)
+
+Stage Summary:
+- Cleanup #13 recovery successful, ~2 min downtime
+- Timing anomaly (morning vs usual evening) requires heightened vigilance
+- Server stable for 1h 15m post-recovery
+- Total documented cleanups: #1-#13
+- Cleanup #13 timing: 04:18 UTC (vs expected ~16:02 UTC) — ~12h early
