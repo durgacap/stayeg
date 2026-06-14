@@ -209,3 +209,49 @@ Stage Summary:
 - Server stable for 1h 15m post-recovery
 - Total documented cleanups: #1-#13
 - Cleanup #13 timing: 04:18 UTC (vs expected ~16:02 UTC) — ~12h early
+
+---
+Task ID: 16-session-47-recovery
+Agent: Main Agent
+Task: StayEg v1.2 持续监控 session (Jun 14 00:52 IST → Jun 15 00:52 IST) — Cleanup #47 恢复
+
+Work Log:
+- Session 覆盖 ~24h，PID 1523 从 Cleanup #46 恢复后稳定运行 ~12h25min
+- PID 1523 所有检查 100% 返回 110,140 bytes，无异常
+- 预计 Cleanup #47 窗口 ~11:30 IST，但实际延迟至 ~12:27 IST 后的盲窗期间发生
+- Jun 14 12:27 IST 最后正常检查 → Jun 15 00:03 IST 首条消息 = ~11.75h 盲窗
+- Cleanup #47 确认: 首次 prod Job 76390 (00:12 IST) 检测到 191,659 bytes
+- 恢复: kill dev PID 986 → cp .env.backup (907B, 连续第14次存活) → bun run build → detached spawn PID 1408
+- 验证: HTTP 200 | 110,140 bytes ✅
+- PID 1408 恢复后稳定运行 ~30min+，所有检查正常
+
+Stage Summary:
+- Cleanup #47 在盲窗期间命中，downtime ~11.75h (实际恢复 ~2min)
+- 清理间隔: #45→#46≈11.5h, #46→#47≈~12h (略延长)
+- .env.backup 连续14次存活 (#35-#47)，907 bytes，Jun 3 16:05
+- PID 1523 总运行时间 ~12h25min，无中途异常
+- auto-recovery.sh v2 仍未集成到 Job 76390 (已拖延30+ session)
+- Cleanup #48 预计: ~Jun 15 12:00 IST (基于 ~12h 间隔，但不可预测)
+---
+Task ID: 19-session-50-recovery
+Agent: Main Agent
+Task: StayEg v1.2 持续监控 — Session 覆盖 Jun 16 00:53 → Jun 18 00:40 IST (~48h)。Cleanup #49 恢复后 PID 1482 稳定运行 ~12h，Cleanup #50 在盲窗期间命中并恢复。
+
+Work Log:
+- Session 开始于 Cleanup #49 恢复后（PID 1482, Jun 17 00:03 IST）
+- PID 1482 从 00:03 IST 稳定运行至 ~12:29 IST（~12h 25min），100% 返回 110,140 bytes
+- Cleanup #50 预计窗口 11:00-12:00 IST，但实际在盲窗（~12:29 → 00:19 IST, ~11.75h）期间触发
+- Jun 18 00:19 IST 首次 Job 76390 检测到 191,657 bytes（dev 接管）
+- 恢复流程: kill dev PID 1063 → .env 确认 50B → .env.backup 907B（连续第17次存活 #35-#50）→ cp .env.backup → rm -rf .next/server/ → npx next build → detached spawn PID 1435
+- 验证: HTTP 200 | 110,140 bytes ✅
+- PID 1435 恢复后稳定运行 ~20min+
+- Dev Job 78214: 本 session 100% 跳过（历史成功率 0%）
+- 本 session 共处理 ~100+ 条 cron 消息
+
+Stage Summary:
+- Cleanup #49→#50 间隔 ~12.25h（Jun 17 00:03 → ~Jun 18 00:03 IST 估计触发时间）
+- Downtime ~11.75h（实际恢复 ~2min，其余为盲窗等待）
+- .env.backup 连续17次存活 (#35-#50)，907 bytes，Jun 3 16:05
+- ⚠️ 预计窗口 11:00-12:00 IST 内未检测到 cleanup，实际触发在 ~12:03 IST 后的盲窗
+- auto-recovery.sh v2 仍未集成到 Job 76390（已拖延38+ session）
+- Cleanup #51 预计: ~Jun 18 12:00-12:30 IST
