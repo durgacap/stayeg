@@ -24,13 +24,14 @@ const fadeInUp = {
 };
 
 export default function LoginPage() {
-  const { login, setCurrentView, showToast } = useAppStore();
+  const { login, setCurrentView, goBack, showToast } = useAppStore();
 
   const [selectedRole, setSelectedRole] = useState<UserRole>('TENANT');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [showOTP, setShowOTP] = useState(false);
   const [otp, setOtp] = useState('');
+  const [demoOTPCode, setDemoOTPCode] = useState('');
   const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('email');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -90,17 +91,23 @@ export default function LoginPage() {
       return;
     }
     setIsSubmitting(true);
+    setDemoOTPCode('');
     try {
-      const res = await fetch('/api/auth/send-otp', {
+      const res = await fetch('/api/auth/otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify({ action: 'send', phone, role: selectedRole }),
       });
       const data = await res.json();
 
-      if (res.ok) {
+      if (res.ok && data.success) {
         setShowOTP(true);
-        showToast('OTP sent to ' + phone);
+        if (data.data?.demoOTP) {
+          setDemoOTPCode(data.data.demoOTP);
+          showToast('OTP sent! Demo code: ' + data.data.demoOTP);
+        } else {
+          showToast('OTP sent to ' + phone);
+        }
       } else {
         showToast(data.error || 'Failed to send OTP');
       }
@@ -119,28 +126,29 @@ export default function LoginPage() {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch('/api/auth/verify-otp', {
+      const res = await fetch('/api/auth/otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, otp }),
+        body: JSON.stringify({ action: 'verify', phone, otp, role: selectedRole }),
       });
       const data = await res.json();
 
-      if (data.verified && data.user) {
-        if (data.user.role === 'OWNER' && !data.user.is_approved) {
+      if (res.ok && data.success && data.data?.user) {
+        if (data.data.user.role === 'OWNER' && !data.data.user.is_approved) {
           showToast('Your PG Owner account is pending approval.');
           setShowOTP(false);
           setOtp('');
+          setDemoOTPCode('');
           setIsSubmitting(false);
           return;
         }
-        login(data.user, data.token);
-        showToast('Welcome back, ' + data.user.name + '!');
+        login(data.data.user, data.data.token);
+        showToast('Welcome back, ' + data.data.user.name + '!');
         setIsSubmitting(false);
         return;
       }
 
-      if (data.phoneVerified) {
+      if (data.data?.phoneVerified) {
         showToast('Phone verified! Please complete your registration.');
         setCurrentView('SIGNUP');
         setIsSubmitting(false);
@@ -159,36 +167,47 @@ export default function LoginPage() {
     setIsSubmitting(false);
   };
 
-  /** Quick Demo Login — fetches real user from DB by role */
-  const handleDemoLogin = async (role: UserRole) => {
-    setIsSubmitting(true);
-    try {
-      // Try to login via email for known demo users
-      const demoEmails: Record<string, string> = {
-        OWNER: 'rajesh@stayeg.in',
-        TENANT: 'tenant@stayeg.in',
-        VENDOR: 'suresh@services.in',
-      };
-      const demoEmail = demoEmails[role];
-      if (demoEmail) {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: demoEmail }),
-        });
-        const data = await res.json();
-        if (res.ok && data.user && data.token) {
-          login(data.user, data.token);
-          showToast('Welcome back, ' + data.user.name + '!');
-          setIsSubmitting(false);
-          return;
-        }
-      }
-      showToast('Demo login failed. Try signing in with your email.');
-    } catch {
-      showToast('Network error. Please try again.');
+  /** Quick Demo Login — creates demo user directly for instant access */
+  const handleDemoLogin = (role: UserRole) => {
+    const demoUsers: Record<string, User> = {
+      OWNER: {
+        id: 'owner-demo',
+        name: 'Rajesh Kumar',
+        email: 'rajesh@stayeg.in',
+        phone: '+919876543210',
+        role: 'OWNER',
+        isVerified: true,
+        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Rajesh',
+        createdAt: new Date().toISOString(),
+      },
+      TENANT: {
+        id: 'tenant-demo',
+        name: 'Vikram Singh',
+        email: 'vikram@email.com',
+        phone: '+919123456789',
+        role: 'TENANT',
+        isVerified: true,
+        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Vikram',
+        createdAt: new Date().toISOString(),
+      },
+      VENDOR: {
+        id: 'vendor-demo',
+        name: 'Amit Patel',
+        email: 'amit@services.in',
+        phone: '+919876543212',
+        role: 'VENDOR',
+        isVerified: true,
+        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Amit',
+        createdAt: new Date().toISOString(),
+      },
+    };
+
+    const demoUser = demoUsers[role];
+    if (demoUser) {
+      localStorage.setItem('stayeg-demo-mode', 'true');
+      login(demoUser);
+      showToast('Welcome, ' + demoUser.name + '! (Demo Mode)');
     }
-    setIsSubmitting(false);
   };
 
   const handleGuestContinue = () => {
@@ -208,6 +227,15 @@ export default function LoginPage() {
         animate={{ opacity: 1, scale: 1 }}
         transition={{ duration: 0.4, ease: 'easeOut' }}
       >
+        {/* Back button */}
+        <button
+          onClick={() => goBack()}
+          className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 font-medium"
+        >
+          <ArrowLeft className="size-4" />
+          Back
+        </button>
+
         {/* Branding */}
         <motion.div
           className="text-center mb-6"
@@ -348,7 +376,7 @@ export default function LoginPage() {
                             />
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            We&apos;ll send you a verification code via SMS
+                            Demo OTP will be shown on screen after sending
                           </p>
                         </div>
 
@@ -485,11 +513,19 @@ export default function LoginPage() {
                     </InputOTP>
                   </div>
 
+                  {/* Demo OTP Display */}
+                  {demoOTPCode && (
+                    <div className="mb-4 p-3 bg-brand-teal/10 border border-brand-teal/20 rounded-xl text-center">
+                      <p className="text-xs font-medium text-brand-teal mb-1">Demo OTP Code</p>
+                      <p className="text-2xl font-bold text-brand-teal tracking-[0.3em]">{demoOTPCode}</p>
+                    </div>
+                  )}
+
                   <p className="text-center text-xs text-muted-foreground mb-5">
                     Didn&apos;t receive code?{' '}
                     <button
                       className="text-brand-teal font-semibold hover:text-foreground"
-                      onClick={() => showToast('OTP resent successfully!')}
+                      onClick={handleSendOTP}
                     >
                       Resend OTP
                     </button>

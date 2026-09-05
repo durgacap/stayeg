@@ -344,12 +344,18 @@ export default function StayeGApp() {
   }, [logout]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
+  // (Skip for demo mode where no JWT token is stored)
   useEffect(() => {
     if (isLoggedIn && typeof window !== 'undefined') {
       const token = localStorage.getItem('stayeg-jwt-token');
-      if (!token) {
-        // No token but user is "logged in" — stale session, logout
+      const isDemoMode = localStorage.getItem('stayeg-demo-mode') === 'true';
+      if (!token && !isDemoMode) {
+        // No token and not demo mode — stale session, logout
         logout();
+        return;
+      }
+      if (!token && isDemoMode) {
+        // Demo mode — no token needed, skip check
         return;
       }
       // Check if token is expired (client-safe base64 decode)
@@ -361,12 +367,14 @@ export default function StayeGApp() {
           if (payload.exp && Date.now() / 1000 > payload.exp) {
             // Token expired — clear and logout
             localStorage.removeItem('stayeg-jwt-token');
+            localStorage.removeItem('stayeg-demo-mode');
             logout();
           }
         }
       } catch {
         // Token parse error — logout to be safe
         localStorage.removeItem('stayeg-jwt-token');
+        localStorage.removeItem('stayeg-demo-mode');
         logout();
       }
     }
