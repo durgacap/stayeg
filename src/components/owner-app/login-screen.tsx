@@ -205,6 +205,7 @@ export default function LoginScreen() {
       avatar: `https://api.dicebear.com/9.x/avataaars/svg?seed=${role.demoAvatar}`,
       createdAt: new Date().toISOString(),
     };
+    localStorage.setItem('stayeg-demo-mode', 'true');
     login(demoUser);
     showToast('Welcome, ' + role.demoName + '! (Demo Mode)');
   };

@@ -121,6 +121,9 @@ export const useAppStore = create<AppState>()(
       },
       logout: () => {
         clearAuthToken();
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem('stayeg-demo-mode');
+        }
         set({ 
           isLoggedIn: false, 
           isGuest: true, 
