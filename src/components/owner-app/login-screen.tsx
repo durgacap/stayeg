@@ -57,7 +57,7 @@ export default function LoginScreen() {
   const [demoOTPCode, setDemoOTPCode] = useState('');
   const [apiError, setApiError] = useState('');
   const [otpCooldown, setOtpCooldown] = useState(0);
-  const { login, setCurrentView, selectedRole, setSelectedRole: setStoreRole, clearHistory, showToast } = useAppStore();
+  const { login, setCurrentView, goBack, selectedRole, setSelectedRole: setStoreRole, clearHistory, showToast } = useAppStore();
 
   const startCooldown = useCallback(() => {
     setOtpCooldown(30);
@@ -222,7 +222,7 @@ export default function LoginScreen() {
       {/* Back button */}
       <div className="px-4 pt-4">
         <button
-          onClick={() => setCurrentView('OWNER_DASHBOARD')}
+          onClick={() => goBack()}
           className="p-2.5 rounded-xl hover:bg-muted transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
         >
           <ArrowLeft className="size-5 text-foreground" />

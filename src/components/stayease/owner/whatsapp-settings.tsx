@@ -102,7 +102,7 @@ const TEMPLATE_VARIABLES: Record<string, { label: string; desc: string }[]> = {
 };
 
 export default function WhatsAppSettings() {
-  const { setCurrentView, currentUser } = useAppStore();
+  const { setCurrentView, goBack, currentUser } = useAppStore();
   const [config, setConfig] = useState<WhatsAppConfig>(DEFAULT_CONFIG);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -231,7 +231,7 @@ export default function WhatsAppSettings() {
     <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => setCurrentView('OWNER_DASHBOARD')}>
+        <Button variant="ghost" size="sm" onClick={() => goBack()}>
           <ArrowLeft className="size-4" />
         </Button>
         <div className="flex-1">

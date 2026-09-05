@@ -187,7 +187,7 @@ function StatBox({ value, label }: { value: number; label: string }) {
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 export default function OwnerPricing() {
-  const { setCurrentView } = useAppStore();
+  const { setCurrentView, goBack } = useAppStore();
   const [currentPlan, setCurrentPlan] = useState<string>('free');
   const [claimDialogOpen, setClaimDialogOpen] = useState(false);
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
@@ -314,7 +314,7 @@ export default function OwnerPricing() {
           {/* Back button */}
           <div className="flex justify-start mb-5">
             <button
-              onClick={() => setCurrentView('OWNER_DASHBOARD')}
+              onClick={() => goBack()}
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-brand-teal transition-colors"
             >
               <ArrowLeft className="size-4" />

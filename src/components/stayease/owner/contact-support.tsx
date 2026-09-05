@@ -13,7 +13,7 @@ import { authFetch } from '@/lib/api-client';
 import { toast } from 'sonner';
 
 export default function OwnerContactSupport() {
-  const { setCurrentView } = useAppStore();
+  const { setCurrentView, goBack } = useAppStore();
   const [form, setForm] = useState({ name: '', phone: '', message: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -43,7 +43,7 @@ export default function OwnerContactSupport() {
   return (
     <div className="p-4 md:p-6 space-y-6">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => setCurrentView('OWNER_DASHBOARD')}>
+        <Button variant="ghost" size="sm" onClick={() => goBack()}>
           <ArrowLeft className="size-4" />
         </Button>
         <div>

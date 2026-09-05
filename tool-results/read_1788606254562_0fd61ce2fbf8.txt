@@ -1,0 +1,722 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect } from 'react';
+     4→import { motion } from 'framer-motion';
+     5→import {
+     6→  Palette, Clock, CreditCard, Home, FileText, MessageSquare, Users,
+     7→  Save, Loader2, ArrowLeft, Check, Plus, Trash2, GripVertical,
+     8→  Building2, BedDouble, LogIn, LogOut, Shield, Image as ImageIcon,
+     9→  Type, DollarSign, Bell,
+    10→} from 'lucide-react';
+    11→import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+    12→import { Button } from '@/components/ui/button';
+    13→import { Input } from '@/components/ui/input';
+    14→import { Label } from '@/components/ui/label';
+    15→import { Textarea } from '@/components/ui/textarea';
+    16→import { Badge } from '@/components/ui/badge';
+    17→import { Switch } from '@/components/ui/switch';
+    18→import { Separator } from '@/components/ui/separator';
+    19→import { useAppStore } from '@/store/use-app-store';
+    20→import { authFetch } from '@/lib/api-client';
+    21→import { toast } from 'sonner';
+    22→
+    23→interface PGCustomization {
+    24→  // Branding
+    25→  primaryColor: string;
+    26→  accentColor: string;
+    27→  displayName: string;
+    28→  tagline: string;
+    29→  logoUrl: string;
+    30→  // Rent Settings
+    31→  rentDueDay: number;
+    32→  gracePeriodDays: number;
+    33→  lateFeeAmount: number;
+    34→  lateFeeType: 'fixed' | 'percentage';
+    35→  // Payment Methods
+    36→  paymentMethods: {
+    37→    cash: boolean;
+    38→    upi: boolean;
+    39→    upiId: string;
+    40→    bankTransfer: boolean;
+    41→    bankName: string;
+    42→    bankAccount: string;
+    43→    bankIfsc: string;
+    44→    razorpay: boolean;
+    45→  };
+    46→  // Timing
+    47→  checkInTime: string;
+    48→  checkOutTime: string;
+    49→  officeHours: string;
+    50→  // House Rules
+    51→  houseRules: string[];
+    52→  autoReplyMessage: string;
+    53→  // Tenant Onboarding
+    54→  requireKYC: boolean;
+    55→  requireDeposit: boolean;
+    56→  depositAmount: number;
+    57→  minStayMonths: number;
+    58→  noticePeriodDays: number;
+    59→  // Display
+    60→  showPhone: boolean;
+    61→  showEmail: boolean;
+    62→  allowDirectBooking: boolean;
+    63→  autoApproveBookings: boolean;
+    64→}
+    65→
+    66→const COLORS = [
+    67→  { name: 'Teal', value: '#0d9488' },
+    68→  { name: 'Emerald', value: '#059669' },
+    69→  { name: 'Blue', value: '#2563eb' },
+    70→  { name: 'Indigo', value: '#4f46e5' },
+    71→  { name: 'Purple', value: '#7c3aed' },
+    72→  { name: 'Rose', value: '#e11d48' },
+    73→  { name: 'Orange', value: '#ea580c' },
+    74→  { name: 'Amber', value: '#d97706' },
+    75→  { name: 'Slate', value: '#475569' },
+    76→  { name: 'Stone', value: '#78716c' },
+    77→];
+    78→
+    79→const ACCENT_COLORS = [
+    80→  { name: 'Gold', value: '#d4a017' },
+    81→  { name: 'Coral', value: '#ff6b6b' },
+    82→  { name: 'Mint', value: '#6ee7b7' },
+    83→  { name: 'Sky', value: '#38bdf8' },
+    84→  { name: 'Lavender', value: '#a78bfa' },
+    85→  { name: 'Peach', value: '#fbbf24' },
+    86→];
+    87→
+    88→const DEFAULT_RULES = [
+    89→  'No smoking inside the premises',
+    90→  'Maintain cleanliness in common areas',
+    91→  'Visitors allowed only during visiting hours (10 AM - 8 PM)',
+    92→  'No loud music after 10 PM',
+    93→  'Monthly rent to be paid before the 5th of every month',
+    94→  'Security deposit is refundable at the time of vacating',
+    95→  'Inform management 15 days before vacating',
+    96→  'Any damage to property will be charged',
+    97→];
+    98→
+    99→const DEFAULT_CUSTOMIZATION: PGCustomization = {
+   100→  primaryColor: '#0d9488',
+   101→  accentColor: '#d4a017',
+   102→  displayName: '',
+   103→  tagline: '',
+   104→  logoUrl: '',
+   105→  rentDueDay: 5,
+   106→  gracePeriodDays: 3,
+   107→  lateFeeAmount: 200,
+   108→  lateFeeType: 'fixed',
+   109→  paymentMethods: {
+   110→    cash: true,
+   111→    upi: true,
+   112→    upiId: '',
+   113→    bankTransfer: false,
+   114→    bankName: '',
+   115→    bankAccount: '',
+   116→    bankIfsc: '',
+   117→    razorpay: false,
+   118→  },
+   119→  checkInTime: '12:00',
+   120→  checkOutTime: '10:00',
+   121→  officeHours: '9:00 AM - 7:00 PM',
+   122→  houseRules: [...DEFAULT_RULES],
+   123→  autoReplyMessage: 'Thank you for your interest in our PG! We will get back to you shortly. For urgent queries, please call us directly.',
+   124→  requireKYC: true,
+   125→  requireDeposit: true,
+   126→  depositAmount: 5000,
+   127→  minStayMonths: 1,
+   128→  noticePeriodDays: 15,
+   129→  showPhone: true,
+   130→  showEmail: false,
+   131→  allowDirectBooking: true,
+   132→  autoApproveBookings: false,
+   133→};
+   134→
+   135→export default function OwnerCustomize() {
+   136→  const { setCurrentView, currentUser } = useAppStore();
+   137→  const [config, setConfig] = useState<PGCustomization>(DEFAULT_CUSTOMIZATION);
+   138→  const [loading, setLoading] = useState(true);
+   139→  const [saving, setSaving] = useState(false);
+   140→  const [newRule, setNewRule] = useState('');
+   141→
+   142→  useEffect(() => {
+   143→    const saved = localStorage.getItem('stayeg_customize_config');
+   144→    if (saved) {
+   145→      try {
+   146→        const parsed = JSON.parse(saved);
+   147→        setConfig({ ...DEFAULT_CUSTOMIZATION, ...parsed, paymentMethods: { ...DEFAULT_CUSTOMIZATION.paymentMethods, ...parsed.paymentMethods } });
+   148→      } catch { /* ignore */ }
+   149→    }
+   150→    authFetch(`/api/owner-settings?section=customize`)
+   151→      .then(res => res.ok ? res.json() : null)
+   152→      .then(data => {
+   153→        if (data?.config) {
+   154→          setConfig({ ...DEFAULT_CUSTOMIZATION, ...data.config, paymentMethods: { ...DEFAULT_CUSTOMIZATION.paymentMethods, ...data.config.paymentMethods } });
+   155→        }
+   156→      })
+   157→      .catch(() => {})
+   158→      .finally(() => setLoading(false));
+   159→  }, []);
+   160→
+   161→  const updateConfig = (updates: Partial<PGCustomization>) => {
+   162→    const newConfig = { ...config, ...updates };
+   163→    setConfig(newConfig);
+   164→    localStorage.setItem('stayeg_customize_config', JSON.stringify(newConfig));
+   165→  };
+   166→
+   167→  const handleSave = async () => {
+   168→    setSaving(true);
+   169→    try {
+   170→      await authFetch('/api/owner-settings', {
+   171→        method: 'PUT',
+   172→        headers: { 'Content-Type': 'application/json' },
+   173→        body: JSON.stringify({ section: 'customize', config }),
+   174→      });
+   175→      localStorage.setItem('stayeg_customize_config', JSON.stringify(config));
+   176→      toast.success('Customization settings saved!');
+   177→    } catch {
+   178→      toast.error('Failed to save. Please try again.');
+   179→    } finally {
+   180→      setSaving(false);
+   181→    }
+   182→  };
+   183→
+   184→  const addRule = () => {
+   185→    if (newRule.trim()) {
+   186→      updateConfig({ houseRules: [...config.houseRules, newRule.trim()] });
+   187→      setNewRule('');
+   188→    }
+   189→  };
+   190→
+   191→  const removeRule = (index: number) => {
+   192→    updateConfig({ houseRules: config.houseRules.filter((_, i) => i !== index) });
+   193→  };
+   194→
+   195→  const resetDefaults = () => {
+   196→    updateConfig(DEFAULT_CUSTOMIZATION);
+   197→    toast.success('Settings reset to defaults');
+   198→  };
+   199→
+   200→  if (loading) {
+   201→    return (
+   202→      <div className="p-4 md:p-6 space-y-4">
+   203→        <div className="h-8 w-48 rounded-lg animate-pulse bg-muted" />
+   204→        <div className="h-64 rounded-xl animate-pulse bg-muted" />
+   205→        <div className="h-48 rounded-xl animate-pulse bg-muted" />
+   206→      </div>
+   207→    );
+   208→  }
+   209→
+   210→  return (
+   211→    <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
+   212→      {/* Header */}
+   213→      <div className="flex items-center gap-3">
+   214→        <Button variant="ghost" size="sm" onClick={() => setCurrentView('OWNER_DASHBOARD')}>
+   215→          <ArrowLeft className="size-4" />
+   216→        </Button>
+   217→        <div className="flex-1">
+   218→          <h1 className="text-2xl font-bold text-foreground">Customization</h1>
+   219→          <p className="text-muted-foreground mt-0.5">Personalize your PG settings, branding & policies</p>
+   220→        </div>
+   221→        <Button variant="outline" size="sm" onClick={resetDefaults} className="text-muted-foreground">
+   222→          Reset Defaults
+   223→        </Button>
+   224→      </div>
+   225→
+   226→      {/* PG Branding */}
+   227→      <Card>
+   228→        <CardHeader className="pb-3">
+   229→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   230→            <Palette className="size-4 text-brand-teal" />
+   231→            PG Branding
+   232→          </CardTitle>
+   233→          <CardDescription>Customize how your PG appears to tenants</CardDescription>
+   234→        </CardHeader>
+   235→        <CardContent className="space-y-5">
+   236→          <div className="space-y-2">
+   237→            <Label>Display Name</Label>
+   238→            <Input
+   239→              placeholder="Your PG Brand Name (optional)"
+   240→              value={config.displayName}
+   241→              onChange={(e) => updateConfig({ displayName: e.target.value })}
+   242→            />
+   243→          </div>
+   244→          <div className="space-y-2">
+   245→            <Label>Tagline / Slogan</Label>
+   246→            <Input
+   247→              placeholder="e.g., Your Home Away From Home"
+   248→              value={config.tagline}
+   249→              onChange={(e) => updateConfig({ tagline: e.target.value })}
+   250→            />
+   251→          </div>
+   252→          <div className="space-y-2">
+   253→            <Label>Logo URL</Label>
+   254→            <Input
+   255→              placeholder="https://example.com/logo.png"
+   256→              value={config.logoUrl}
+   257→              onChange={(e) => updateConfig({ logoUrl: e.target.value })}
+   258→            />
+   259→          </div>
+   260→
+   261→          <Separator />
+   262→
+   263→          {/* Primary Color */}
+   264→          <div>
+   265→            <Label className="mb-2 block">Primary Color</Label>
+   266→            <div className="flex flex-wrap gap-2">
+   267→              {COLORS.map((color) => (
+   268→                <button
+   269→                  key={color.value}
+   270→                  onClick={() => updateConfig({ primaryColor: color.value })}
+   271→                  className={`relative size-8 rounded-full border-2 transition-all hover:scale-110 ${
+   272→                    config.primaryColor === color.value ? 'border-foreground ring-2 ring-foreground/20 scale-110' : 'border-transparent'
+   273→                  }`}
+   274→                  style={{ backgroundColor: color.value }}
+   275→                  title={color.name}
+   276→                >
+   277→                  {config.primaryColor === color.value && (
+   278→                    <Check className="size-3.5 text-white absolute inset-0 m-auto" />
+   279→                  )}
+   280→                </button>
+   281→              ))}
+   282→              <div className="flex items-center gap-2 ml-1">
+   283→                <Input
+   284→                  type="color"
+   285→                  value={config.primaryColor}
+   286→                  onChange={(e) => updateConfig({ primaryColor: e.target.value })}
+   287→                  className="size-8 w-8 p-0 border-0 cursor-pointer"
+   288→                />
+   289→                <span className="text-xs text-muted-foreground">{config.primaryColor}</span>
+   290→              </div>
+   291→            </div>
+   292→          </div>
+   293→
+   294→          {/* Accent Color */}
+   295→          <div>
+   296→            <Label className="mb-2 block">Accent Color</Label>
+   297→            <div className="flex flex-wrap gap-2">
+   298→              {ACCENT_COLORS.map((color) => (
+   299→                <button
+   300→                  key={color.value}
+   301→                  onClick={() => updateConfig({ accentColor: color.value })}
+   302→                  className={`relative size-8 rounded-full border-2 transition-all hover:scale-110 ${
+   303→                    config.accentColor === color.value ? 'border-foreground ring-2 ring-foreground/20 scale-110' : 'border-transparent'
+   304→                  }`}
+   305→                  style={{ backgroundColor: color.value }}
+   306→                  title={color.name}
+   307→                >
+   308→                  {config.accentColor === color.value && (
+   309→                    <Check className="size-3.5 text-white absolute inset-0 m-auto" />
+   310→                  )}
+   311→                </button>
+   312→              ))}
+   313→              <div className="flex items-center gap-2 ml-1">
+   314→                <Input
+   315→                  type="color"
+   316→                  value={config.accentColor}
+   317→                  onChange={(e) => updateConfig({ accentColor: e.target.value })}
+   318→                  className="size-8 w-8 p-0 border-0 cursor-pointer"
+   319→                />
+   320→                <span className="text-xs text-muted-foreground">{config.accentColor}</span>
+   321→              </div>
+   322→            </div>
+   323→          </div>
+   324→
+   325→          {/* Preview */}
+   326→          <div className="p-4 rounded-xl border border-border bg-muted/30">
+   327→            <p className="text-xs text-muted-foreground mb-2 font-medium">Preview</p>
+   328→            <div className="flex items-center gap-3">
+   329→              {config.logoUrl ? (
+   330→                <img src={config.logoUrl} alt="Logo" className="size-10 rounded-lg object-cover" />
+   331→              ) : (
+   332→                <div className="size-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: config.primaryColor }}>
+   333→                  <Building2 className="size-5 text-white" />
+   334→                </div>
+   335→              )}
+   336→              <div>
+   337→                <p className="font-bold text-sm text-foreground">{config.displayName || 'Your PG Name'}</p>
+   338→                <p className="text-xs text-muted-foreground">{config.tagline || 'Your tagline here'}</p>
+   339→              </div>
+   340→            </div>
+   341→          </div>
+   342→        </CardContent>
+   343→      </Card>
+   344→
+   345→      {/* Rent & Payment Settings */}
+   346→      <Card>
+   347→        <CardHeader className="pb-3">
+   348→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   349→            <DollarSign className="size-4 text-brand-teal" />
+   350→            Rent & Payment Settings
+   351→          </CardTitle>
+   352→        </CardHeader>
+   353→        <CardContent className="space-y-5">
+   354→          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+   355→            <div className="space-y-2">
+   356→              <Label>Rent Due Day</Label>
+   357→              <Input
+   358→                type="number"
+   359→                min={1}
+   360→                max={31}
+   361→                value={config.rentDueDay}
+   362→                onChange={(e) => updateConfig({ rentDueDay: parseInt(e.target.value) || 5 })}
+   363→                className="text-center"
+   364→              />
+   365→              <p className="text-[10px] text-muted-foreground">of every month</p>
+   366→            </div>
+   367→            <div className="space-y-2">
+   368→              <Label>Grace Period</Label>
+   369→              <Input
+   370→                type="number"
+   371→                min={0}
+   372→                max={15}
+   373→                value={config.gracePeriodDays}
+   374→                onChange={(e) => updateConfig({ gracePeriodDays: parseInt(e.target.value) || 0 })}
+   375→                className="text-center"
+   376→              />
+   377→              <p className="text-[10px] text-muted-foreground">days after due date</p>
+   378→            </div>
+   379→            <div className="space-y-2">
+   380→              <Label>Late Fee</Label>
+   381→              <Input
+   382→                type="number"
+   383→                min={0}
+   384→                value={config.lateFeeAmount}
+   385→                onChange={(e) => updateConfig({ lateFeeAmount: parseInt(e.target.value) || 0 })}
+   386→                className="text-center"
+   387→              />
+   388→              <p className="text-[10px] text-muted-foreground">{config.lateFeeType === 'fixed' ? 'flat amount' : '% of rent'}</p>
+   389→            </div>
+   390→            <div className="space-y-2">
+   391→              <Label>Late Fee Type</Label>
+   392→              <div className="flex rounded-lg border border-border overflow-hidden">
+   393→                <button
+   394→                  onClick={() => updateConfig({ lateFeeType: 'fixed' })}
+   395→                  className={`flex-1 py-2 text-xs font-medium transition-colors ${config.lateFeeType === 'fixed' ? 'bg-brand-teal text-white' : 'bg-background text-muted-foreground'}`}
+   396→                >
+   397→                  Fixed (₹)
+   398→                </button>
+   399→                <button
+   400→                  onClick={() => updateConfig({ lateFeeType: 'percentage' })}
+   401→                  className={`flex-1 py-2 text-xs font-medium transition-colors ${config.lateFeeType === 'percentage' ? 'bg-brand-teal text-white' : 'bg-background text-muted-foreground'}`}
+   402→                >
+   403→                  Percentage (%)
+   404→                </button>
+   405→              </div>
+   406→            </div>
+   407→          </div>
+   408→
+   409→          <Separator />
+   410→
+   411→          {/* Payment Methods */}
+   412→          <div>
+   413→            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Accepted Payment Methods</p>
+   414→            <div className="space-y-3">
+   415→              {/* Cash */}
+   416→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   417→                <div className="flex items-center gap-2.5">
+   418→                  <div className="p-1.5 rounded-lg bg-green-50 text-green-600"><DollarSign className="size-4" /></div>
+   419→                  <div>
+   420→                    <p className="text-sm font-medium text-foreground">Cash</p>
+   421→                    <p className="text-xs text-muted-foreground">Accept cash payments</p>
+   422→                  </div>
+   423→                </div>
+   424→                <Switch checked={config.paymentMethods.cash} onCheckedChange={(c) => updateConfig({ paymentMethods: { ...config.paymentMethods, cash: c } })} />
+   425→              </div>
+   426→
+   427→              {/* UPI */}
+   428→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   429→                <div className="flex items-center gap-2.5">
+   430→                  <div className="p-1.5 rounded-lg bg-purple-50 text-purple-600"><CreditCard className="size-4" /></div>
+   431→                  <div>
+   432→                    <p className="text-sm font-medium text-foreground">UPI</p>
+   433→                    <p className="text-xs text-muted-foreground">Google Pay, PhonePe, Paytm, etc.</p>
+   434→                  </div>
+   435→                </div>
+   436→                <Switch checked={config.paymentMethods.upi} onCheckedChange={(c) => updateConfig({ paymentMethods: { ...config.paymentMethods, upi: c } })} />
+   437→              </div>
+   438→              {config.paymentMethods.upi && (
+   439→                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="pl-10">
+   440→                  <Label className="text-xs">UPI ID</Label>
+   441→                  <Input
+   442→                    placeholder="yourname@upi"
+   443→                    value={config.paymentMethods.upiId}
+   444→                    onChange={(e) => updateConfig({ paymentMethods: { ...config.paymentMethods, upiId: e.target.value } })}
+   445→                    className="mt-1"
+   446→                  />
+   447→                </motion.div>
+   448→              )}
+   449→
+   450→              {/* Bank Transfer */}
+   451→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   452→                <div className="flex items-center gap-2.5">
+   453→                  <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600"><Building2 className="size-4" /></div>
+   454→                  <div>
+   455→                    <p className="text-sm font-medium text-foreground">Bank Transfer (NEFT/IMPS)</p>
+   456→                    <p className="text-xs text-muted-foreground">Direct bank transfer</p>
+   457→                  </div>
+   458→                </div>
+   459→                <Switch checked={config.paymentMethods.bankTransfer} onCheckedChange={(c) => updateConfig({ paymentMethods: { ...config.paymentMethods, bankTransfer: c } })} />
+   460→              </div>
+   461→              {config.paymentMethods.bankTransfer && (
+   462→                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="pl-10 space-y-2">
+   463→                  <div>
+   464→                    <Label className="text-xs">Bank Name</Label>
+   465→                    <Input placeholder="State Bank of India" value={config.paymentMethods.bankName} onChange={(e) => updateConfig({ paymentMethods: { ...config.paymentMethods, bankName: e.target.value } })} className="mt-1" />
+   466→                  </div>
+   467→                  <div className="grid grid-cols-2 gap-2">
+   468→                    <div>
+   469→                      <Label className="text-xs">Account Number</Label>
+   470→                      <Input placeholder="1234567890" value={config.paymentMethods.bankAccount} onChange={(e) => updateConfig({ paymentMethods: { ...config.paymentMethods, bankAccount: e.target.value } })} className="mt-1" />
+   471→                    </div>
+   472→                    <div>
+   473→                      <Label className="text-xs">IFSC Code</Label>
+   474→                      <Input placeholder="SBIN0001234" value={config.paymentMethods.bankIfsc} onChange={(e) => updateConfig({ paymentMethods: { ...config.paymentMethods, bankIfsc: e.target.value.toUpperCase() } })} className="mt-1" />
+   475→                    </div>
+   476→                  </div>
+   477→                </motion.div>
+   478→              )}
+   479→
+   480→              {/* Razorpay */}
+   481→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   482→                <div className="flex items-center gap-2.5">
+   483→                  <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600"><Shield className="size-4" /></div>
+   484→                  <div>
+   485→                    <p className="text-sm font-medium text-foreground">Razorpay Online</p>
+   486→                    <p className="text-xs text-muted-foreground">Accept online card, UPI & netbanking payments</p>
+   487→                  </div>
+   488→                </div>
+   489→                <Switch checked={config.paymentMethods.razorpay} onCheckedChange={(c) => updateConfig({ paymentMethods: { ...config.paymentMethods, razorpay: c } })} />
+   490→              </div>
+   491→            </div>
+   492→          </div>
+   493→        </CardContent>
+   494→      </Card>
+   495→
+   496→      {/* Timing & Schedule */}
+   497→      <Card>
+   498→        <CardHeader className="pb-3">
+   499→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   500→            <Clock className="size-4 text-brand-teal" />
+   501→            Timing & Schedule
+   502→          </CardTitle>
+   503→        </CardHeader>
+   504→        <CardContent className="space-y-4">
+   505→          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   506→            <div className="space-y-2">
+   507→              <Label className="flex items-center gap-1.5"><LogIn className="size-3.5 text-green-600" />Check-in Time</Label>
+   508→              <Input
+   509→                type="time"
+   510→                value={config.checkInTime}
+   511→                onChange={(e) => updateConfig({ checkInTime: e.target.value })}
+   512→              />
+   513→            </div>
+   514→            <div className="space-y-2">
+   515→              <Label className="flex items-center gap-1.5"><LogOut className="size-3.5 text-red-600" />Check-out Time</Label>
+   516→              <Input
+   517→                type="time"
+   518→                value={config.checkOutTime}
+   519→                onChange={(e) => updateConfig({ checkOutTime: e.target.value })}
+   520→              />
+   521→            </div>
+   522→          </div>
+   523→          <div className="space-y-2">
+   524→            <Label className="flex items-center gap-1.5"><Clock className="size-3.5" />Office Hours</Label>
+   525→            <Input
+   526→              placeholder="9:00 AM - 7:00 PM"
+   527→              value={config.officeHours}
+   528→              onChange={(e) => updateConfig({ officeHours: e.target.value })}
+   529→            />
+   530→          </div>
+   531→        </CardContent>
+   532→      </Card>
+   533→
+   534→      {/* House Rules */}
+   535→      <Card>
+   536→        <CardHeader className="pb-3">
+   537→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   538→            <Home className="size-4 text-brand-teal" />
+   539→            House Rules
+   540→          </CardTitle>
+   541→          <CardDescription>Rules displayed to tenants on your PG listing</CardDescription>
+   542→        </CardHeader>
+   543→        <CardContent className="space-y-4">
+   544→          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+   545→            {config.houseRules.map((rule, index) => (
+   546→              <div key={index} className="flex items-center gap-2 p-2.5 rounded-lg bg-muted/50 group">
+   547→                <span className="size-5 rounded-full bg-brand-teal/10 text-brand-teal text-[10px] font-bold flex items-center justify-center shrink-0">
+   548→                  {index + 1}
+   549→                </span>
+   550→                <p className="flex-1 text-sm text-foreground">{rule}</p>
+   551→                <button
+   552→                  onClick={() => removeRule(index)}
+   553→                  className="p-1 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-all"
+   554→                >
+   555→                  <Trash2 className="size-3.5" />
+   556→                </button>
+   557→              </div>
+   558→            ))}
+   559→          </div>
+   560→          <div className="flex gap-2">
+   561→            <Input
+   562→              placeholder="Add a new rule..."
+   563→              value={newRule}
+   564→              onChange={(e) => setNewRule(e.target.value)}
+   565→              onKeyDown={(e) => e.key === 'Enter' && addRule()}
+   566→            />
+   567→            <Button variant="outline" size="icon" onClick={addRule} disabled={!newRule.trim()}>
+   568→              <Plus className="size-4" />
+   569→            </Button>
+   570→          </div>
+   571→        </CardContent>
+   572→      </Card>
+   573→
+   574→      {/* Auto Reply & Onboarding */}
+   575→      <Card>
+   576→        <CardHeader className="pb-3">
+   577→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   578→            <MessageSquare className="size-4 text-brand-teal" />
+   579→            Auto Reply & Tenant Onboarding
+   580→          </CardTitle>
+   581→        </CardHeader>
+   582→        <CardContent className="space-y-5">
+   583→          <div className="space-y-2">
+   584→            <Label>Auto-Reply Message</Label>
+   585→            <Textarea
+   586→              placeholder="Message sent when tenants inquire about your PG..."
+   587→              value={config.autoReplyMessage}
+   588→              onChange={(e) => updateConfig({ autoReplyMessage: e.target.value })}
+   589→              rows={3}
+   590→            />
+   591→          </div>
+   592→
+   593→          <Separator />
+   594→
+   595→          <div>
+   596→            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">Onboarding Requirements</p>
+   597→            <div className="space-y-1">
+   598→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   599→                <div className="flex items-center gap-2.5">
+   600→                  <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600"><Shield className="size-4" /></div>
+   601→                  <div>
+   602→                    <p className="text-sm font-medium text-foreground">Require KYC Verification</p>
+   603→                    <p className="text-xs text-muted-foreground">Ask for ID proof during onboarding</p>
+   604→                  </div>
+   605→                </div>
+   606→                <Switch checked={config.requireKYC} onCheckedChange={(c) => updateConfig({ requireKYC: c })} />
+   607→              </div>
+   608→              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   609→                <div className="flex items-center gap-2.5">
+   610→                  <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600"><DollarSign className="size-4" /></div>
+   611→                  <div>
+   612→                    <p className="text-sm font-medium text-foreground">Require Security Deposit</p>
+   613→                    <p className="text-xs text-muted-foreground">Collect deposit before move-in</p>
+   614→                  </div>
+   615→                </div>
+   616→                <Switch checked={config.requireDeposit} onCheckedChange={(c) => updateConfig({ requireDeposit: c })} />
+   617→              </div>
+   618→              {config.requireDeposit && (
+   619→                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="pl-10">
+   620→                  <Label className="text-xs">Security Deposit Amount (₹)</Label>
+   621→                  <Input
+   622→                    type="number"
+   623→                    placeholder="5000"
+   624→                    value={config.depositAmount}
+   625→                    onChange={(e) => updateConfig({ depositAmount: parseInt(e.target.value) || 0 })}
+   626→                    className="mt-1 w-40"
+   627→                  />
+   628→                </motion.div>
+   629→              )}
+   630→            </div>
+   631→          </div>
+   632→
+   633→          <div className="grid grid-cols-2 gap-4">
+   634→            <div className="space-y-2">
+   635→              <Label>Minimum Stay</Label>
+   636→              <div className="flex items-center gap-2">
+   637→                <Input
+   638→                  type="number"
+   639→                  min={1}
+   640→                  max={12}
+   641→                  value={config.minStayMonths}
+   642→                  onChange={(e) => updateConfig({ minStayMonths: parseInt(e.target.value) || 1 })}
+   643→                  className="w-20 text-center"
+   644→                />
+   645→                <span className="text-sm text-muted-foreground">month(s)</span>
+   646→              </div>
+   647→            </div>
+   648→            <div className="space-y-2">
+   649→              <Label>Notice Period</Label>
+   650→              <div className="flex items-center gap-2">
+   651→                <Input
+   652→                  type="number"
+   653→                  min={7}
+   654→                  max={90}
+   655→                  value={config.noticePeriodDays}
+   656→                  onChange={(e) => updateConfig({ noticePeriodDays: parseInt(e.target.value) || 15 })}
+   657→                  className="w-20 text-center"
+   658→                />
+   659→                <span className="text-sm text-muted-foreground">days</span>
+   660→              </div>
+   661→            </div>
+   662→          </div>
+   663→        </CardContent>
+   664→      </Card>
+   665→
+   666→      {/* Display & Booking Settings */}
+   667→      <Card>
+   668→        <CardHeader className="pb-3">
+   669→          <CardTitle className="text-base font-semibold flex items-center gap-2">
+   670→            <Users className="size-4 text-brand-teal" />
+   671→            Display & Booking Settings
+   672→          </CardTitle>
+   673→        </CardHeader>
+   674→        <CardContent>
+   675→          <div className="space-y-1">
+   676→            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   677→              <div>
+   678→                <p className="text-sm font-medium text-foreground">Show Phone Number</p>
+   679→                <p className="text-xs text-muted-foreground">Display your phone on PG listing</p>
+   680→              </div>
+   681→              <Switch checked={config.showPhone} onCheckedChange={(c) => updateConfig({ showPhone: c })} />
+   682→            </div>
+   683→            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   684→              <div>
+   685→                <p className="text-sm font-medium text-foreground">Show Email Address</p>
+   686→                <p className="text-xs text-muted-foreground">Display your email on PG listing</p>
+   687→              </div>
+   688→              <Switch checked={config.showEmail} onCheckedChange={(c) => updateConfig({ showEmail: c })} />
+   689→            </div>
+   690→            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   691→              <div>
+   692→                <p className="text-sm font-medium text-foreground">Allow Direct Booking</p>
+   693→                <p className="text-xs text-muted-foreground">Tenants can book without approval</p>
+   694→              </div>
+   695→              <Switch checked={config.allowDirectBooking} onCheckedChange={(c) => updateConfig({ allowDirectBooking: c })} />
+   696→            </div>
+   697→            <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50">
+   698→              <div>
+   699→                <p className="text-sm font-medium text-foreground">Auto-Approve Bookings</p>
+   700→                <p className="text-xs text-muted-foreground">Automatically approve new bookings</p>
+   701→              </div>
+   702→              <Switch checked={config.autoApproveBookings} onCheckedChange={(c) => updateConfig({ autoApproveBookings: c })} />
+   703→            </div>
+   704→          </div>
+   705→        </CardContent>
+   706→      </Card>
+   707→
+   708→      {/* Save Button */}
+   709→      <div className="sticky bottom-20 md:bottom-0 bg-background/90 backdrop-blur-sm py-3 -mx-4 px-4 md:-mx-6 md:px-6 border-t border-border/50">
+   710→        <Button
+   711→          className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   712→          onClick={handleSave}
+   713→          disabled={saving}
+   714→        >
+   715→          {saving ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Save className="size-4 mr-2" />}
+   716→          {saving ? 'Saving...' : 'Save Customization Settings'}
+   717→        </Button>
+   718→      </div>
+   719→    </div>
+   720→  );
+   721→}
+   722→
