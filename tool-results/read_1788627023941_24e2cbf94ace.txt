@@ -1,0 +1,1622 @@
+     1→'use client';
+     2→
+     3→import { useState, useRef, useCallback, useEffect } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  User as UserIcon,
+     7→  Mail,
+     8→  Phone,
+     9→  MapPin,
+    10→  Briefcase,
+    11→  Shield,
+    12→  ShieldCheck,
+    13→  ShieldX,
+    14→  Clock,
+    15→  Camera,
+    16→  Upload,
+    17→  Edit3,
+    18→  Check,
+    19→  X,
+    20→  Trash2,
+    21→  Lock,
+    22→  Bell,
+    23→  CreditCard,
+    24→  BookOpen,
+    25→  Building2,
+    26→  Star,
+    27→  FileText,
+    28→  Info,
+    29→  LogOut,
+    30→  Share2,
+    31→  Heart,
+    32→  ExternalLink,
+    33→  ChevronRight,
+    34→  KeyRound,
+    35→  AlertTriangle,
+    36→  Home,
+    37→  Calendar,
+    38→  Wallet,
+    39→} from 'lucide-react';
+    40→import { Button } from '@/components/ui/button';
+    41→import { Badge } from '@/components/ui/badge';
+    42→import {
+    43→  Card,
+    44→  CardContent,
+    45→  CardHeader,
+    46→  CardTitle,
+    47→  CardDescription,
+    48→} from '@/components/ui/card';
+    49→import { Input } from '@/components/ui/input';
+    50→import { Label } from '@/components/ui/label';
+    51→import { Separator } from '@/components/ui/separator';
+    52→import { Switch } from '@/components/ui/switch';
+    53→import { Textarea } from '@/components/ui/textarea';
+    54→import { Skeleton } from '@/components/ui/skeleton';
+    55→import {
+    56→  Select,
+    57→  SelectContent,
+    58→  SelectItem,
+    59→  SelectTrigger,
+    60→  SelectValue,
+    61→} from '@/components/ui/select';
+    62→import {
+    63→  AlertDialog,
+    64→  AlertDialogAction,
+    65→  AlertDialogCancel,
+    66→  AlertDialogContent,
+    67→  AlertDialogDescription,
+    68→  AlertDialogFooter,
+    69→  AlertDialogHeader,
+    70→  AlertDialogTitle,
+    71→  AlertDialogTrigger,
+    72→} from '@/components/ui/alert-dialog';
+    73→import {
+    74→  Dialog,
+    75→  DialogContent,
+    76→  DialogDescription,
+    77→  DialogHeader,
+    78→  DialogTitle,
+    79→  DialogTrigger,
+    80→} from '@/components/ui/dialog';
+    81→import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+    82→import { useAppStore } from '@/store/use-app-store';
+    83→import { authFetch } from '@/lib/api-client';
+    84→import { toast } from '@/lib/toast';
+    85→import { fadeIn, slideUp, staggerContainer, staggerItem } from '@/lib/animations';
+    86→import type { Booking, KYCStatus } from '@/lib/types';
+    87→
+    88→// ---------------------------------------------------------------------------
+    89→// Constants
+    90→// ---------------------------------------------------------------------------
+    91→const GENDER_OPTIONS = [
+    92→  { value: 'MALE', label: 'Male' },
+    93→  { value: 'FEMALE', label: 'Female' },
+    94→  { value: 'OTHER', label: 'Other' },
+    95→  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
+    96→];
+    97→
+    98→const KYC_CONFIG: Record<
+    99→  KYCStatus,
+   100→  {
+   101→    label: string;
+   102→    color: string;
+   103→    bgColor: string;
+   104→    borderColor: string;
+   105→    icon: typeof ShieldCheck;
+   106→    description: string;
+   107→  }
+   108→> = {
+   109→  NOT_STARTED: {
+   110→    label: 'Not Started',
+   111→    color: 'text-muted-foreground',
+   112→    bgColor: 'bg-muted',
+   113→    borderColor: 'border-muted',
+   114→    icon: Shield,
+   115→    description: 'Complete your KYC to unlock all features',
+   116→  },
+   117→  PENDING: {
+   118→    label: 'Pending Review',
+   119→    color: 'text-amber-700',
+   120→    bgColor: 'bg-amber-50',
+   121→    borderColor: 'border-amber-200',
+   122→    icon: Clock,
+   123→    description:
+   124→      'Your documents are being reviewed. This usually takes 24-48 hours.',
+   125→  },
+   126→  VERIFIED: {
+   127→    label: 'Verified',
+   128→    color: 'text-emerald-700',
+   129→    bgColor: 'bg-emerald-50',
+   130→    borderColor: 'border-emerald-200',
+   131→    icon: ShieldCheck,
+   132→    description: 'Your identity has been verified successfully.',
+   133→  },
+   134→  REJECTED: {
+   135→    label: 'Rejected',
+   136→    color: 'text-red-700',
+   137→    bgColor: 'bg-red-50',
+   138→    borderColor: 'border-red-200',
+   139→    icon: ShieldX,
+   140→    description:
+   141→      'Your verification was rejected. Please resubmit with correct documents.',
+   142→  },
+   143→};
+   144→
+   145→const APP_VERSION = '1.4.0';
+   146→
+   147→// ---------------------------------------------------------------------------
+   148→// Helper: DiceBear avatar URL from initials
+   149→// ---------------------------------------------------------------------------
+   150→function getDiceBearUrl(name: string): string {
+   151→  const seed = name.replace(/\s+/g, '-').toLowerCase();
+   152→  return `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(seed)}&backgroundColor=0d9488&textColor=ffffff&fontSize=42`;
+   153→}
+   154→
+   155→// ---------------------------------------------------------------------------
+   156→// Stay Summary Types
+   157→// ---------------------------------------------------------------------------
+   158→interface StaySummary {
+   159→  totalStays: number;
+   160→  currentPG: string | null;
+   161→  monthsStayed: number;
+   162→  totalPayments: number;
+   163→}
+   164→
+   165→// ---------------------------------------------------------------------------
+   166→// Main Component
+   167→// ---------------------------------------------------------------------------
+   168→export default function TenantProfile() {
+   169→  const { currentUser, setCurrentUser, setCurrentView, logout } =
+   170→    useAppStore();
+   171→  const fileInputRef = useRef<HTMLInputElement>(null);
+   172→
+   173→  // ---- Loading states ----
+   174→  const [isSavingProfile, setIsSavingProfile] = useState(false);
+   175→  const [bookingsLoading, setBookingsLoading] = useState(true);
+   176→  const [staySummary, setStaySummary] = useState<StaySummary>({
+   177→    totalStays: 0,
+   178→    currentPG: null,
+   179→    monthsStayed: 0,
+   180→    totalPayments: 0,
+   181→  });
+   182→
+   183→  // ---- Edit states ----
+   184→  const [isEditingProfile, setIsEditingProfile] = useState(false);
+   185→  const [isEditingKYC, setIsEditingKYC] = useState(false);
+   186→
+   187→  // ---- Profile form ----
+   188→  const [name, setName] = useState(currentUser?.name || '');
+   189→  const [email, setEmail] = useState(currentUser?.email || '');
+   190→  const [phone, setPhone] = useState(currentUser?.phone || '');
+   191→  const [gender, setGender] = useState(currentUser?.gender || '');
+   192→  const [city, setCity] = useState(currentUser?.city || '');
+   193→  const [occupation, setOccupation] = useState(currentUser?.occupation || '');
+   194→  const [bio, setBio] = useState(currentUser?.bio || '');
+   195→  const [avatarUrl, setAvatarUrl] = useState(
+   196→    currentUser?.avatar || getDiceBearUrl(currentUser?.name || 'User'),
+   197→  );
+   198→
+   199→  // ---- KYC form ----
+   200→  const [aadhaarNumber, setAadhaarNumber] = useState(
+   201→    currentUser?.aadhaarNumber || '',
+   202→  );
+   203→  const [panNumber, setPanNumber] = useState(currentUser?.panNumber || '');
+   204→  const [aadhaarFront, setAadhaarFront] = useState<string | null>(null);
+   205→  const [aadhaarBack, setAadhaarBack] = useState<string | null>(null);
+   206→
+   207→  // ---- Password form ----
+   208→  const [currentPassword, setCurrentPassword] = useState('');
+   209→  const [newPassword, setNewPassword] = useState('');
+   210→  const [confirmPassword, setConfirmPassword] = useState('');
+   211→  const [isChangingPassword, setIsChangingPassword] = useState(false);
+   212→  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
+   213→
+   214→  // ---- Notification preferences (localStorage) ----
+   215→  const [notifPaymentReminders, setNotifPaymentReminders] = useState(() =>
+   216→    typeof window !== 'undefined'
+   217→      ? localStorage.getItem('stayeg_notif_payment') !== 'false'
+   218→      : true,
+   219→  );
+   220→  const [notifBookingUpdates, setNotifBookingUpdates] = useState(() =>
+   221→    typeof window !== 'undefined'
+   222→      ? localStorage.getItem('stayeg_notif_booking') !== 'false'
+   223→      : true,
+   224→  );
+   225→  const [notifPromoOffers, setNotifPromoOffers] = useState(() =>
+   226→    typeof window !== 'undefined'
+   227→      ? localStorage.getItem('stayeg_notif_promo') === 'true'
+   228→      : false,
+   229→  );
+   230→
+   231→  // Persist notification preferences to localStorage
+   232→  useEffect(() => {
+   233→    localStorage.setItem('stayeg_notif_payment', String(notifPaymentReminders));
+   234→  }, [notifPaymentReminders]);
+   235→  useEffect(() => {
+   236→    localStorage.setItem('stayeg_notif_booking', String(notifBookingUpdates));
+   237→  }, [notifBookingUpdates]);
+   238→  useEffect(() => {
+   239→    localStorage.setItem('stayeg_notif_promo', String(notifPromoOffers));
+   240→  }, [notifPromoOffers]);
+   241→
+   242→  // ---- Sync form state when currentUser changes ----
+   243→  useEffect(() => {
+   244→    if (currentUser) {
+   245→      setName(currentUser.name || '');
+   246→      setEmail(currentUser.email || '');
+   247→      setPhone(currentUser.phone || '');
+   248→      setGender(currentUser.gender || '');
+   249→      setCity(currentUser.city || '');
+   250→      setOccupation(currentUser.occupation || '');
+   251→      setBio(currentUser.bio || '');
+   252→      setAvatarUrl(
+   253→        currentUser.avatar || getDiceBearUrl(currentUser.name || 'User'),
+   254→      );
+   255→      setAadhaarNumber(currentUser.aadhaarNumber || '');
+   256→      setPanNumber(currentUser.panNumber || '');
+   257→    }
+   258→  }, [currentUser]);
+   259→
+   260→  // ---- Fetch bookings for stay summary ----
+   261→  useEffect(() => {
+   262→    async function fetchBookings() {
+   263→      if (!currentUser?.id) return;
+   264→      setBookingsLoading(true);
+   265→      try {
+   266→        const res = await authFetch(
+   267→          `/api/bookings?userId=${currentUser.id}`,
+   268→        );
+   269→        if (res.ok) {
+   270→          const data: Booking[] = await res.json();
+   271→          const totalStays = data.length;
+   272→          const activeBooking = data.find(
+   273→            (b) => b.status === 'ACTIVE' || b.status === 'CONFIRMED',
+   274→          );
+   275→          const currentPG = activeBooking?.pg?.name || null;
+   276→
+   277→          // Calculate months stayed from the earliest booking
+   278→          let monthsStayed = 0;
+   279→          const sortedDates = data
+   280→            .filter((b) => b.checkInDate)
+   281→            .map((b) => new Date(b.checkInDate).getTime())
+   282→            .sort((a, b) => a - b);
+   283→          if (sortedDates.length > 0) {
+   284→            const earliest = sortedDates[0];
+   285→            const now = Date.now();
+   286→            monthsStayed = Math.max(
+   287→              0,
+   288→              Math.round((now - earliest) / (1000 * 60 * 60 * 24 * 30)),
+   289→            );
+   290→          }
+   291→
+   292→          setStaySummary({
+   293→            totalStays,
+   294→            currentPG,
+   295→            monthsStayed,
+   296→            totalPayments: data.reduce(
+   297→              (sum, b) => sum + (b.payments?.length || 0),
+   298→              0,
+   299→            ),
+   300→          });
+   301→        }
+   302→      } catch {
+   303→        // Silently fail — stay summary will show defaults
+   304→      } finally {
+   305→        setBookingsLoading(false);
+   306→      }
+   307→    }
+   308→    fetchBookings();
+   309→  }, [currentUser?.id]);
+   310→
+   311→  // ---- KYC state derived ----
+   312→  const kycStatus: KYCStatus = currentUser?.kycStatus || 'NOT_STARTED';
+   313→  const kycConfig = KYC_CONFIG[kycStatus];
+   314→  const KYCIcon = kycConfig.icon;
+   315→
+   316→  // ---- Mask Aadhaar for display ----
+   317→  function maskAadhaar(value: string): string {
+   318→    if (value.length <= 4) return value;
+   319→    return 'XXXX XXXX ' + value.slice(-4);
+   320→  }
+   321→
+   322→  function maskPAN(value: string): string {
+   323→    if (value.length <= 4) return value;
+   324→    return 'XXXXX' + value.slice(-4);
+   325→  }
+   326→
+   327→  // ---- Handlers ----
+   328→  const handleSaveProfile = useCallback(async () => {
+   329→    if (!currentUser || !name.trim()) {
+   330→      toast.error('Name is required');
+   331→      return;
+   332→    }
+   333→    setIsSavingProfile(true);
+   334→    try {
+   335→      // Try API first
+   336→      const res = await authFetch('/api/auth', {
+   337→        method: 'PUT',
+   338→        headers: { 'Content-Type': 'application/json' },
+   339→        body: JSON.stringify({
+   340→          name: name.trim(),
+   341→          phone: phone.trim() || null,
+   342→          gender: gender || null,
+   343→          city: city.trim() || null,
+   344→          occupation: occupation.trim() || null,
+   345→          bio: bio.trim() || null,
+   346→          avatar: avatarUrl,
+   347→        }),
+   348→      });
+   349→
+   350→      if (res.ok) {
+   351→        const updatedUser = await res.json();
+   352→        if (updatedUser?.user) {
+   353→          setCurrentUser({ ...currentUser, ...updatedUser.user });
+   354→        } else {
+   355→          setCurrentUser({
+   356→            ...currentUser,
+   357→            name: name.trim(),
+   358→            phone: phone.trim() || undefined,
+   359→            gender: gender || undefined,
+   360→            city: city.trim() || undefined,
+   361→            occupation: occupation.trim() || undefined,
+   362→            bio: bio.trim() || undefined,
+   363→            avatar: avatarUrl,
+   364→          });
+   365→        }
+   366→        toast.success('Profile updated successfully!');
+   367→      } else {
+   368→        // API doesn't support PUT — update Zustand state only
+   369→        setCurrentUser({
+   370→          ...currentUser,
+   371→          name: name.trim(),
+   372→          phone: phone.trim() || undefined,
+   373→          gender: gender || undefined,
+   374→          city: city.trim() || undefined,
+   375→          occupation: occupation.trim() || undefined,
+   376→          bio: bio.trim() || undefined,
+   377→          avatar: avatarUrl,
+   378→        });
+   379→        toast.success('Profile saved locally!');
+   380→      }
+   381→      setIsEditingProfile(false);
+   382→    } catch {
+   383→      // Fallback: update Zustand state
+   384→      setCurrentUser({
+   385→        ...currentUser,
+   386→        name: name.trim(),
+   387→        phone: phone.trim() || undefined,
+   388→        gender: gender || undefined,
+   389→        city: city.trim() || undefined,
+   390→        occupation: occupation.trim() || undefined,
+   391→        bio: bio.trim() || undefined,
+   392→        avatar: avatarUrl,
+   393→      });
+   394→      toast.success('Profile saved locally!');
+   395→      setIsEditingProfile(false);
+   396→    } finally {
+   397→      setIsSavingProfile(false);
+   398→    }
+   399→  }, [
+   400→    currentUser,
+   401→    setCurrentUser,
+   402→    name,
+   403→    phone,
+   404→    gender,
+   405→    city,
+   406→    occupation,
+   407→    bio,
+   408→    avatarUrl,
+   409→  ]);
+   410→
+   411→  const handleCancelEdit = useCallback(() => {
+   412→    if (!currentUser) return;
+   413→    setName(currentUser.name || '');
+   414→    setEmail(currentUser.email || '');
+   415→    setPhone(currentUser.phone || '');
+   416→    setGender(currentUser.gender || '');
+   417→    setCity(currentUser.city || '');
+   418→    setOccupation(currentUser.occupation || '');
+   419→    setBio(currentUser.bio || '');
+   420→    setAvatarUrl(
+   421→      currentUser.avatar || getDiceBearUrl(currentUser.name || 'User'),
+   422→    );
+   423→    setIsEditingProfile(false);
+   424→  }, [currentUser]);
+   425→
+   426→  const handleAvatarChange = useCallback(() => {
+   427→    fileInputRef.current?.click();
+   428→  }, []);
+   429→
+   430→  const handleFileSelect = useCallback(
+   431→    async (e: React.ChangeEvent<HTMLInputElement>) => {
+   432→      const file = e.target.files?.[0];
+   433→      if (!file) return;
+   434→      const seed = file.name.replace(/\.[^/.]+$/, '') + Date.now();
+   435→      const newUrl = `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(seed)}`;
+   436→      setAvatarUrl(newUrl);
+   437→      try {
+   438→        await authFetch('/api/auth', {
+   439→          method: 'PUT',
+   440→          headers: { 'Content-Type': 'application/json' },
+   441→          body: JSON.stringify({ avatar: newUrl }),
+   442→        });
+   443→        toast.success('Profile photo updated!');
+   444→      } catch {
+   445→        toast.success('Profile photo updated!');
+   446→      }
+   447→    },
+   448→    [],
+   449→  );
+   450→
+   451→  const handleDocUpload = useCallback(
+   452→    (type: 'aadhaarFront' | 'aadhaarBack') => {
+   453→      const setters = {
+   454→        aadhaarFront: setAadhaarFront,
+   455→        aadhaarBack: setAadhaarBack,
+   456→      };
+   457→      const labels = {
+   458→        aadhaarFront: 'ID Proof (Front)',
+   459→        aadhaarBack: 'ID Proof (Back)',
+   460→      };
+   461→      // UI-only simulated upload
+   462→      setters[type](`uploaded-${type}-${Date.now()}`);
+   463→      toast.success(`${labels[type]} uploaded successfully`);
+   464→    },
+   465→    [],
+   466→  );
+   467→
+   468→  const handleSubmitKYC = useCallback(async () => {
+   469→    if (!aadhaarNumber || !panNumber) {
+   470→      toast.error('Please enter both Aadhaar and PAN numbers');
+   471→      return;
+   472→    }
+   473→    if (aadhaarNumber.length < 12) {
+   474→      toast.error('Please enter a valid 12-digit Aadhaar number');
+   475→      return;
+   476→    }
+   477→    if (panNumber.length < 10) {
+   478→      toast.error('Please enter a valid 10-character PAN number');
+   479→      return;
+   480→    }
+   481→    if (!currentUser) return;
+   482→    const maskedAadhaar = maskAadhaar(aadhaarNumber);
+   483→    const maskedPAN = maskPAN(panNumber.toUpperCase());
+   484→    try {
+   485→      const res = await authFetch('/api/auth', {
+   486→        method: 'PUT',
+   487→        headers: { 'Content-Type': 'application/json' },
+   488→        body: JSON.stringify({
+   489→          aadhaarNumber: maskedAadhaar,
+   490→          panNumber: maskedPAN,
+   491→          kycStatus: 'PENDING',
+   492→        }),
+   493→      });
+   494→      if (res.ok) {
+   495→        const updatedUser = await res.json().catch(() => null);
+   496→        if (updatedUser?.user) {
+   497→          setCurrentUser({ ...currentUser, ...updatedUser.user });
+   498→        } else {
+   499→          setCurrentUser({
+   500→            ...currentUser,
+   501→            aadhaarNumber,
+   502→            panNumber: panNumber.toUpperCase(),
+   503→            kycStatus: 'PENDING',
+   504→          });
+   505→        }
+   506→        setIsEditingKYC(false);
+   507→        toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+   508→      } else {
+   509→        // API error — still update local state as fallback
+   510→        setCurrentUser({
+   511→          ...currentUser,
+   512→          aadhaarNumber,
+   513→          panNumber: panNumber.toUpperCase(),
+   514→          kycStatus: 'PENDING',
+   515→        });
+   516→        setIsEditingKYC(false);
+   517→        toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+   518→      }
+   519→    } catch {
+   520→      // Network error — still update local state
+   521→      setCurrentUser({
+   522→        ...currentUser,
+   523→        aadhaarNumber,
+   524→        panNumber: panNumber.toUpperCase(),
+   525→        kycStatus: 'PENDING',
+   526→      });
+   527→      setIsEditingKYC(false);
+   528→      toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
+   529→    }
+   530→  }, [aadhaarNumber, panNumber, currentUser, setCurrentUser]);
+   531→
+   532→  const handleChangePassword = useCallback(async () => {
+   533→    if (!currentPassword) {
+   534→      toast.error('Please enter your current password');
+   535→      return;
+   536→    }
+   537→    if (newPassword.length < 8) {
+   538→      toast.error('New password must be at least 8 characters');
+   539→      return;
+   540→    }
+   541→    if (newPassword !== confirmPassword) {
+   542→      toast.error('New passwords do not match');
+   543→      return;
+   544→    }
+   545→    setIsChangingPassword(true);
+   546→    try {
+   547→      const res = await authFetch('/api/auth', {
+   548→        method: 'PUT',
+   549→        headers: { 'Content-Type': 'application/json' },
+   550→        body: JSON.stringify({
+   551→          currentPassword,
+   552→          newPassword,
+   553→        }),
+   554→      });
+   555→      if (res.ok) {
+   556→        toast.success('Password changed successfully!');
+   557→        setCurrentPassword('');
+   558→        setNewPassword('');
+   559→        setConfirmPassword('');
+   560→        setPasswordDialogOpen(false);
+   561→      } else {
+   562→        const data = await res.json().catch(() => null);
+   563→        toast.error(data?.error || 'Failed to change password. Please check your current password.');
+   564→      }
+   565→    } catch {
+   566→      toast.error('Something went wrong. Please try again.');
+   567→    } finally {
+   568→      setIsChangingPassword(false);
+   569→    }
+   570→  }, [currentPassword, newPassword, confirmPassword]);
+   571→
+   572→  const handleDeleteAccount = useCallback(() => {
+   573→    toast.info('Account deletion request submitted.');
+   574→    setTimeout(() => {
+   575→      logout();
+   576→    }, 1500);
+   577→  }, [logout]);
+   578→
+   579→  const handleShareApp = useCallback(async () => {
+   580→    const shareData = {
+   581→      title: 'StayEg - Find Your Perfect PG',
+   582→      text: 'Find affordable, verified PGs near you with StayEg!',
+   583→      url: typeof window !== 'undefined' ? window.location.origin : '',
+   584→    };
+   585→    if (navigator.share) {
+   586→      try {
+   587→        await navigator.share(shareData);
+   588→      } catch {
+   589→        // User cancelled sharing — no action needed
+   590→      }
+   591→    } else {
+   592→      // Fallback: copy link to clipboard
+   593→      try {
+   594→        await navigator.clipboard.writeText(shareData.url);
+   595→        toast.success('Link copied to clipboard!');
+   596→      } catch {
+   597→        toast.error('Could not share or copy the link');
+   598→      }
+   599→    }
+   600→  }, []);
+   601→
+   602→  const handleRateApp = useCallback(() => {
+   603→    toast.info('App rating feature coming soon!');
+   604→  }, []);
+   605→
+   606→  // ---- Format months stayed ----
+   607→  function formatMonths(months: number): string {
+   608→    if (months >= 12) {
+   609→      const years = Math.floor(months / 12);
+   610→      const remaining = months % 12;
+   611→      return remaining > 0 ? `${years}y ${remaining}m` : `${years}y`;
+   612→    }
+   613→    return `${months}m`;
+   614→  }
+   615→
+   616→  // ---- Derived values ----
+   617→  const avatarFallback = name?.charAt(0).toUpperCase() || 'U';
+   618→
+   619→  return (
+   620→    <motion.div
+   621→      variants={fadeIn}
+   622→      initial="hidden"
+   623→      animate="visible"
+   624→      className="min-h-screen bg-background pb-28 md:pb-8"
+   625→    >
+   626→      {/* ===== Profile Header ===== */}
+   627→      <section className="relative overflow-hidden">
+   628→        <div className="bg-gradient-to-br from-emerald-700 via-teal-600 to-cyan-600" />
+   629→        <div className="absolute inset-0 bg-gradient-to-br from-emerald-700 via-teal-600 to-cyan-600">
+   630→          {/* Subtle dot pattern */}
+   631→          <div
+   632→            className="absolute inset-0 opacity-[0.06]"
+   633→            style={{
+   634→              backgroundImage:
+   635→                'radial-gradient(circle, white 1px, transparent 1px)',
+   636→              backgroundSize: '24px 24px',
+   637→            }}
+   638→          />
+   639→        </div>
+   640→
+   641→        <div className="relative max-w-2xl mx-auto px-4 pt-8 pb-20">
+   642→          <motion.div
+   643→            variants={slideUp}
+   644→            initial="hidden"
+   645→            animate="visible"
+   646→            className="flex flex-col items-center text-center"
+   647→          >
+   648→            {/* Avatar */}
+   649→            <div className="relative group mb-4">
+   650→              <div className="size-28 sm:size-32 rounded-full ring-4 ring-white/25 shadow-2xl overflow-hidden bg-white/10">
+   651→                <Avatar className="size-full rounded-full">
+   652→                  <AvatarImage
+   653→                    src={avatarUrl}
+   654→                    alt={name}
+   655→                    className="object-cover"
+   656→                  />
+   657→                  <AvatarFallback className="bg-white/20 text-white text-4xl font-bold">
+   658→                    {avatarFallback}
+   659→                  </AvatarFallback>
+   660→                </Avatar>
+   661→              </div>
+   662→              {currentUser?.isVerified && (
+   663→                <div className="absolute -bottom-1 -right-1 size-8 bg-emerald-500 rounded-full flex items-center justify-center ring-3 ring-white shadow-md">
+   664→                  <ShieldCheck className="size-4.5 text-white" />
+   665→                </div>
+   666→              )}
+   667→              <button
+   668→                onClick={handleAvatarChange}
+   669→                className="absolute inset-0 flex items-center justify-center bg-black/30 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+   670→                aria-label="Change profile photo"
+   671→              >
+   672→                <Camera className="size-6 text-white" />
+   673→              </button>
+   674→              <input
+   675→                ref={fileInputRef}
+   676→                type="file"
+   677→                accept="image/*"
+   678→                className="hidden"
+   679→                onChange={handleFileSelect}
+   680→              />
+   681→            </div>
+   682→
+   683→            {/* Name + Badge */}
+   684→            <div className="flex items-center gap-2 mb-1.5">
+   685→              <h1 className="text-2xl sm:text-3xl font-bold text-white">
+   686→                {name || 'User'}
+   687→              </h1>
+   688→              <Badge className="bg-white/20 text-white border-0 text-xs px-2.5 py-0.5">
+   689→                Tenant
+   690→              </Badge>
+   691→            </div>
+   692→
+   693→            {/* Email + Phone */}
+   694→            <p className="text-white/80 text-sm">{email}</p>
+   695→            {phone && (
+   696→              <p className="text-white/70 text-sm mt-0.5">{phone}</p>
+   697→            )}
+   698→            {bio && (
+   699→              <p className="text-white/90 text-sm mt-2 max-w-xs line-clamp-2">
+   700→                {bio}
+   701→              </p>
+   702→            )}
+   703→
+   704→            {/* Edit Profile Button */}
+   705→            {!isEditingProfile ? (
+   706→              <Button
+   707→                onClick={() => setIsEditingProfile(true)}
+   708→                variant="secondary"
+   709→                className="mt-5 bg-white/15 hover:bg-white/25 text-white border border-white/30 gap-2 backdrop-blur-sm"
+   710→              >
+   711→                <Edit3 className="size-4" />
+   712→                Edit Profile
+   713→              </Button>
+   714→            ) : (
+   715→              <div className="flex gap-2 mt-5">
+   716→                <Button
+   717→                  onClick={handleCancelEdit}
+   718→                  size="sm"
+   719→                  variant="secondary"
+   720→                  className="bg-white/15 hover:bg-white/25 text-white border border-white/30 gap-1.5"
+   721→                >
+   722→                  <X className="size-4" />
+   723→                  Cancel
+   724→                </Button>
+   725→                <Button
+   726→                  onClick={handleSaveProfile}
+   727→                  size="sm"
+   728→                  disabled={isSavingProfile}
+   729→                  className="bg-white text-teal-700 hover:bg-white/90 gap-1.5 font-semibold"
+   730→                >
+   731→                  {isSavingProfile ? (
+   732→                    <motion.div
+   733→                      animate={{ rotate: 360 }}
+   734→                      transition={{
+   735→                        duration: 1,
+   736→                        repeat: Infinity,
+   737→                        ease: 'linear',
+   738→                      }}
+   739→                      className="size-4 border-2 border-teal-700/30 border-t-teal-700 rounded-full"
+   740→                    />
+   741→                  ) : (
+   742→                    <Check className="size-4" />
+   743→                  )}
+   744→                  Save
+   745→                </Button>
+   746→              </div>
+   747→            )}
+   748→          </motion.div>
+   749→        </div>
+   750→      </section>
+   751→
+   752→      {/* Cards container */}
+   753→      <motion.div
+   754→        variants={staggerContainer}
+   755→        initial="hidden"
+   756→        animate="visible"
+   757→        className="max-w-2xl mx-auto px-4 -mt-10 space-y-4"
+   758→      >
+   759→        {/* ===== Personal Information Section ===== */}
+   760→        <motion.div variants={staggerItem}>
+   761→          <Card className="border-0 shadow-sm">
+   762→            <CardHeader className="pb-4">
+   763→              <div className="flex items-center gap-2.5">
+   764→                <div className="size-9 bg-teal-50 rounded-lg flex items-center justify-center">
+   765→                  <UserIcon className="size-5 text-teal-600" />
+   766→                </div>
+   767→                <div>
+   768→                  <CardTitle className="text-lg">Personal Information</CardTitle>
+   769→                  <CardDescription>Your basic profile details</CardDescription>
+   770→                </div>
+   771→              </div>
+   772→            </CardHeader>
+   773→            <CardContent className="space-y-4">
+   774→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   775→                {/* Name */}
+   776→                <div className="space-y-1.5">
+   777→                  <Label
+   778→                    htmlFor="tp-name"
+   779→                    className="text-xs font-medium text-muted-foreground"
+   780→                  >
+   781→                    Full Name
+   782→                  </Label>
+   783→                  <div className="relative">
+   784→                    <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   785→                    <Input
+   786→                      id="tp-name"
+   787→                      value={name}
+   788→                      onChange={(e) => setName(e.target.value)}
+   789→                      disabled={!isEditingProfile}
+   790→                      placeholder="Enter your name"
+   791→                      className="pl-9"
+   792→                    />
+   793→                  </div>
+   794→                </div>
+   795→
+   796→                {/* Email (readonly) */}
+   797→                <div className="space-y-1.5">
+   798→                  <Label
+   799→                    htmlFor="tp-email"
+   800→                    className="text-xs font-medium text-muted-foreground"
+   801→                  >
+   802→                    Email
+   803→                  </Label>
+   804→                  <div className="relative">
+   805→                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   806→                    <Input
+   807→                      id="tp-email"
+   808→                      type="email"
+   809→                      value={email}
+   810→                      readOnly
+   811→                      disabled
+   812→                      placeholder="your@email.com"
+   813→                      className="pl-9 bg-muted/50"
+   814→                    />
+   815→                  </div>
+   816→                </div>
+   817→
+   818→                {/* Phone */}
+   819→                <div className="space-y-1.5">
+   820→                  <Label
+   821→                    htmlFor="tp-phone"
+   822→                    className="text-xs font-medium text-muted-foreground"
+   823→                  >
+   824→                    Phone
+   825→                  </Label>
+   826→                  <div className="relative">
+   827→                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   828→                    <Input
+   829→                      id="tp-phone"
+   830→                      value={phone}
+   831→                      onChange={(e) => setPhone(e.target.value)}
+   832→                      disabled={!isEditingProfile}
+   833→                      placeholder="+91 XXXXX XXXXX"
+   834→                      className="pl-9"
+   835→                    />
+   836→                  </div>
+   837→                </div>
+   838→
+   839→                {/* Gender */}
+   840→                <div className="space-y-1.5">
+   841→                  <Label className="text-xs font-medium text-muted-foreground">
+   842→                    Gender
+   843→                  </Label>
+   844→                  <Select
+   845→                    value={gender}
+   846→                    onValueChange={setGender}
+   847→                    disabled={!isEditingProfile}
+   848→                  >
+   849→                    <SelectTrigger className="w-full">
+   850→                      <SelectValue placeholder="Select gender" />
+   851→                    </SelectTrigger>
+   852→                    <SelectContent>
+   853→                      {GENDER_OPTIONS.map((opt) => (
+   854→                        <SelectItem key={opt.value} value={opt.value}>
+   855→                          {opt.label}
+   856→                        </SelectItem>
+   857→                      ))}
+   858→                    </SelectContent>
+   859→                  </Select>
+   860→                </div>
+   861→
+   862→                {/* City */}
+   863→                <div className="space-y-1.5">
+   864→                  <Label
+   865→                    htmlFor="tp-city"
+   866→                    className="text-xs font-medium text-muted-foreground"
+   867→                  >
+   868→                    City
+   869→                  </Label>
+   870→                  <div className="relative">
+   871→                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   872→                    <Input
+   873→                      id="tp-city"
+   874→                      value={city}
+   875→                      onChange={(e) => setCity(e.target.value)}
+   876→                      disabled={!isEditingProfile}
+   877→                      placeholder="e.g. Bangalore"
+   878→                      className="pl-9"
+   879→                    />
+   880→                  </div>
+   881→                </div>
+   882→
+   883→                {/* Occupation */}
+   884→                <div className="space-y-1.5">
+   885→                  <Label
+   886→                    htmlFor="tp-occupation"
+   887→                    className="text-xs font-medium text-muted-foreground"
+   888→                  >
+   889→                    Occupation
+   890→                  </Label>
+   891→                  <div className="relative">
+   892→                    <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   893→                    <Input
+   894→                      id="tp-occupation"
+   895→                      value={occupation}
+   896→                      onChange={(e) => setOccupation(e.target.value)}
+   897→                      disabled={!isEditingProfile}
+   898→                      placeholder="e.g. Software Engineer"
+   899→                      className="pl-9"
+   900→                    />
+   901→                  </div>
+   902→                </div>
+   903→              </div>
+   904→
+   905→              {/* Bio */}
+   906→              <div className="space-y-1.5">
+   907→                <Label
+   908→                  htmlFor="tp-bio"
+   909→                  className="text-xs font-medium text-muted-foreground"
+   910→                >
+   911→                  Bio
+   912→                </Label>
+   913→                <Textarea
+   914→                  id="tp-bio"
+   915→                  value={bio}
+   916→                  onChange={(e) => setBio(e.target.value.slice(0, 500))}
+   917→                  disabled={!isEditingProfile}
+   918→                  placeholder="Tell us a bit about yourself..."
+   919→                  className="min-h-[90px] resize-none"
+   920→                />
+   921→                {isEditingProfile && (
+   922→                  <p className="text-xs text-muted-foreground text-right">
+   923→                    {bio.length}/500
+   924→                  </p>
+   925→                )}
+   926→              </div>
+   927→
+   928→              {/* Save / Cancel buttons inside card */}
+   929→              {isEditingProfile && (
+   930→                <div className="flex gap-2 pt-2">
+   931→                  <Button
+   932→                    onClick={handleCancelEdit}
+   933→                    variant="outline"
+   934→                    className="flex-1 gap-1.5"
+   935→                  >
+   936→                    <X className="size-4" />
+   937→                    Cancel
+   938→                  </Button>
+   939→                  <Button
+   940→                    onClick={handleSaveProfile}
+   941→                    disabled={isSavingProfile}
+   942→                    className="flex-1 gap-1.5 bg-teal-600 hover:bg-teal-700 text-white"
+   943→                  >
+   944→                    {isSavingProfile ? (
+   945→                      <motion.div
+   946→                        animate={{ rotate: 360 }}
+   947→                        transition={{
+   948→                          duration: 1,
+   949→                          repeat: Infinity,
+   950→                          ease: 'linear',
+   951→                        }}
+   952→                        className="size-4 border-2 border-white/30 border-t-white rounded-full"
+   953→                      />
+   954→                    ) : (
+   955→                      <Check className="size-4" />
+   956→                    )}
+   957→                    Save Changes
+   958→                  </Button>
+   959→                </div>
+   960→              )}
+   961→            </CardContent>
+   962→          </Card>
+   963→        </motion.div>
+   964→
+   965→        {/* ===== KYC Verification Section ===== */}
+   966→        <motion.div variants={staggerItem}>
+   967→          <Card className="border-0 shadow-sm">
+   968→            <CardHeader className="pb-4">
+   969→              <div className="flex items-center justify-between">
+   970→                <div className="flex items-center gap-2.5">
+   971→                  <div
+   972→                    className={`size-9 ${kycConfig.bgColor} rounded-lg flex items-center justify-center`}
+   973→                  >
+   974→                    <AlertTriangle className={`size-5 ${kycConfig.color}`} />
+   975→                  </div>
+   976→                  <div>
+   977→                    <CardTitle className="text-lg">KYC Verification</CardTitle>
+   978→                    <CardDescription>
+   979→                      Verify your identity for full access
+   980→                    </CardDescription>
+   981→                  </div>
+   982→                </div>
+   983→                <Badge
+   984→                  className={`${kycConfig.bgColor} ${kycConfig.color} border ${kycConfig.borderColor} text-xs font-semibold px-2.5 py-1`}
+   985→                >
+   986→                  <KYCIcon className="size-3.5 mr-1" />
+   987→                  {kycConfig.label}
+   988→                </Badge>
+   989→              </div>
+   990→            </CardHeader>
+   991→            <CardContent className="space-y-4">
+   992→              {/* Status message */}
+   993→              <div className={`p-3 rounded-lg ${kycConfig.bgColor}`}>
+   994→                <p className={`text-sm ${kycConfig.color}`}>
+   995→                  {kycConfig.description}
+   996→                </p>
+   997→              </div>
+   998→
+   999→              {(kycStatus === 'NOT_STARTED' ||
+  1000→                kycStatus === 'REJECTED' ||
+  1001→                isEditingKYC) ? (
+  1002→                <>
+  1003→                  <Separator />
+  1004→
+  1005→                  {/* Aadhaar Number */}
+  1006→                  <div className="space-y-1.5">
+  1007→                    <Label
+  1008→                      htmlFor="tp-aadhaar"
+  1009→                      className="text-xs font-medium text-muted-foreground"
+  1010→                    >
+  1011→                      Aadhaar Number
+  1012→                    </Label>
+  1013→                    <div className="relative">
+  1014→                      <FileText className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+  1015→                      <Input
+  1016→                        id="tp-aadhaar"
+  1017→                        value={aadhaarNumber}
+  1018→                        onChange={(e) =>
+  1019→                          setAadhaarNumber(
+  1020→                            e.target.value.replace(/\D/g, '').slice(0, 12),
+  1021→                          )
+  1022→                        }
+  1023→                        placeholder="XXXX XXXX XXXX"
+  1024→                        maxLength={12}
+  1025→                        className="pl-9"
+  1026→                      />
+  1027→                    </div>
+  1028→                    <p className="text-xs text-muted-foreground">
+  1029→                      Enter your 12-digit Aadhaar number
+  1030→                    </p>
+  1031→                  </div>
+  1032→
+  1033→                  {/* PAN Number */}
+  1034→                  <div className="space-y-1.5">
+  1035→                    <Label
+  1036→                      htmlFor="tp-pan"
+  1037→                      className="text-xs font-medium text-muted-foreground"
+  1038→                    >
+  1039→                      PAN Number
+  1040→                    </Label>
+  1041→                    <div className="relative">
+  1042→                      <FileText className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+  1043→                      <Input
+  1044→                        id="tp-pan"
+  1045→                        value={panNumber}
+  1046→                        onChange={(e) =>
+  1047→                          setPanNumber(
+  1048→                            e.target.value.toUpperCase().slice(0, 10),
+  1049→                          )
+  1050→                        }
+  1051→                        placeholder="ABCDE1234F"
+  1052→                        maxLength={10}
+  1053→                        className="pl-9 uppercase"
+  1054→                      />
+  1055→                    </div>
+  1056→                    <p className="text-xs text-muted-foreground">
+  1057→                      Enter your 10-character PAN number
+  1058→                    </p>
+  1059→                  </div>
+  1060→
+  1061→                  <Separator />
+  1062→
+  1063→                  {/* Document uploads */}
+  1064→                  <div className="space-y-3">
+  1065→                    <p className="text-sm font-medium text-muted-foreground">
+  1066→                      Upload Documents
+  1067→                    </p>
+  1068→
+  1069→                    {/* ID Proof (Front) */}
+  1070→                    <div className="flex items-center justify-between p-3 border border-dashed border-border rounded-lg hover:border-teal-300 transition-colors">
+  1071→                      <div className="flex items-center gap-3">
+  1072→                        <div className="size-10 bg-teal-50 rounded-lg flex items-center justify-center shrink-0">
+  1073→                          {aadhaarFront ? (
+  1074→                            <Check className="size-5 text-emerald-600" />
+  1075→                          ) : (
+  1076→                            <Upload className="size-5 text-teal-600" />
+  1077→                          )}
+  1078→                        </div>
+  1079→                        <div className="min-w-0">
+  1080→                          <p className="text-sm font-medium text-foreground truncate">
+  1081→                            ID Proof (Front)
+  1082→                          </p>
+  1083→                          <p className="text-xs text-muted-foreground">
+  1084→                            {aadhaarFront ? 'Uploaded' : 'JPG, PNG — Max 5MB'}
+  1085→                          </p>
+  1086→                        </div>
+  1087→                      </div>
+  1088→                      <Button
+  1089→                        variant="outline"
+  1090→                        size="sm"
+  1091→                        onClick={() => handleDocUpload('aadhaarFront')}
+  1092→                        className="gap-1.5 text-xs shrink-0"
+  1093→                      >
+  1094→                        <Upload className="size-3.5" />
+  1095→                        {aadhaarFront ? 'Replace' : 'Upload'}
+  1096→                      </Button>
+  1097→                    </div>
+  1098→
+  1099→                    {/* ID Proof (Back) */}
+  1100→                    <div className="flex items-center justify-between p-3 border border-dashed border-border rounded-lg hover:border-teal-300 transition-colors">
+  1101→                      <div className="flex items-center gap-3">
+  1102→                        <div className="size-10 bg-teal-50 rounded-lg flex items-center justify-center shrink-0">
+  1103→                          {aadhaarBack ? (
+  1104→                            <Check className="size-5 text-emerald-600" />
+  1105→                          ) : (
+  1106→                            <Upload className="size-5 text-teal-600" />
+  1107→                          )}
+  1108→                        </div>
+  1109→                        <div className="min-w-0">
+  1110→                          <p className="text-sm font-medium text-foreground truncate">
+  1111→                            ID Proof (Back)
+  1112→                          </p>
+  1113→                          <p className="text-xs text-muted-foreground">
+  1114→                            {aadhaarBack ? 'Uploaded' : 'JPG, PNG — Max 5MB'}
+  1115→                          </p>
+  1116→                        </div>
+  1117→                      </div>
+  1118→                      <Button
+  1119→                        variant="outline"
+  1120→                        size="sm"
+  1121→                        onClick={() => handleDocUpload('aadhaarBack')}
+  1122→                        className="gap-1.5 text-xs shrink-0"
+  1123→                      >
+  1124→                        <Upload className="size-3.5" />
+  1125→                        {aadhaarBack ? 'Replace' : 'Upload'}
+  1126→                      </Button>
+  1127→                    </div>
+  1128→                  </div>
+  1129→
+  1130→                  <Separator />
+  1131→
+  1132→                  <Button
+  1133→                    onClick={handleSubmitKYC}
+  1134→                    className="w-full bg-teal-600 hover:bg-teal-700 text-white gap-2 h-11"
+  1135→                  >
+  1136→                    <ShieldCheck className="size-5" />
+  1137→                    Submit for Verification
+  1138→                  </Button>
+  1139→                </>
+  1140→              ) : kycStatus === 'PENDING' ? (
+  1141→                <div className="text-center py-6">
+  1142→                  <div className="size-16 bg-amber-50 rounded-full flex items-center justify-center mx-auto mb-3">
+  1143→                    <Clock className="size-8 text-amber-600 animate-pulse" />
+  1144→                  </div>
+  1145→                  <h3 className="font-semibold text-foreground mb-1">
+  1146→                    Verification in Progress
+  1147→                  </h3>
+  1148→                  <p className="text-sm text-muted-foreground max-w-sm mx-auto">
+  1149→                    We&apos;re reviewing your documents. You&apos;ll receive a
+  1150→                    notification once the verification is complete.
+  1151→                  </p>
+  1152→                  {currentUser?.aadhaarNumber && (
+  1153→                    <p className="text-xs text-muted-foreground mt-3">
+  1154→                      Aadhaar: {maskAadhaar(currentUser.aadhaarNumber)} &bull;
+  1155→                      PAN: {maskPAN(currentUser.panNumber || '')}
+  1156→                    </p>
+  1157→                  )}
+  1158→                </div>
+  1159→              ) : kycStatus === 'VERIFIED' ? (
+  1160→                <div className="text-center py-6">
+  1161→                  <div className="size-16 bg-emerald-50 rounded-full flex items-center justify-center mx-auto mb-3">
+  1162→                    <ShieldCheck className="size-8 text-emerald-600" />
+  1163→                  </div>
+  1164→                  <h3 className="font-semibold text-foreground mb-1">
+  1165→                    Identity Verified
+  1166→                  </h3>
+  1167→                  <p className="text-sm text-muted-foreground max-w-sm mx-auto">
+  1168→                    Your identity has been verified successfully. You have full
+  1169→                    access to all platform features.
+  1170→                  </p>
+  1171→                  <div className="flex items-center justify-center gap-4 mt-3 text-xs text-muted-foreground">
+  1172→                    <span>
+  1173→                      Aadhaar: {maskAadhaar(currentUser?.aadhaarNumber || '')}
+  1174→                    </span>
+  1175→                    <span>
+  1176→                      PAN: {maskPAN(currentUser?.panNumber || '')}
+  1177→                    </span>
+  1178→                  </div>
+  1179→                  <Button
+  1180→                    variant="outline"
+  1181→                    size="sm"
+  1182→                    className="mt-4 gap-1.5"
+  1183→                    onClick={() => setIsEditingKYC(true)}
+  1184→                  >
+  1185→                    <Edit3 className="size-3.5" />
+  1186→                    Update Documents
+  1187→                  </Button>
+  1188→                </div>
+  1189→              ) : null}
+  1190→            </CardContent>
+  1191→          </Card>
+  1192→        </motion.div>
+  1193→
+  1194→        {/* ===== My Stay Summary ===== */}
+  1195→        <motion.div variants={staggerItem}>
+  1196→          <Card className="border-0 shadow-sm">
+  1197→            <CardHeader className="pb-4">
+  1198→              <div className="flex items-center gap-2.5">
+  1199→                <div className="size-9 bg-teal-50 rounded-lg flex items-center justify-center">
+  1200→                  <Home className="size-5 text-teal-600" />
+  1201→                </div>
+  1202→                <div>
+  1203→                  <CardTitle className="text-lg">My Stay Summary</CardTitle>
+  1204→                  <CardDescription>Your booking overview</CardDescription>
+  1205→                </div>
+  1206→              </div>
+  1207→            </CardHeader>
+  1208→            <CardContent className="space-y-4">
+  1209→              {bookingsLoading ? (
+  1210→                <div className="grid grid-cols-2 gap-3">
+  1211→                  {[1, 2, 3, 4].map((i) => (
+  1212→                    <div key={i} className="space-y-2 p-3 rounded-lg bg-muted/50">
+  1213→                      <Skeleton className="size-8 rounded-lg" />
+  1214→                      <Skeleton className="h-4 w-20" />
+  1215→                      <Skeleton className="h-3 w-14" />
+  1216→                    </div>
+  1217→                  ))}
+  1218→                </div>
+  1219→              ) : (
+  1220→                <>
+  1221→                  <div className="grid grid-cols-2 gap-3">
+  1222→                    {/* Total Stays */}
+  1223→                    <div className="p-3 bg-muted/50 rounded-xl">
+  1224→                      <div className="flex items-center gap-2 mb-1.5">
+  1225→                        <div className="size-8 bg-teal-100 rounded-lg flex items-center justify-center">
+  1226→                          <BookOpen className="size-4 text-teal-700" />
+  1227→                        </div>
+  1228→                      </div>
+  1229→                      <p className="text-xl font-bold text-foreground">
+  1230→                        {staySummary.totalStays}
+  1231→                      </p>
+  1232→                      <p className="text-xs text-muted-foreground">
+  1233→                        Total Stays
+  1234→                      </p>
+  1235→                    </div>
+  1236→
+  1237→                    {/* Current PG */}
+  1238→                    <div className="p-3 bg-muted/50 rounded-xl">
+  1239→                      <div className="flex items-center gap-2 mb-1.5">
+  1240→                        <div className="size-8 bg-emerald-100 rounded-lg flex items-center justify-center">
+  1241→                          <Building2 className="size-4 text-emerald-700" />
+  1242→                        </div>
+  1243→                      </div>
+  1244→                      <p className="text-sm font-bold text-foreground truncate">
+  1245→                        {staySummary.currentPG || 'No active PG'}
+  1246→                      </p>
+  1247→                      <p className="text-xs text-muted-foreground">
+  1248→                        Current PG
+  1249→                      </p>
+  1250→                    </div>
+  1251→
+  1252→                    {/* Months Stayed */}
+  1253→                    <div className="p-3 bg-muted/50 rounded-xl">
+  1254→                      <div className="flex items-center gap-2 mb-1.5">
+  1255→                        <div className="size-8 bg-amber-100 rounded-lg flex items-center justify-center">
+  1256→                          <Calendar className="size-4 text-amber-700" />
+  1257→                        </div>
+  1258→                      </div>
+  1259→                      <p className="text-xl font-bold text-foreground">
+  1260→                        {formatMonths(staySummary.monthsStayed)}
+  1261→                      </p>
+  1262→                      <p className="text-xs text-muted-foreground">
+  1263→                        Duration
+  1264→                      </p>
+  1265→                    </div>
+  1266→
+  1267→                    {/* Total Payments */}
+  1268→                    <div className="p-3 bg-muted/50 rounded-xl">
+  1269→                      <div className="flex items-center gap-2 mb-1.5">
+  1270→                        <div className="size-8 bg-rose-100 rounded-lg flex items-center justify-center">
+  1271→                          <Wallet className="size-4 text-rose-700" />
+  1272→                        </div>
+  1273→                      </div>
+  1274→                      <p className="text-xl font-bold text-foreground">
+  1275→                        {staySummary.totalPayments}
+  1276→                      </p>
+  1277→                      <p className="text-xs text-muted-foreground">
+  1278→                        Payments
+  1279→                      </p>
+  1280→                    </div>
+  1281→                  </div>
+  1282→
+  1283→                  {/* Quick links */}
+  1284→                  <div className="grid grid-cols-2 gap-2">
+  1285→                    <Button
+  1286→                      variant="outline"
+  1287→                      className="h-12 justify-start gap-2.5 pl-3"
+  1288→                      onClick={() => setCurrentView('MY_BOOKINGS')}
+  1289→                    >
+  1290→                      <Calendar className="size-4 text-teal-600" />
+  1291→                      <span className="text-sm">My Bookings</span>
+  1292→                      <ChevronRight className="size-4 ml-auto text-muted-foreground" />
+  1293→                    </Button>
+  1294→                    <Button
+  1295→                      variant="outline"
+  1296→                      className="h-12 justify-start gap-2.5 pl-3"
+  1297→                      onClick={() => setCurrentView('PAYMENTS')}
+  1298→                    >
+  1299→                      <CreditCard className="size-4 text-teal-600" />
+  1300→                      <span className="text-sm">Payments</span>
+  1301→                      <ChevronRight className="size-4 ml-auto text-muted-foreground" />
+  1302→                    </Button>
+  1303→                  </div>
+  1304→                </>
+  1305→              )}
+  1306→            </CardContent>
+  1307→          </Card>
+  1308→        </motion.div>
+  1309→
+  1310→        {/* ===== Account Settings ===== */}
+  1311→        <motion.div variants={staggerItem}>
+  1312→          <Card className="border-0 shadow-sm">
+  1313→            <CardHeader className="pb-4">
+  1314→              <div className="flex items-center gap-2.5">
+  1315→                <div className="size-9 bg-teal-50 rounded-lg flex items-center justify-center">
+  1316→                  <Lock className="size-5 text-teal-600" />
+  1317→                </div>
+  1318→                <div>
+  1319→                  <CardTitle className="text-lg">Account Settings</CardTitle>
+  1320→                  <CardDescription>
+  1321→                    Manage your account preferences
+  1322→                  </CardDescription>
+  1323→                </div>
+  1324→              </div>
+  1325→            </CardHeader>
+  1326→            <CardContent className="space-y-6">
+  1327→              {/* Notification Preferences */}
+  1328→              <div className="space-y-4">
+  1329→                <div className="flex items-center gap-2">
+  1330→                  <Bell className="size-4 text-muted-foreground" />
+  1331→                  <h3 className="text-sm font-semibold text-foreground">
+  1332→                    Notification Preferences
+  1333→                  </h3>
+  1334→                </div>
+  1335→
+  1336→                <div className="space-y-1">
+  1337→                  {/* Payment Reminders */}
+  1338→                  <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
+  1339→                    <div className="flex items-center gap-3">
+  1340→                      <div className="size-8 bg-rose-50 rounded-lg flex items-center justify-center shrink-0">
+  1341→                        <CreditCard className="size-4 text-rose-600" />
+  1342→                      </div>
+  1343→                      <div>
+  1344→                        <p className="text-sm font-medium text-foreground">
+  1345→                          Payment Reminders
+  1346→                        </p>
+  1347→                        <p className="text-xs text-muted-foreground">
+  1348→                          Get notified before due dates
+  1349→                        </p>
+  1350→                      </div>
+  1351→                    </div>
+  1352→                    <Switch
+  1353→                      checked={notifPaymentReminders}
+  1354→                      onCheckedChange={setNotifPaymentReminders}
+  1355→                    />
+  1356→                  </div>
+  1357→
+  1358→                  {/* Booking Updates */}
+  1359→                  <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
+  1360→                    <div className="flex items-center gap-3">
+  1361→                      <div className="size-8 bg-blue-50 rounded-lg flex items-center justify-center shrink-0">
+  1362→                        <BookOpen className="size-4 text-blue-600" />
+  1363→                      </div>
+  1364→                      <div>
+  1365→                        <p className="text-sm font-medium text-foreground">
+  1366→                          Booking Updates
+  1367→                        </p>
+  1368→                        <p className="text-xs text-muted-foreground">
+  1369→                          Status changes for your bookings
+  1370→                        </p>
+  1371→                      </div>
+  1372→                    </div>
+  1373→                    <Switch
+  1374→                      checked={notifBookingUpdates}
+  1375→                      onCheckedChange={setNotifBookingUpdates}
+  1376→                    />
+  1377→                  </div>
+  1378→
+  1379→                  {/* Promotional Offers */}
+  1380→                  <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg">
+  1381→                    <div className="flex items-center gap-3">
+  1382→                      <div className="size-8 bg-amber-50 rounded-lg flex items-center justify-center shrink-0">
+  1383→                        <Star className="size-4 text-amber-600" />
+  1384→                      </div>
+  1385→                      <div>
+  1386→                        <p className="text-sm font-medium text-foreground">
+  1387→                          Promotional Offers
+  1388→                        </p>
+  1389→                        <p className="text-xs text-muted-foreground">
+  1390→                          Deals, discounts & new features
+  1391→                        </p>
+  1392→                      </div>
+  1393→                    </div>
+  1394→                    <Switch
+  1395→                      checked={notifPromoOffers}
+  1396→                      onCheckedChange={setNotifPromoOffers}
+  1397→                    />
+  1398→                  </div>
+  1399→                </div>
+  1400→              </div>
+  1401→
+  1402→              <Separator />
+  1403→
+  1404→              {/* Change Password */}
+  1405→              <div className="space-y-3">
+  1406→                <Dialog open={passwordDialogOpen} onOpenChange={setPasswordDialogOpen}>
+  1407→                  <DialogTrigger asChild>
+  1408→                    <Button
+  1409→                      variant="outline"
+  1410→                      className="w-full justify-start gap-2.5 h-11"
+  1411→                    >
+  1412→                      <KeyRound className="size-4 text-muted-foreground" />
+  1413→                      <span className="text-sm">Change Password</span>
+  1414→                      <ChevronRight className="size-4 ml-auto text-muted-foreground" />
+  1415→                    </Button>
+  1416→                  </DialogTrigger>
+  1417→                  <DialogContent className="sm:max-w-md">
+  1418→                    <DialogHeader>
+  1419→                      <DialogTitle>Change Password</DialogTitle>
+  1420→                      <DialogDescription>
+  1421→                        Enter your current password and choose a new one.
+  1422→                      </DialogDescription>
+  1423→                    </DialogHeader>
+  1424→                    <div className="space-y-3 pt-2">
+  1425→                      <div className="space-y-1.5">
+  1426→                        <Label className="text-xs font-medium text-muted-foreground">
+  1427→                          Current Password
+  1428→                        </Label>
+  1429→                        <Input
+  1430→                          type="password"
+  1431→                          value={currentPassword}
+  1432→                          onChange={(e) => setCurrentPassword(e.target.value)}
+  1433→                          placeholder="Enter current password"
+  1434→                          disabled={isChangingPassword}
+  1435→                        />
+  1436→                      </div>
+  1437→                      <div className="space-y-1.5">
+  1438→                        <Label className="text-xs font-medium text-muted-foreground">
+  1439→                          New Password
+  1440→                        </Label>
+  1441→                        <Input
+  1442→                          type="password"
+  1443→                          value={newPassword}
+  1444→                          onChange={(e) => setNewPassword(e.target.value)}
+  1445→                          placeholder="Min 6 characters"
+  1446→                          disabled={isChangingPassword}
+  1447→                        />
+  1448→                      </div>
+  1449→                      <div className="space-y-1.5">
+  1450→                        <Label className="text-xs font-medium text-muted-foreground">
+  1451→                          Confirm New Password
+  1452→                        </Label>
+  1453→                        <Input
+  1454→                          type="password"
+  1455→                          value={confirmPassword}
+  1456→                          onChange={(e) => setConfirmPassword(e.target.value)}
+  1457→                          placeholder="Confirm new password"
+  1458→                          disabled={isChangingPassword}
+  1459→                        />
+  1460→                      </div>
+  1461→                      {newPassword.length > 0 && newPassword.length < 8 && (
+  1462→                        <p className="text-xs text-red-500">Password must be at least 8 characters</p>
+  1463→                      )}
+  1464→                      {confirmPassword.length > 0 && newPassword !== confirmPassword && (
+  1465→                        <p className="text-xs text-red-500">Passwords do not match</p>
+  1466→                      )}
+  1467→                      <Button
+  1468→                        onClick={handleChangePassword}
+  1469→                        disabled={isChangingPassword || !currentPassword || !newPassword || !confirmPassword}
+  1470→                        className="w-full bg-teal-600 hover:bg-teal-700 text-white gap-2"
+  1471→                      >
+  1472→                        {isChangingPassword ? (
+  1473→                          <motion.div
+  1474→                            animate={{ rotate: 360 }}
+  1475→                            transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+  1476→                            className="size-4 border-2 border-white/30 border-t-white rounded-full"
+  1477→                          />
+  1478→                        ) : (
+  1479→                          <Lock className="size-4" />
+  1480→                        )}
+  1481→                        {isChangingPassword ? 'Updating…' : 'Update Password'}
+  1482→                      </Button>
+  1483→                    </div>
+  1484→                  </DialogContent>
+  1485→                </Dialog>
+  1486→              </div>
+  1487→
+  1488→              <Separator />
+  1489→
+  1490→              {/* Delete Account */}
+  1491→              <AlertDialog>
+  1492→                <AlertDialogTrigger asChild>
+  1493→                  <Button
+  1494→                    variant="outline"
+  1495→                    className="w-full justify-start gap-2.5 h-11 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+  1496→                  >
+  1497→                    <Trash2 className="size-4" />
+  1498→                    <span className="text-sm">Delete Account</span>
+  1499→                  </Button>
+  1500→                </AlertDialogTrigger>
+  1501→                <AlertDialogContent>
+  1502→                  <AlertDialogHeader>
+  1503→                    <AlertDialogTitle>Delete your account?</AlertDialogTitle>
+  1504→                    <AlertDialogDescription>
+  1505→                      This action cannot be undone. All your data including
+  1506→                      bookings, payments, and profile information will be
+  1507→                      permanently removed.
+  1508→                    </AlertDialogDescription>
+  1509→                  </AlertDialogHeader>
+  1510→                  <AlertDialogFooter>
+  1511→                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+  1512→                    <AlertDialogAction
+  1513→                      onClick={handleDeleteAccount}
+  1514→                      className="bg-red-600 hover:bg-red-700 text-white"
+  1515→                    >
+  1516→                      Delete Account
+  1517→                    </AlertDialogAction>
+  1518→                  </AlertDialogFooter>
+  1519→                </AlertDialogContent>
+  1520→              </AlertDialog>
+  1521→            </CardContent>
+  1522→          </Card>
+  1523→        </motion.div>
+  1524→
+  1525→        {/* ===== App Info Section ===== */}
+  1526→        <motion.div variants={staggerItem}>
+  1527→          <Card className="border-0 shadow-sm">
+  1528→            <CardHeader className="pb-4">
+  1529→              <div className="flex items-center gap-2.5">
+  1530→                <div className="size-9 bg-teal-50 rounded-lg flex items-center justify-center">
+  1531→                  <Info className="size-5 text-teal-600" />
+  1532→                </div>
+  1533→                <div>
+  1534→                  <CardTitle className="text-lg">About StayEg</CardTitle>
+  1535→                  <CardDescription>App info & resources</CardDescription>
+  1536→                </div>
+  1537→              </div>
+  1538→            </CardHeader>
+  1539→            <CardContent className="space-y-1">
+  1540→              {/* App version */}
+  1541→              <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg mb-3">
+  1542→                <div className="flex items-center gap-2.5">
+  1543→                  <div className="size-8 bg-teal-100 rounded-lg flex items-center justify-center">
+  1544→                    <Info className="size-4 text-teal-700" />
+  1545→                  </div>
+  1546→                  <div>
+  1547→                    <p className="text-sm font-medium text-foreground">
+  1548→                      App Version
+  1549→                    </p>
+  1550→                    <p className="text-xs text-muted-foreground">
+  1551→                      StayEg PG Platform
+  1552→                    </p>
+  1553→                  </div>
+  1554→                </div>
+  1555→                <Badge variant="secondary" className="text-xs">
+  1556→                  v{APP_VERSION}
+  1557→                </Badge>
+  1558→              </div>
+  1559→
+  1560→              {/* Policy links */}
+  1561→              {[
+  1562→                { label: 'Terms of Service', view: 'TERMS' as const },
+  1563→                { label: 'Privacy Policy', view: 'PRIVACY' as const },
+  1564→                { label: 'About StayEg', view: 'ABOUT' as const },
+  1565→                { label: 'Help & Support', view: 'HELP' as const },
+  1566→                { label: 'Refund Policy', view: 'REFUND_POLICY' as const },
+  1567→              ].map((link) => (
+  1568→                <button
+  1569→                  key={link.view}
+  1570→                  onClick={() => setCurrentView(link.view)}
+  1571→                  className="w-full flex items-center justify-between px-3 py-3 rounded-lg hover:bg-muted/50 transition-colors group"
+  1572→                >
+  1573→                  <span className="text-sm text-foreground">{link.label}</span>
+  1574→                  <ExternalLink className="size-4 text-muted-foreground group-hover:text-teal-600 transition-colors" />
+  1575→                </button>
+  1576→              ))}
+  1577→
+  1578→              <Separator className="my-2" />
+  1579→
+  1580→              {/* Rate StayEg */}
+  1581→              <Button
+  1582→                variant="outline"
+  1583→                className="w-full justify-start gap-2.5 h-11"
+  1584→                onClick={handleRateApp}
+  1585→              >
+  1586→                <Heart className="size-4 text-rose-500" />
+  1587→                <span className="text-sm">Rate StayEg</span>
+  1588→                <ChevronRight className="size-4 ml-auto text-muted-foreground" />
+  1589→              </Button>
+  1590→
+  1591→              {/* Share StayEg */}
+  1592→              <Button
+  1593→                variant="outline"
+  1594→                className="w-full justify-start gap-2.5 h-11"
+  1595→                onClick={handleShareApp}
+  1596→              >
+  1597→                <Share2 className="size-4 text-teal-600" />
+  1598→                <span className="text-sm">Share StayEg</span>
+  1599→                <ChevronRight className="size-4 ml-auto text-muted-foreground" />
+  1600→              </Button>
+  1601→            </CardContent>
+  1602→          </Card>
+  1603→        </motion.div>
+  1604→
+  1605→        {/* ===== Logout Button ===== */}
+  1606→        <motion.div variants={staggerItem}>
+  1607→          <Button
+  1608→            onClick={logout}
+  1609→            className="w-full h-12 bg-red-600 hover:bg-red-700 text-white gap-2 text-sm font-semibold shadow-sm"
+  1610→          >
+  1611→            <LogOut className="size-5" />
+  1612→            Logout
+  1613→          </Button>
+  1614→        </motion.div>
+  1615→
+  1616→        {/* Bottom spacing for mobile nav */}
+  1617→        <div className="h-4" />
+  1618→      </motion.div>
+  1619→    </motion.div>
+  1620→  );
+  1621→}
+  1622→

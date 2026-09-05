@@ -1,0 +1,1159 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+     4→import Image from 'next/image';
+     5→import { motion, AnimatePresence } from 'framer-motion';
+     6→import {
+     7→  Search,
+     8→  SlidersHorizontal,
+     9→  X,
+    10→  Star,
+    11→  MapPin,
+    12→  Building2,
+    13→  ShieldCheck,
+    14→  ArrowUpDown,
+    15→  BedDouble,
+    16→  Wifi,
+    17→  Snowflake,
+    18→  UtensilsCrossed,
+    19→  Shirt,
+    20→  Car,
+    21→  Dumbbell,
+    22→  Camera,
+    23→  Zap,
+    24→  BookOpen,
+    25→  Sparkles,
+    26→  ChevronRight,
+    27→  Compass,
+    28→  RotateCcw,
+    29→  FilterX,
+    30→} from 'lucide-react';
+    31→import { Button } from '@/components/ui/button';
+    32→import { Input } from '@/components/ui/input';
+    33→import { Badge } from '@/components/ui/badge';
+    34→import { Label } from '@/components/ui/label';
+    35→import { Checkbox } from '@/components/ui/checkbox';
+    36→import { Skeleton } from '@/components/ui/skeleton';
+    37→import { Separator } from '@/components/ui/separator';
+    38→import { ScrollArea } from '@/components/ui/scroll-area';
+    39→import {
+    40→  Sheet,
+    41→  SheetContent,
+    42→  SheetHeader,
+    43→  SheetTitle,
+    44→  SheetDescription,
+    45→} from '@/components/ui/sheet';
+    46→import {
+    47→  Dialog,
+    48→  DialogContent,
+    49→  DialogHeader,
+    50→  DialogTitle,
+    51→  DialogDescription,
+    52→  DialogTrigger,
+    53→} from '@/components/ui/dialog';
+    54→import {
+    55→  Select,
+    56→  SelectContent,
+    57→  SelectItem,
+    58→  SelectTrigger,
+    59→  SelectValue,
+    60→} from '@/components/ui/select';
+    61→import {
+    62→  Drawer,
+    63→  DrawerContent,
+    64→  DrawerHeader,
+    65→  DrawerTitle,
+    66→  DrawerDescription,
+    67→  DrawerTrigger,
+    68→} from '@/components/ui/drawer';
+    69→import { useAppStore } from '@/store/use-app-store';
+    70→import { authFetch, isDemoMode } from '@/lib/api-client';
+    71→import { toast } from '@/lib/toast';
+    72→import {
+    73→  fadeIn,
+    74→  slideUp,
+    75→  staggerContainer,
+    76→  staggerItem,
+    77→  loadingShimmer,
+    78→} from '@/lib/animations';
+    79→import { AMENITIES_LIST, CITIES, PG_IMAGES } from '@/lib/constants';
+    80→import type { PG, PGGender, RoomType } from '@/lib/types';
+    81→
+    82→// ---------------------------------------------------------------------------
+    83→// Constants
+    84→// ---------------------------------------------------------------------------
+    85→
+    86→const GENDER_OPTIONS = [
+    87→  { value: 'ALL', label: 'All' },
+    88→  { value: 'MALE', label: 'Male' },
+    89→  { value: 'FEMALE', label: 'Female' },
+    90→  { value: 'UNISEX', label: 'Unisex' },
+    91→] as const;
+    92→
+    93→const PRICE_RANGES = [
+    94→  { label: 'Under 5K', min: 0, max: 5000 },
+    95→  { label: '5K-10K', min: 5000, max: 10000 },
+    96→  { label: '10K-15K', min: 10000, max: 15000 },
+    97→  { label: '15K+', min: 15000, max: 30000 },
+    98→] as const;
+    99→
+   100→const SORT_OPTIONS = [
+   101→  { value: 'rating', label: 'Rating' },
+   102→  { value: 'price_asc', label: 'Price Low' },
+   103→  { value: 'price_desc', label: 'Price High' },
+   104→  { value: 'newest', label: 'Newest' },
+   105→] as const;
+   106→
+   107→const ROOM_TYPES = [
+   108→  { value: 'SINGLE', label: 'Single' },
+   109→  { value: 'DOUBLE', label: 'Double' },
+   110→  { value: 'TRIPLE', label: 'Triple' },
+   111→  { value: 'DORMITORY', label: 'Dormitory' },
+   112→] as const;
+   113→
+   114→const FILTERED_AMENITIES = AMENITIES_LIST.filter((a) =>
+   115→  ['wifi', 'ac', 'laundry', 'food', 'parking', 'cctv', 'gym', 'study_table'].includes(a.id),
+   116→);
+   117→
+   118→const AMENITY_ICONS: Record<string, React.ElementType> = {
+   119→  wifi: Wifi,
+   120→  ac: Snowflake,
+   121→  food: UtensilsCrossed,
+   122→  laundry: Shirt,
+   123→  parking: Car,
+   124→  gym: Dumbbell,
+   125→  cctv: Camera,
+   126→  power_backup: Zap,
+   127→  study_table: BookOpen,
+   128→  housekeeping: Sparkles,
+   129→};
+   130→
+   131→const AMENITY_LABELS: Record<string, string> = Object.fromEntries(
+   132→  AMENITIES_LIST.map((a) => [a.id, a.label]),
+   133→);
+   134→
+   135→const POPULAR_CITIES = [
+   136→  { name: 'Bangalore', gradient: 'from-teal-500 to-emerald-600', emoji: '💻' },
+   137→  { name: 'Hyderabad', gradient: 'from-violet-500 to-purple-600', emoji: '🏯' },
+   138→  { name: 'Chennai', gradient: 'from-rose-500 to-pink-600', emoji: '🏖️' },
+   139→  { name: 'Pune', gradient: 'from-amber-500 to-orange-600', emoji: '🎓' },
+   140→  { name: 'Delhi', gradient: 'from-red-500 to-rose-600', emoji: '🏛️' },
+   141→  { name: 'Mumbai', gradient: 'from-cyan-500 to-sky-600', emoji: '🌊' },
+   142→] as const;
+   143→
+   144→const GENDER_COLORS: Record<string, string> = {
+   145→  MALE: 'bg-blue-100 text-blue-700 border-blue-200',
+   146→  FEMALE: 'bg-pink-100 text-pink-700 border-pink-200',
+   147→  UNISEX: 'bg-purple-100 text-purple-700 border-purple-200',
+   148→};
+   149→
+   150→const GENDER_LABELS: Record<string, string> = {
+   151→  MALE: 'Boys',
+   152→  FEMALE: 'Girls',
+   153→  UNISEX: 'Unisex',
+   154→};
+   155→
+   156→// ---------------------------------------------------------------------------
+   157→// Sub-components
+   158→// ---------------------------------------------------------------------------
+   159→
+   160→function PGCardSkeleton() {
+   161→  return (
+   162→    <motion.div variants={loadingShimmer} animate="animate">
+   163→      <div className="rounded-2xl border bg-card shadow-md overflow-hidden">
+   164→        <Skeleton className="aspect-[4/3] w-full" />
+   165→        <div className="p-4 space-y-3">
+   166→          <Skeleton className="h-5 w-3/4" />
+   167→          <Skeleton className="h-4 w-1/2" />
+   168→          <div className="flex gap-2">
+   169→            <Skeleton className="h-6 w-14 rounded-md" />
+   170→            <Skeleton className="h-6 w-14 rounded-md" />
+   171→            <Skeleton className="h-6 w-14 rounded-md" />
+   172→          </div>
+   173→          <div className="flex justify-between pt-2">
+   174→            <Skeleton className="h-5 w-24" />
+   175→            <Skeleton className="h-9 w-28 rounded-lg" />
+   176→          </div>
+   177→        </div>
+   178→      </div>
+   179→    </motion.div>
+   180→  );
+   181→}
+   182→
+   183→function ExplorePGCard({ pg, index }: { pg: PG; index: number }) {
+   184→  const { setSelectedPG, setCurrentView } = useAppStore();
+   185→
+   186→  const images = useMemo(() => {
+   187→    if (!pg?.images) return PG_IMAGES;
+   188→    if (Array.isArray(pg.images) && pg.images.length > 0) return pg.images;
+   189→    const str = String(pg.images);
+   190→    if (!str.trim()) return PG_IMAGES;
+   191→    try {
+   192→      const parsed = JSON.parse(str);
+   193→      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+   194→    } catch { /* not JSON */ }
+   195→    const imgs = str.split(',').map((s) => s.trim()).filter(Boolean);
+   196→    return imgs.length > 0 ? imgs : PG_IMAGES;
+   197→  }, [pg?.images]);
+   198→
+   199→  const amenitiesList = useMemo(() => {
+   200→    if (typeof pg.amenities === 'string') return pg.amenities.split(',').filter(Boolean);
+   201→    if (Array.isArray(pg.amenities)) return pg.amenities;
+   202→    return [];
+   203→  }, [pg.amenities]);
+   204→
+   205→  const topAmenities = amenitiesList.slice(0, 3);
+   206→
+   207→  const handleCardClick = () => {
+   208→    setSelectedPG(pg);
+   209→    setCurrentView('PG_DETAIL');
+   210→  };
+   211→
+   212→  return (
+   213→    <motion.div
+   214→      variants={staggerItem}
+   215→      whileHover={{ y: -4, transition: { type: 'spring', stiffness: 300, damping: 24 } }}
+   216→      whileTap={{ scale: 0.98 }}
+   217→    >
+   218→      <div
+   219→        role="button"
+   220→        tabIndex={0}
+   221→        onClick={handleCardClick}
+   222→        onKeyDown={(e) => { if (e.key === 'Enter') handleCardClick(); }}
+   223→        className="rounded-2xl border bg-card shadow-sm hover:shadow-lg transition-all duration-300 overflow-hidden cursor-pointer group"
+   224→      >
+   225→        {/* Cover Image */}
+   226→        <div className="relative aspect-[4/3] overflow-hidden">
+   227→          <Image
+   228→            src={images[0] || PG_IMAGES[0]}
+   229→            alt={pg.name}
+   230→            fill
+   231→            className="object-cover transition-transform duration-500 group-hover:scale-105"
+   232→            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 50vw"
+   233→          />
+   234→          {/* Gradient overlay */}
+   235→          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+   236→
+   237→          {/* Top badges */}
+   238→          <div className="absolute top-3 left-3 flex gap-2">
+   239→            {pg.isVerified && (
+   240→              <span className="flex items-center gap-1 bg-green-500 text-white px-2.5 py-1 rounded-full text-xs font-medium shadow-sm">
+   241→                <ShieldCheck className="size-3" />
+   242→                Verified
+   243→              </span>
+   244→            )}
+   245→            <Badge
+   246→              variant="outline"
+   247→              className={`text-xs font-medium backdrop-blur-sm bg-white/80 ${GENDER_COLORS[pg.gender] || ''}`}
+   248→            >
+   249→              {GENDER_LABELS[pg.gender] || pg.gender}
+   250→            </Badge>
+   251→          </div>
+   252→
+   253→          {/* Price tag */}
+   254→          <div className="absolute bottom-3 right-3">
+   255→            <div className="bg-white/95 backdrop-blur-sm rounded-xl px-3 py-1.5 shadow-sm">
+   256→              <span className="text-lg font-bold text-foreground">
+   257→                ₹{Math.round(pg.price).toLocaleString('en-IN')}
+   258→              </span>
+   259→              <span className="text-xs text-muted-foreground">/mo</span>
+   260→            </div>
+   261→          </div>
+   262→        </div>
+   263→
+   264→        {/* Card body */}
+   265→        <div className="p-4 space-y-2.5">
+   266→          {/* Name + Rating */}
+   267→          <div className="flex items-start justify-between gap-2">
+   268→            <div className="min-w-0 flex-1">
+   269→              <h3 className="font-semibold text-foreground text-base truncate">{pg.name}</h3>
+   270→              <div className="flex items-center gap-1 mt-1 text-muted-foreground text-sm">
+   271→                <MapPin className="size-3.5 shrink-0" />
+   272→                <span className="truncate">{pg.address}</span>
+   273→              </div>
+   274→            </div>
+   275→            <div className="flex items-center gap-1 bg-amber-50 px-2 py-1 rounded-lg shrink-0">
+   276→              <Star className="size-4 text-amber-500 fill-amber-500" />
+   277→              <span className="font-semibold text-sm text-foreground">
+   278→                {pg.rating?.toFixed(1) ?? 'N/A'}
+   279→              </span>
+   280→              <span className="text-xs text-muted-foreground">({pg.totalReviews ?? 0})</span>
+   281→            </div>
+   282→          </div>
+   283→
+   284→          {/* Top 3 Amenities */}
+   285→          {topAmenities.length > 0 && (
+   286→            <div className="flex flex-wrap gap-1.5">
+   287→              {topAmenities.map((amenity) => {
+   288→                const Icon = AMENITY_ICONS[amenity];
+   289→                return (
+   290→                  <span
+   291→                    key={amenity}
+   292→                    className="inline-flex items-center gap-1 px-2 py-0.5 bg-teal-50 text-teal-700 rounded-md text-xs font-medium"
+   293→                  >
+   294→                    {Icon && <Icon className="size-3" />}
+   295→                    {AMENITY_LABELS[amenity] || amenity}
+   296→                  </span>
+   297→                );
+   298→              })}
+   299→              {amenitiesList.length > 3 && (
+   300→                <span className="inline-flex items-center px-2 py-0.5 bg-muted text-muted-foreground rounded-md text-xs font-medium">
+   301→                  +{amenitiesList.length - 3} more
+   302→                </span>
+   303→              )}
+   304→            </div>
+   305→          )}
+   306→
+   307→          {/* View Details button */}
+   308→          <div className="flex items-center justify-between pt-1">
+   309→            <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+   310→              <BedDouble className="size-4 text-teal-600" />
+   311→              <span>{pg.city}</span>
+   312→            </div>
+   313→            <Button
+   314→              size="sm"
+   315→              variant="outline"
+   316→              className="text-xs gap-1 border-teal-200 text-teal-700 hover:bg-teal-50 hover:text-teal-800 rounded-lg"
+   317→            >
+   318→              View Details
+   319→              <ChevronRight className="size-3.5" />
+   320→            </Button>
+   321→          </div>
+   322→        </div>
+   323→      </div>
+   324→    </motion.div>
+   325→  );
+   326→}
+   327→
+   328→// ---------------------------------------------------------------------------
+   329→// Advanced Filters Content (shared between Sheet/Dialog/Drawer)
+   330→// ---------------------------------------------------------------------------
+   331→
+   332→function AdvancedFiltersContent({
+   333→  localFilters,
+   334→  setLocalFilters,
+   335→}: {
+   336→  localFilters: LocalFilterState;
+   337→  setLocalFilters: React.Dispatch<React.SetStateAction<LocalFilterState>>;
+   338→}) {
+   339→  return (
+   340→    <div className="space-y-6 pb-4">
+   341→      {/* Price Range */}
+   342→      <div>
+   343→        <Label className="text-sm font-semibold text-foreground mb-3 block">Price Range</Label>
+   344→        <div className="flex items-center gap-3">
+   345→          <div className="flex-1">
+   346→            <Label className="text-xs text-muted-foreground mb-1 block">Min (₹)</Label>
+   347→            <Input
+   348→              type="number"
+   349→              placeholder="0"
+   350→              value={localFilters.minPrice || ''}
+   351→              onChange={(e) =>
+   352→                setLocalFilters((prev) => ({
+   353→                  ...prev,
+   354→                  minPrice: Math.max(0, Number(e.target.value) || 0),
+   355→                }))
+   356→              }
+   357→              className="h-9"
+   358→            />
+   359→          </div>
+   360→          <span className="text-muted-foreground mt-5">—</span>
+   361→          <div className="flex-1">
+   362→            <Label className="text-xs text-muted-foreground mb-1 block">Max (₹)</Label>
+   363→            <Input
+   364→              type="number"
+   365→              placeholder="30000"
+   366→              value={localFilters.maxPrice || ''}
+   367→              onChange={(e) =>
+   368→                setLocalFilters((prev) => ({
+   369→                  ...prev,
+   370→                  maxPrice: Math.min(30000, Number(e.target.value) || 0),
+   371→                }))
+   372→              }
+   373→              className="h-9"
+   374→            />
+   375→          </div>
+   376→        </div>
+   377→      </div>
+   378→
+   379→      <Separator />
+   380→
+   381→      {/* Room Type */}
+   382→      <div>
+   383→        <Label className="text-sm font-semibold text-foreground mb-3 block">Room Type</Label>
+   384→        <div className="grid grid-cols-2 gap-2">
+   385→          {ROOM_TYPES.map((rt) => (
+   386→            <button
+   387→              key={rt.value}
+   388→              onClick={() =>
+   389→                setLocalFilters((prev) => ({
+   390→                  ...prev,
+   391→                  roomType: prev.roomType === rt.value ? undefined : (rt.value as RoomType),
+   392→                }))
+   393→              }
+   394→              className={`px-3 py-2 rounded-lg text-sm font-medium border transition-all ${
+   395→                localFilters.roomType === rt.value
+   396→                  ? 'bg-teal-50 border-teal-300 text-teal-700'
+   397→                  : 'bg-background border-border text-muted-foreground hover:border-teal-200 hover:bg-teal-50/50'
+   398→              }`}
+   399→            >
+   400→              {rt.label}
+   401→            </button>
+   402→          ))}
+   403→        </div>
+   404→      </div>
+   405→
+   406→      <Separator />
+   407→
+   408→      {/* Amenities */}
+   409→      <div>
+   410→        <Label className="text-sm font-semibold text-foreground mb-3 block">Amenities</Label>
+   411→        <div className="grid grid-cols-2 gap-2.5">
+   412→          {FILTERED_AMENITIES.map((amenity) => (
+   413→            <div key={amenity.id} className="flex items-center gap-2">
+   414→              <Checkbox
+   415→                id={`explore-${amenity.id}`}
+   416→                checked={localFilters.amenities.includes(amenity.id)}
+   417→                onCheckedChange={(checked) => {
+   418→                  setLocalFilters((prev) => ({
+   419→                    ...prev,
+   420→                    amenities: checked
+   421→                      ? [...prev.amenities, amenity.id]
+   422→                      : prev.amenities.filter((a) => a !== amenity.id),
+   423→                  }));
+   424→                }}
+   425→              />
+   426→              <Label
+   427→                htmlFor={`explore-${amenity.id}`}
+   428→                className="text-sm text-muted-foreground cursor-pointer font-normal"
+   429→              >
+   430→                {amenity.label}
+   431→              </Label>
+   432→            </div>
+   433→          ))}
+   434→        </div>
+   435→      </div>
+   436→    </div>
+   437→  );
+   438→}
+   439→
+   440→// ---------------------------------------------------------------------------
+   441→// Local filter state type
+   442→// ---------------------------------------------------------------------------
+   443→
+   444→interface LocalFilterState {
+   445→  query: string;
+   446→  city: string;
+   447→  gender: string;
+   448→  sortBy: string;
+   449→  priceRangeLabel: string | null;
+   450→  minPrice: number;
+   451→  maxPrice: number;
+   452→  amenities: string[];
+   453→  roomType?: RoomType;
+   454→}
+   455→
+   456→const DEFAULT_LOCAL_FILTERS: LocalFilterState = {
+   457→  query: '',
+   458→  city: 'Bangalore',
+   459→  gender: 'ALL',
+   460→  sortBy: 'rating',
+   461→  priceRangeLabel: null,
+   462→  minPrice: 0,
+   463→  maxPrice: 30000,
+   464→  amenities: [],
+   465→};
+   466→
+   467→// ---------------------------------------------------------------------------
+   468→// Main Component
+   469→// ---------------------------------------------------------------------------
+   470→
+   471→export default function TenantExplore() {
+   472→  const {
+   473→    searchFilters,
+   474→    setSearchFilters,
+   475→    resetFilters,
+   476→    currentUser,
+   477→    setSelectedPG,
+   478→    setCurrentView,
+   479→  } = useAppStore();
+   480→
+   481→  // -----------------------------------------------------------------------
+   482→  // Local filter state (synced with store on init)
+   483→  // -----------------------------------------------------------------------
+   484→  const [localFilters, setLocalFilters] = useState<LocalFilterState>(() => ({
+   485→    ...DEFAULT_LOCAL_FILTERS,
+   486→    city: searchFilters.city || currentUser?.city || 'Bangalore',
+   487→    gender: searchFilters.gender || 'ALL',
+   488→    sortBy: searchFilters.sortBy || 'rating',
+   489→    minPrice: searchFilters.minPrice || 0,
+   490→    maxPrice: searchFilters.maxPrice || 30000,
+   491→    amenities: searchFilters.amenities || [],
+   492→    query: searchFilters.query || '',
+   493→  }));
+   494→
+   495→  const [advancedOpen, setAdvancedOpen] = useState(false);
+   496→  const [debouncedQuery, setDebouncedQuery] = useState(localFilters.query);
+   497→
+   498→  // -----------------------------------------------------------------------
+   499→  // Debounce search query
+   500→  // -----------------------------------------------------------------------
+   501→  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+   502→
+   503→  useEffect(() => {
+   504→    if (debounceTimer.current) clearTimeout(debounceTimer.current);
+   505→    debounceTimer.current = setTimeout(() => {
+   506→      setDebouncedQuery(localFilters.query);
+   507→    }, 350);
+   508→    return () => {
+   509→      if (debounceTimer.current) clearTimeout(debounceTimer.current);
+   510→    };
+   511→  }, [localFilters.query]);
+   512→
+   513→  // -----------------------------------------------------------------------
+   514→  // Derived flags
+   515→  // -----------------------------------------------------------------------
+   516→  const isSearching =
+   517→    debouncedQuery.trim() !== '' ||
+   518→    localFilters.gender !== 'ALL' ||
+   519→    localFilters.priceRangeLabel !== null ||
+   520→    localFilters.amenities.length > 0 ||
+   521→    localFilters.roomType !== undefined;
+   522→
+   523→  const activeFilterCount =
+   524→    (localFilters.gender !== 'ALL' ? 1 : 0) +
+   525→    (localFilters.priceRangeLabel !== null ? 1 : 0) +
+   526→    (localFilters.sortBy !== 'rating' ? 1 : 0) +
+   527→    localFilters.amenities.length +
+   528→    (localFilters.roomType ? 1 : 0);
+   529→
+   530→  // -----------------------------------------------------------------------
+   531→  // Data fetching
+   532→  // -----------------------------------------------------------------------
+   533→  const [pgs, setPGs] = useState<PG[]>([]);
+   534→  const [isLoading, setIsLoading] = useState(true);
+   535→  const [isError, setIsError] = useState(false);
+   536→  const fetchAbortRef = useRef<AbortController | null>(null);
+   537→
+   538→  const fetchPGs = useCallback(async () => {
+   539→    // Cancel any in-flight request
+   540→    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+   541→    const controller = new AbortController();
+   542→    fetchAbortRef.current = controller;
+   543→
+   544→    setIsLoading(true);
+   545→    setIsError(false);
+   546→
+   547→    try {
+   548→      const params = new URLSearchParams();
+   549→      params.set('city', localFilters.city);
+   550→      if (debouncedQuery.trim()) params.set('query', debouncedQuery.trim());
+   551→      if (localFilters.gender !== 'ALL') params.set('gender', localFilters.gender);
+   552→      if (localFilters.minPrice > 0) params.set('minPrice', String(localFilters.minPrice));
+   553→      if (localFilters.maxPrice < 30000) params.set('maxPrice', String(localFilters.maxPrice));
+   554→      if (localFilters.sortBy) params.set('sortBy', localFilters.sortBy);
+   555→      if (localFilters.amenities.length > 0)
+   556→        params.set('amenities', localFilters.amenities.join(','));
+   557→      if (localFilters.roomType) params.set('roomType', localFilters.roomType);
+   558→
+   559→      const res = await authFetch(`/api/pgs?${params.toString()}`, {
+   560→        signal: controller.signal,
+   561→      });
+   562→      if (!res.ok) throw new Error(`API error: ${res.status}`);
+   563→      const data = await res.json();
+   564→      setPGs(Array.isArray(data) ? data : []);
+   565→    } catch (err) {
+   566→      if (err instanceof DOMException && err.name === 'AbortError') return;
+   567→      // Silently handle API failure in demo mode; show error only in real mode
+   568→      if (!isDemoMode()) {
+   569→        setIsError(true);
+   570→      }
+   571→      setPGs([]);
+   572→    } finally {
+   573→      setIsLoading(false);
+   574→    }
+   575→  }, [localFilters.city, debouncedQuery, localFilters.gender, localFilters.minPrice, localFilters.maxPrice, localFilters.sortBy, localFilters.amenities, localFilters.roomType]);
+   576→
+   577→  useEffect(() => {
+   578→    fetchPGs();
+   579→  }, [fetchPGs]);
+   580→
+   581→  // -----------------------------------------------------------------------
+   582→  // Handlers
+   583→  // -----------------------------------------------------------------------
+   584→  const handleSearch = () => {
+   585→    // Sync to store
+   586→    setSearchFilters({
+   587→      query: localFilters.query,
+   588→      gender: localFilters.gender as PGGender | 'ALL',
+   589→      sortBy: localFilters.sortBy as 'price_asc' | 'price_desc' | 'rating' | 'newest',
+   590→      minPrice: localFilters.minPrice,
+   591→      maxPrice: localFilters.maxPrice,
+   592→      amenities: localFilters.amenities,
+   593→      city: localFilters.city,
+   594→    });
+   595→    // Trigger fetch immediately
+   596→    setDebouncedQuery(localFilters.query);
+   597→  };
+   598→
+   599→  const handleGenderChip = (value: string) => {
+   600→    setLocalFilters((prev) => ({ ...prev, gender: prev.gender === value ? 'ALL' : value }));
+   601→  };
+   602→
+   603→  const handlePriceChip = (label: string, min: number, max: number) => {
+   604→    setLocalFilters((prev) => {
+   605→      const same = prev.priceRangeLabel === label;
+   606→      return {
+   607→        ...prev,
+   608→        priceRangeLabel: same ? null : label,
+   609→        minPrice: same ? 0 : min,
+   610→        maxPrice: same ? 30000 : max,
+   611→      };
+   612→    });
+   613→  };
+   614→
+   615→  const handleSortChip = (value: string) => {
+   616→    setLocalFilters((prev) => ({
+   617→      ...prev,
+   618→      sortBy: prev.sortBy === value ? 'rating' : value,
+   619→    }));
+   620→  };
+   621→
+   622→  const handleRemoveFilter = (type: string) => {
+   623→    setLocalFilters((prev) => {
+   624→      switch (type) {
+   625→        case 'gender':
+   626→          return { ...prev, gender: 'ALL' };
+   627→        case 'price':
+   628→          return { ...prev, priceRangeLabel: null, minPrice: 0, maxPrice: 30000 };
+   629→        case 'sort':
+   630→          return { ...prev, sortBy: 'rating' };
+   631→        case 'roomType':
+   632→          return { ...prev, roomType: undefined };
+   633→        default:
+   634→          return prev;
+   635→      }
+   636→    });
+   637→  };
+   638→
+   639→  const handleRemoveAmenity = (amenityId: string) => {
+   640→    setLocalFilters((prev) => ({
+   641→      ...prev,
+   642→      amenities: prev.amenities.filter((a) => a !== amenityId),
+   643→    }));
+   644→  };
+   645→
+   646→  const handleResetAll = () => {
+   647→    const city = localFilters.city; // Keep current city
+   648→    setLocalFilters({
+   649→      ...DEFAULT_LOCAL_FILTERS,
+   650→      city,
+   651→    });
+   652→    resetFilters();
+   653→    toast.info('Filters cleared');
+   654→  };
+   655→
+   656→  const handleApplyAdvanced = () => {
+   657→    // Sync to store
+   658→    setSearchFilters({
+   659→      query: localFilters.query,
+   660→      gender: localFilters.gender as PGGender | 'ALL',
+   661→      sortBy: localFilters.sortBy as 'price_asc' | 'price_desc' | 'rating' | 'newest',
+   662→      minPrice: localFilters.minPrice,
+   663→      maxPrice: localFilters.maxPrice,
+   664→      amenities: localFilters.amenities,
+   665→      city: localFilters.city,
+   666→    });
+   667→    setAdvancedOpen(false);
+   668→    toast.success('Filters applied');
+   669→  };
+   670→
+   671→  const handleResetAdvanced = () => {
+   672→    const city = localFilters.city;
+   673→    setLocalFilters({
+   674→      ...DEFAULT_LOCAL_FILTERS,
+   675→      city,
+   676→    });
+   677→    toast.info('Filters reset');
+   678→  };
+   679→
+   680→  const handleCityChange = (city: string) => {
+   681→    setLocalFilters((prev) => ({ ...prev, city }));
+   682→    setSearchFilters({ city });
+   683→  };
+   684→
+   685→  const handlePopularCityClick = (cityName: string) => {
+   686→    handleCityChange(cityName);
+   687→    toast.success(`Exploring PGs in ${cityName}`);
+   688→  };
+   689→
+   690→  // -----------------------------------------------------------------------
+   691→  // Active filter chips data
+   692→  // -----------------------------------------------------------------------
+   693→  const activeFilterChips = useMemo(() => {
+   694→    const chips: { key: string; type: string; label: string }[] = [];
+   695→    if (localFilters.gender !== 'ALL') {
+   696→      chips.push({
+   697→        key: 'gender',
+   698→        type: 'gender',
+   699→        label: GENDER_OPTIONS.find((g) => g.value === localFilters.gender)?.label || localFilters.gender,
+   700→      });
+   701→    }
+   702→    if (localFilters.priceRangeLabel) {
+   703→      chips.push({
+   704→        key: 'price',
+   705→        type: 'price',
+   706→        label: localFilters.priceRangeLabel,
+   707→      });
+   708→    }
+   709→    if (localFilters.sortBy !== 'rating') {
+   710→      const sortLabel = SORT_OPTIONS.find((s) => s.value === localFilters.sortBy)?.label || localFilters.sortBy;
+   711→      chips.push({ key: 'sort', type: 'sort', label: `Sort: ${sortLabel}` });
+   712→    }
+   713→    if (localFilters.roomType) {
+   714→      const roomLabel = ROOM_TYPES.find((r) => r.value === localFilters.roomType)?.label || localFilters.roomType;
+   715→      chips.push({ key: 'roomType', type: 'roomType', label: `Room: ${roomLabel}` });
+   716→    }
+   717→    localFilters.amenities.forEach((a) => {
+   718→      chips.push({
+   719→        key: `amenity-${a}`,
+   720→        type: `amenity-${a}`,
+   721→        label: AMENITY_LABELS[a] || a,
+   722→      });
+   723→    });
+   724→    return chips;
+   725→  }, [localFilters.gender, localFilters.priceRangeLabel, localFilters.sortBy, localFilters.roomType, localFilters.amenities]);
+   726→
+   727→  // -----------------------------------------------------------------------
+   728→  // Render
+   729→  // -----------------------------------------------------------------------
+   730→  return (
+   731→    <div className="min-h-screen bg-muted/30">
+   732→      {/* ================================================================
+   733→          STICKY SEARCH BAR
+   734→          ================================================================ */}
+   735→      <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-md border-b shadow-sm">
+   736→        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3 space-y-3">
+   737→          {/* Search row */}
+   738→          <div className="flex items-center gap-2">
+   739→            {/* City Selector */}
+   740→            <div className="shrink-0">
+   741→              <Select value={localFilters.city} onValueChange={handleCityChange}>
+   742→                <SelectTrigger className="w-[120px] sm:w-[150px] h-10 text-sm">
+   743→                  <MapPin className="size-3.5 text-teal-600 mr-1 shrink-0" />
+   744→                  <SelectValue placeholder="City" />
+   745→                </SelectTrigger>
+   746→                <SelectContent>
+   747→                  {CITIES.map((city) => (
+   748→                    <SelectItem key={city} value={city}>
+   749→                      {city}
+   750→                    </SelectItem>
+   751→                  ))}
+   752→                </SelectContent>
+   753→              </Select>
+   754→            </div>
+   755→
+   756→            {/* Search Input */}
+   757→            <div className="flex-1 relative">
+   758→              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+   759→              <Input
+   760→                placeholder={`Search PGs in ${localFilters.city}...`}
+   761→                value={localFilters.query}
+   762→                onChange={(e) =>
+   763→                  setLocalFilters((prev) => ({ ...prev, query: e.target.value }))
+   764→                }
+   765→                onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+   766→                className="pl-9 h-10 text-sm"
+   767→              />
+   768→              {localFilters.query && (
+   769→                <button
+   770→                  onClick={() => setLocalFilters((prev) => ({ ...prev, query: '' }))}
+   771→                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+   772→                >
+   773→                  <X className="size-4" />
+   774→                </button>
+   775→              )}
+   776→            </div>
+   777→
+   778→            {/* Search Button */}
+   779→            <Button
+   780→              onClick={handleSearch}
+   781→              className="h-10 px-4 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white shadow-sm shrink-0"
+   782→            >
+   783→              <Search className="size-4 sm:mr-1.5" />
+   784→              <span className="hidden sm:inline">Search</span>
+   785→            </Button>
+   786→
+   787→            {/* Filter Button - Opens Sheet/Drawer on mobile, Dialog on desktop */}
+   788→            <div className="hidden md:block">
+   789→              <Dialog open={advancedOpen} onOpenChange={setAdvancedOpen}>
+   790→                <DialogTrigger asChild>
+   791→                  <Button variant="outline" className="relative h-10 gap-1.5 shrink-0">
+   792→                    <SlidersHorizontal className="size-4" />
+   793→                    <span className="hidden lg:inline">Filters</span>
+   794→                    {activeFilterCount > 0 && (
+   795→                      <span className="size-5 min-w-[20px] bg-teal-600 text-white rounded-full text-[11px] flex items-center justify-center font-semibold">
+   796→                        {activeFilterCount}
+   797→                      </span>
+   798→                    )}
+   799→                  </Button>
+   800→                </DialogTrigger>
+   801→                <DialogContent className="sm:max-w-[420px]">
+   802→                  <DialogHeader>
+   803→                    <DialogTitle>Advanced Filters</DialogTitle>
+   804→                    <DialogDescription>
+   805→                      Narrow down your search to find the perfect PG
+   806→                    </DialogDescription>
+   807→                  </DialogHeader>
+   808→                  <ScrollArea className="max-h-[60vh] pr-2">
+   809→                    <AdvancedFiltersContent
+   810→                      localFilters={localFilters}
+   811→                      setLocalFilters={setLocalFilters}
+   812→                    />
+   813→                  </ScrollArea>
+   814→                  <div className="flex gap-2 pt-2">
+   815→                    <Button
+   816→                      variant="outline"
+   817→                      onClick={handleResetAdvanced}
+   818→                      className="flex-1"
+   819→                    >
+   820→                      <RotateCcw className="size-3.5 mr-1.5" />
+   821→                      Reset
+   822→                    </Button>
+   823→                    <Button
+   824→                      onClick={handleApplyAdvanced}
+   825→                      className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+   826→                    >
+   827→                      Apply Filters
+   828→                    </Button>
+   829→                  </div>
+   830→                </DialogContent>
+   831→              </Dialog>
+   832→            </div>
+   833→
+   834→            {/* Mobile Filter Button (Drawer) */}
+   835→            <div className="md:hidden">
+   836→              <Drawer open={advancedOpen} onOpenChange={setAdvancedOpen}>
+   837→                <DrawerTrigger asChild>
+   838→                  <Button variant="outline" size="icon" className="relative h-10 w-10 shrink-0">
+   839→                    <SlidersHorizontal className="size-4" />
+   840→                    {activeFilterCount > 0 && (
+   841→                      <span className="absolute -top-1 -right-1 size-4.5 min-w-[18px] bg-teal-600 text-white rounded-full text-[10px] flex items-center justify-center font-semibold">
+   842→                        {activeFilterCount}
+   843→                      </span>
+   844→                    )}
+   845→                  </Button>
+   846→                </DrawerTrigger>
+   847→                <DrawerContent>
+   848→                  <DrawerHeader>
+   849→                    <DrawerTitle>Advanced Filters</DrawerTitle>
+   850→                    <DrawerDescription>
+   851→                      Narrow down your search to find the perfect PG
+   852→                    </DrawerDescription>
+   853→                  </DrawerHeader>
+   854→                  <ScrollArea className="max-h-[55vh] px-4">
+   855→                    <AdvancedFiltersContent
+   856→                      localFilters={localFilters}
+   857→                      setLocalFilters={setLocalFilters}
+   858→                    />
+   859→                  </ScrollArea>
+   860→                  <div className="flex gap-2 p-4 pt-0">
+   861→                    <Button
+   862→                      variant="outline"
+   863→                      onClick={handleResetAdvanced}
+   864→                      className="flex-1"
+   865→                    >
+   866→                      <RotateCcw className="size-3.5 mr-1.5" />
+   867→                      Reset
+   868→                    </Button>
+   869→                    <Button
+   870→                      onClick={handleApplyAdvanced}
+   871→                      className="flex-1 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+   872→                    >
+   873→                      Apply
+   874→                    </Button>
+   875→                  </div>
+   876→                </DrawerContent>
+   877→              </Drawer>
+   878→            </div>
+   879→          </div>
+   880→
+   881→          {/* ================================================================
+   882→              FILTER CHIPS (horizontal scroll)
+   883→              ================================================================ */}
+   884→          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 -mb-1">
+   885→            {/* Gender chips */}
+   886→            {GENDER_OPTIONS.map((g) => (
+   887→              <button
+   888→                key={g.value}
+   889→                onClick={() => handleGenderChip(g.value)}
+   890→                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+   891→                  localFilters.gender === g.value
+   892→                    ? 'bg-teal-600 text-white shadow-sm'
+   893→                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+   894→                }`}
+   895→              >
+   896→                {g.label}
+   897→              </button>
+   898→            ))}
+   899→
+   900→            <Separator orientation="vertical" className="h-5 shrink-0 bg-border" />
+   901→
+   902→            {/* Price chips */}
+   903→            {PRICE_RANGES.map((pr) => (
+   904→              <button
+   905→                key={pr.label}
+   906→                onClick={() => handlePriceChip(pr.label, pr.min, pr.max)}
+   907→                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+   908→                  localFilters.priceRangeLabel === pr.label
+   909→                    ? 'bg-amber-600 text-white shadow-sm'
+   910→                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+   911→                }`}
+   912→              >
+   913→                {pr.label}
+   914→              </button>
+   915→            ))}
+   916→
+   917→            <Separator orientation="vertical" className="h-5 shrink-0 bg-border" />
+   918→
+   919→            {/* Sort chips */}
+   920→            {SORT_OPTIONS.map((so) => (
+   921→              <button
+   922→                key={so.value}
+   923→                onClick={() => handleSortChip(so.value)}
+   924→                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+   925→                  localFilters.sortBy === so.value
+   926→                    ? 'bg-purple-600 text-white shadow-sm'
+   927→                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+   928→                }`}
+   929→              >
+   930→                {so.label}
+   931→              </button>
+   932→            ))}
+   933→          </div>
+   934→
+   935→          {/* ================================================================
+   936→              ACTIVE FILTER CHIPS with X to remove
+   937→              ================================================================ */}
+   938→          <AnimatePresence>
+   939→            {activeFilterChips.length > 0 && (
+   940→              <motion.div
+   941→                initial={{ opacity: 0, height: 0 }}
+   942→                animate={{ opacity: 1, height: 'auto' }}
+   943→                exit={{ opacity: 0, height: 0 }}
+   944→                className="flex items-center gap-2 overflow-x-auto scrollbar-none"
+   945→              >
+   946→                <span className="text-xs text-muted-foreground shrink-0">Active:</span>
+   947→                {activeFilterChips.map((chip) => (
+   948→                  <motion.button
+   949→                    key={chip.key}
+   950→                    initial={{ opacity: 0, scale: 0.8 }}
+   951→                    animate={{ opacity: 1, scale: 1 }}
+   952→                    exit={{ opacity: 0, scale: 0.8 }}
+   953→                    onClick={() => {
+   954→                      if (chip.type.startsWith('amenity-')) {
+   955→                        handleRemoveAmenity(chip.type.replace('amenity-', ''));
+   956→                      } else {
+   957→                        handleRemoveFilter(chip.type);
+   958→                      }
+   959→                    }}
+   960→                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 text-teal-700 rounded-full text-xs font-medium hover:bg-teal-100 transition-colors"
+   961→                  >
+   962→                    {chip.label}
+   963→                    <X className="size-3" />
+   964→                  </motion.button>
+   965→                ))}
+   966→                <button
+   967→                  onClick={handleResetAll}
+   968→                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-muted-foreground hover:text-red-600 text-xs font-medium transition-colors"
+   969→                >
+   970→                  <FilterX className="size-3" />
+   971→                  Clear all
+   972→                </button>
+   973→              </motion.div>
+   974→            )}
+   975→          </AnimatePresence>
+   976→        </div>
+   977→      </div>
+   978→
+   979→      {/* ================================================================
+   980→          MAIN CONTENT
+   981→          ================================================================ */}
+   982→      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
+   983→        {/* ---- Results Summary ---- */}
+   984→        <motion.div
+   985→          variants={fadeIn}
+   986→          initial="hidden"
+   987→          animate="visible"
+   988→          className="flex items-center justify-between mb-5"
+   989→        >
+   990→          <p className="text-sm text-muted-foreground">
+   991→            {!isLoading && !isError && (
+   992→              <>
+   993→                <span className="font-semibold text-foreground">{pgs.length}</span>{' '}
+   994→                {pgs.length === 1 ? 'PG found' : 'PGs found'} in{' '}
+   995→                <span className="font-medium">{localFilters.city}</span>
+   996→              </>
+   997→            )}
+   998→            {isLoading && (
+   999→              <span className="text-muted-foreground">Searching...</span>
+  1000→            )}
+  1001→          </p>
+  1002→          {isError && (
+  1003→            <Button
+  1004→              variant="outline"
+  1005→              size="sm"
+  1006→              onClick={fetchPGs}
+  1007→              className="gap-1.5 text-xs"
+  1008→            >
+  1009→              <RotateCcw className="size-3.5" />
+  1010→              Retry
+  1011→            </Button>
+  1012→          )}
+  1013→        </motion.div>
+  1014→
+  1015→        {/* ---- Loading Skeletons ---- */}
+  1016→        {isLoading && (
+  1017→          <motion.div
+  1018→            variants={staggerContainer}
+  1019→            initial="hidden"
+  1020→            animate="visible"
+  1021→            className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6"
+  1022→          >
+  1023→            {Array.from({ length: 4 }).map((_, i) => (
+  1024→              <PGCardSkeleton key={i} />
+  1025→            ))}
+  1026→          </motion.div>
+  1027→        )}
+  1028→
+  1029→        {/* ---- Error State ---- */}
+  1030→        {isError && !isLoading && (
+  1031→          <motion.div
+  1032→            variants={slideUp}
+  1033→            initial="hidden"
+  1034→            animate="visible"
+  1035→            className="flex flex-col items-center justify-center py-20 px-4 text-center"
+  1036→          >
+  1037→            <div className="size-16 rounded-full bg-red-50 flex items-center justify-center mb-4">
+  1038→              <Building2 className="size-8 text-red-400" />
+  1039→            </div>
+  1040→            <h3 className="text-lg font-semibold text-foreground mb-2">
+  1041→              Something went wrong
+  1042→            </h3>
+  1043→            <p className="text-sm text-muted-foreground mb-5 max-w-sm">
+  1044→              We couldn&apos;t load the PG listings. Please check your connection and try again.
+  1045→            </p>
+  1046→            <Button
+  1047→              onClick={fetchPGs}
+  1048→              className="bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+  1049→            >
+  1050→              <RotateCcw className="size-4 mr-1.5" />
+  1051→              Try Again
+  1052→            </Button>
+  1053→          </motion.div>
+  1054→        )}
+  1055→
+  1056→        {/* ---- Empty State ---- */}
+  1057→        {!isLoading && !isError && pgs.length === 0 && isSearching && (
+  1058→          <motion.div
+  1059→            variants={slideUp}
+  1060→            initial="hidden"
+  1061→            animate="visible"
+  1062→            className="flex flex-col items-center justify-center py-20 px-4 text-center"
+  1063→          >
+  1064→            <div className="size-16 rounded-full bg-muted flex items-center justify-center mb-4">
+  1065→              <Search className="size-8 text-muted-foreground" />
+  1066→            </div>
+  1067→            <h3 className="text-lg font-semibold text-foreground mb-2">
+  1068→              No PGs found matching your filters
+  1069→            </h3>
+  1070→            <p className="text-sm text-muted-foreground mb-6 max-w-sm">
+  1071→              Try adjusting your filters or expanding your search area to find more options.
+  1072→            </p>
+  1073→            <div className="flex gap-3">
+  1074→              <Button
+  1075→                variant="outline"
+  1076→                size="sm"
+  1077→                onClick={handleResetAll}
+  1078→                className="border-teal-200 text-teal-700 hover:bg-teal-50"
+  1079→              >
+  1080→                <FilterX className="size-3.5 mr-1.5" />
+  1081→                Clear Filters
+  1082→              </Button>
+  1083→              <Button
+  1084→                size="sm"
+  1085→                onClick={handleResetAll}
+  1086→                className="bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white"
+  1087→              >
+  1088→                Browse All PGs
+  1089→              </Button>
+  1090→            </div>
+  1091→          </motion.div>
+  1092→        )}
+  1093→
+  1094→        {/* ---- PG Results Grid ---- */}
+  1095→        <AnimatePresence mode="wait">
+  1096→          {!isLoading && !isError && pgs.length > 0 && (
+  1097→            <motion.div
+  1098→              variants={staggerContainer}
+  1099→              initial="hidden"
+  1100→              animate="visible"
+  1101→              exit={{ opacity: 0 }}
+  1102→              className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6"
+  1103→            >
+  1104→              {pgs.map((pg, index) => (
+  1105→                <ExplorePGCard key={pg.id} pg={pg} index={index} />
+  1106→              ))}
+  1107→            </motion.div>
+  1108→          )}
+  1109→        </AnimatePresence>
+  1110→
+  1111→        {/* ---- Popular Cities (shown when no search active) ---- */}
+  1112→        <AnimatePresence>
+  1113→          {!isLoading && !isSearching && (
+  1114→            <motion.div
+  1115→              variants={slideUp}
+  1116→              initial="hidden"
+  1117→              animate="visible"
+  1118→              exit={{ opacity: 0, y: -10 }}
+  1119→              className="mt-10"
+  1120→            >
+  1121→              <div className="flex items-center gap-2 mb-5">
+  1122→                <Compass className="size-5 text-teal-600" />
+  1123→                <h2 className="text-lg font-semibold text-foreground">
+  1124→                  Popular Cities
+  1125→                </h2>
+  1126→              </div>
+  1127→
+  1128→              <div className="flex gap-4 overflow-x-auto scrollbar-none pb-3 -mx-4 px-4 sm:-mx-6 sm:px-6">
+  1129→                {POPULAR_CITIES.map((city, idx) => (
+  1130→                  <motion.button
+  1131→                    key={city.name}
+  1132→                    initial={{ opacity: 0, scale: 0.9 }}
+  1133→                    animate={{ opacity: 1, scale: 1 }}
+  1134→                    transition={{ delay: idx * 0.08, duration: 0.35 }}
+  1135→                    whileHover={{ scale: 1.04 }}
+  1136→                    whileTap={{ scale: 0.97 }}
+  1137→                    onClick={() => handlePopularCityClick(city.name)}
+  1138→                    className={`shrink-0 w-[200px] sm:w-[220px] rounded-2xl bg-gradient-to-br ${city.gradient} text-white p-5 text-left shadow-md hover:shadow-lg transition-shadow relative overflow-hidden group`}
+  1139→                  >
+  1140→                    {/* Decorative circle */}
+  1141→                    <div className="absolute -top-6 -right-6 size-24 rounded-full bg-white/10 group-hover:bg-white/20 transition-colors" />
+  1142→                    <span className="text-2xl mb-2 block">{city.emoji}</span>
+  1143→                    <h3 className="font-bold text-lg mb-1">{city.name}</h3>
+  1144→                    <p className="text-white/80 text-xs mb-3">Find your perfect PG</p>
+  1145→                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-white/20 px-3 py-1 rounded-full backdrop-blur-sm">
+  1146→                      Explore
+  1147→                      <ChevronRight className="size-3" />
+  1148→                    </span>
+  1149→                  </motion.button>
+  1150→                ))}
+  1151→              </div>
+  1152→            </motion.div>
+  1153→          )}
+  1154→        </AnimatePresence>
+  1155→      </main>
+  1156→    </div>
+  1157→  );
+  1158→}
+  1159→
