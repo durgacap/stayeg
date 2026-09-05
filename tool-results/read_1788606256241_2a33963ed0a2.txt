@@ -1,0 +1,936 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  UserIcon, Mail, Phone, MapPin, Edit3, Save, X, Building2, Shield, CreditCard, QrCode, Crown, Bell, BellOff, CheckCircle2, Clock, XCircle, AlertCircle, ChevronRight, FileText, Eye, UserPlus, Briefcase, Calendar, ShieldCheck, TrendingUp,
+     7→} from 'lucide-react';
+     8→import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+     9→import { Button } from '@/components/ui/button';
+    10→import { Input } from '@/components/ui/input';
+    11→import { Label } from '@/components/ui/label';
+    12→import { Textarea } from '@/components/ui/textarea';
+    13→import { Badge } from '@/components/ui/badge';
+    14→import { Switch } from '@/components/ui/switch';
+    15→import { Separator } from '@/components/ui/separator';
+    16→import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+    17→import { Skeleton } from '@/components/ui/skeleton';
+    18→import { Progress } from '@/components/ui/progress';
+    19→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+    20→import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+    21→import { useAppStore } from '@/store/use-app-store';
+    22→import { PRICING_PLANS, CITIES } from '@/lib/constants';
+    23→import type { KYCStatus, PGOwnerProfile, User } from '@/lib/types';
+    24→
+    25→// ── KYC status config ──
+    26→const KYC_CONFIG: Record<KYCStatus, { label: string; icon: React.ReactNode; color: string; progress: number }> = {
+    27→  NOT_STARTED: { label: 'Not Started', icon: <AlertCircle className="size-4" />, color: 'text-muted-foreground', progress: 0 },
+    28→  PENDING: { label: 'Under Review', icon: <Clock className="size-4" />, color: 'text-yellow-600 dark:text-yellow-400', progress: 50 },
+    29→  VERIFIED: { label: 'Verified', icon: <CheckCircle2 className="size-4" />, color: 'text-green-600 dark:text-green-400', progress: 100 },
+    30→  REJECTED: { label: 'Rejected', icon: <XCircle className="size-4" />, color: 'text-red-600 dark:text-red-400', progress: 25 },
+    31→};
+    32→
+    33→const OWNER_TYPES = [
+    34→  { value: 'INDIVIDUAL', label: 'Individual Owner', desc: 'Single person owning PG(s)' },
+    35→  { value: 'PARTNERSHIP', label: 'Partnership', desc: 'Co-owned by 2 or more partners' },
+    36→  { value: 'COMPANY', label: 'Company / LLP', desc: 'Registered business entity' },
+    37→  { value: 'TRUST', label: 'Trust / NGO', desc: 'Charitable or institutional trust' },
+    38→];
+    39→
+    40→const ID_PROOF_TYPES = [
+    41→  { value: 'AADHAAR', label: 'Aadhaar Card' },
+    42→  { value: 'PAN', label: 'PAN Card' },
+    43→  { value: 'DRIVING_LICENSE', label: 'Driving License' },
+    44→  { value: 'PASSPORT', label: 'Passport' },
+    45→];
+    46→
+    47→// ── Profile completion calculator ──
+    48→function calcCompletion(user: User | null, profile: PGOwnerProfile | null): number {
+    49→  if (!user || !profile) return 0;
+    50→  let filled = 0;
+    51→  let total = 14;
+    52→  if (user.name) filled++;
+    53→  if (user.email) filled++;
+    54→  if (user.phone) filled++;
+    55→  if (user.gender) filled++;
+    56→  if (user.city) filled++;
+    57→  if (user.bio) filled++;
+    58→  if (user.businessName) filled++;
+    59→  if (user.gstNumber) filled++;
+    60→  if (user.panNumber) filled++;
+    61→  if (profile.ownerType) filled++;
+    62→  if (profile.yearsOfExperience > 0) filled++;
+    63→  if (profile.emergencyContact) filled++;
+    64→  if (profile.emergencyPhone) filled++;
+    65→  if (profile.preferredAreas) filled++;
+    66→  return Math.round((filled / total) * 100);
+    67→}
+    68→
+    69→export default function OwnerProfile() {
+    70→  const { currentUser, setCurrentUser, setCurrentView, showToast } = useAppStore();
+    71→  const [ownerProfile, setOwnerProfile] = useState<PGOwnerProfile | null>(null);
+    72→  const [loading, setLoading] = useState(true);
+    73→  const [profileExists, setProfileExists] = useState(false);
+    74→
+    75→  // Edit states
+    76→  const [isEditingPersonal, setIsEditingPersonal] = useState(false);
+    77→  const [isEditingBusiness, setIsEditingBusiness] = useState(false);
+    78→  const [isEditingPGDetails, setIsEditingPGDetails] = useState(false);
+    79→  const [submitting, setSubmitting] = useState(false);
+    80→
+    81→  // Form states — personal
+    82→  const [personalForm, setPersonalForm] = useState({ name: '', email: '', phone: '', gender: '', city: '', bio: '' });
+    83→  // Form states — business
+    84→  const [businessForm, setBusinessForm] = useState({ businessName: '', gstNumber: '', panNumber: '', bankAccount: '' });
+    85→  // Form states — PG details
+    86→  const [pgForm, setPgForm] = useState({
+    87→    ownerType: 'INDIVIDUAL' as PGOwnerProfile['ownerType'],
+    88→    yearsOfExperience: 0,
+    89→    totalPGs: 0,
+    90→    preferredAreas: '',
+    91→    emergencyContact: '',
+    92→    emergencyPhone: '',
+    93→    idProofType: 'AADHAAR' as PGOwnerProfile['idProofType'],
+    94→    idProofNumber: '',
+    95→  });
+    96→  const [notifications, setNotifications] = useState<Record<string, boolean>>({ email: true, sms: true, push: true, rentReminders: true });
+    97→  const [localKycStatus, setLocalKycStatus] = useState<KYCStatus | null>(null);
+    98→
+    99→  // ── Handle notification toggle with localStorage persistence ──
+   100→  const handleNotificationChange = useCallback((key: string, checked: boolean) => {
+   101→    setNotifications((prev) => {
+   102→      const updated = { ...prev, [key]: checked };
+   103→      try { localStorage.setItem('ownerNotificationPrefs', JSON.stringify(updated)); } catch { /* ignore */ }
+   104→      return updated;
+   105→    });
+   106→    showToast('Preferences updated');
+   107→  }, [showToast]);
+   108→
+   109→  // ── Handle KYC verification start ──
+   110→  const handleStartKYC = useCallback(() => {
+   111→    const newStatus: KYCStatus = 'PENDING';
+   112→    setLocalKycStatus(newStatus);
+   113→    try { localStorage.setItem('ownerKycStatus', newStatus); } catch { /* ignore */ }
+   114→    showToast('KYC verification request submitted successfully!');
+   115→  }, [showToast]);
+   116→
+   117→  // ── Load profile data from currentUser + API ──
+   118→  const loadProfile = useCallback(async () => {
+   119→    if (!currentUser?.id) {
+   120→      setLoading(false);
+   121→      return;
+   122→    }
+   123→    try {
+   124→      // Fetch PG owner profile
+   125→      const res = await fetch(`/api/pg-owner-profile?userId=${currentUser.id}`);
+   126→      if (res.ok) {
+   127→        const json = await res.json();
+   128→        const data = json.data as PGOwnerProfile | null;
+   129→        if (data) {
+   130→          setOwnerProfile(data);
+   131→          setProfileExists(true);
+   132→          setPgForm({
+   133→            ownerType: data.ownerType || 'INDIVIDUAL',
+   134→            yearsOfExperience: data.yearsOfExperience || 0,
+   135→            totalPGs: data.totalPGs || 0,
+   136→            preferredAreas: data.preferredAreas || '',
+   137→            emergencyContact: data.emergencyContact || '',
+   138→            emergencyPhone: data.emergencyPhone || '',
+   139→            idProofType: data.idProofType || 'AADHAAR',
+   140→            idProofNumber: data.idProofNumber || '',
+   141→          });
+   142→        } else {
+   143→          setProfileExists(false);
+   144→        }
+   145→      }
+   146→      // Populate personal & business forms from currentUser
+   147→      setPersonalForm({
+   148→        name: currentUser.name || '',
+   149→        email: currentUser.email || '',
+   150→        phone: currentUser.phone || '',
+   151→        gender: currentUser.gender || '',
+   152→        city: currentUser.city || '',
+   153→        bio: currentUser.bio || '',
+   154→      });
+   155→      setBusinessForm({
+   156→        businessName: currentUser.businessName || '',
+   157→        gstNumber: currentUser.gstNumber || '',
+   158→        panNumber: currentUser.panNumber || '',
+   159→        bankAccount: (currentUser as unknown as Record<string, unknown>).bankAccount as string || '',
+   160→      });
+   161→    } catch {
+   162→      /* silent */
+   163→    } finally {
+   164→      setLoading(false);
+   165→    }
+   166→  }, [currentUser]);
+   167→
+   168→  useEffect(() => { loadProfile(); }, [loadProfile]);
+   169→
+   170→  // ── Load notification preferences from localStorage ──
+   171→  useEffect(() => {
+   172→    try {
+   173→      const saved = localStorage.getItem('ownerNotificationPrefs');
+   174→      if (saved) {
+   175→        const parsed = JSON.parse(saved);
+   176→        if (typeof parsed === 'object') setNotifications(parsed);
+   177→      }
+   178→    } catch { /* ignore */ }
+   179→  }, []);
+   180→
+   181→  // ── Load KYC status from localStorage ──
+   182→  useEffect(() => {
+   183→    try {
+   184→      const saved = localStorage.getItem('ownerKycStatus');
+   185→      if (saved && ['NOT_STARTED', 'PENDING', 'VERIFIED', 'REJECTED'].includes(saved)) {
+   186→        setLocalKycStatus(saved as KYCStatus);
+   187→      }
+   188→    } catch { /* ignore */ }
+   189→  }, []);
+   190→
+   191→  // ── Save personal info → PUT /api/auth ──
+   192→  const handleSavePersonal = async () => {
+   193→    if (!currentUser?.id) return;
+   194→    setSubmitting(true);
+   195→    try {
+   196→      const res = await fetch('/api/auth', {
+   197→        method: 'PUT',
+   198→        headers: { 'Content-Type': 'application/json' },
+   199→        body: JSON.stringify({ id: currentUser.id, ...personalForm }),
+   200→      });
+   201→      if (!res.ok) throw new Error();
+   202→      const json = await res.json();
+   203→      if (json.data) {
+   204→        setCurrentUser({ ...currentUser, ...personalForm });
+   205→      }
+   206→      showToast('Personal info updated!');
+   207→      setIsEditingPersonal(false);
+   208→    } catch {
+   209→      showToast('Failed to update personal info');
+   210→    } finally {
+   211→      setSubmitting(false);
+   212→    }
+   213→  };
+   214→
+   215→  // ── Save business details → PUT /api/auth ──
+   216→  const handleSaveBusiness = async () => {
+   217→    if (!currentUser?.id) return;
+   218→    setSubmitting(true);
+   219→    try {
+   220→      const res = await fetch('/api/auth', {
+   221→        method: 'PUT',
+   222→        headers: { 'Content-Type': 'application/json' },
+   223→        body: JSON.stringify({ id: currentUser.id, ...businessForm }),
+   224→      });
+   225→      if (!res.ok) throw new Error();
+   226→      const json = await res.json();
+   227→      if (json.data) {
+   228→        setCurrentUser({ ...currentUser, ...businessForm });
+   229→      }
+   230→      showToast('Business details updated!');
+   231→      setIsEditingBusiness(false);
+   232→    } catch {
+   233→      showToast('Failed to update business details');
+   234→    } finally {
+   235→      setSubmitting(false);
+   236→    }
+   237→  };
+   238→
+   239→  // ── Save PG details → POST or PUT /api/pg-owner-profile ──
+   240→  const handleSavePGDetails = async () => {
+   241→    if (!currentUser?.id) return;
+   242→    setSubmitting(true);
+   243→    try {
+   244→      const payload = { userId: currentUser.id, ...pgForm, profileCompleted: true };
+   245→      const method = profileExists ? 'PUT' : 'POST';
+   246→      const res = await fetch('/api/pg-owner-profile', {
+   247→        method,
+   248→        headers: { 'Content-Type': 'application/json' },
+   249→        body: JSON.stringify(payload),
+   250→      });
+   251→      if (!res.ok) throw new Error();
+   252→      const json = await res.json();
+   253→      if (json.data) {
+   254→        setOwnerProfile(json.data);
+   255→        setProfileExists(true);
+   256→      }
+   257→      showToast('PG details saved!');
+   258→      setIsEditingPGDetails(false);
+   259→    } catch {
+   260→      showToast('Failed to save PG details');
+   261→    } finally {
+   262→      setSubmitting(false);
+   263→    }
+   264→  };
+   265→
+   266→  // ── Completion calculation ──
+   267→  const completion = calcCompletion(currentUser, ownerProfile);
+   268→  const completionLabel = completion < 30 ? 'Just started' : completion < 60 ? 'In progress' : completion < 90 ? 'Almost there' : 'Complete';
+   269→
+   270→  // ── Derived data ──
+   271→  // Use localStorage kycStatus if set (for PENDING state after user initiated verification)
+   272→  const kycStatus = localKycStatus || currentUser?.kycStatus || 'NOT_STARTED';
+   273→  const kycConfig = KYC_CONFIG[kycStatus];
+   274→  const aadhaarStatus = (currentUser?.aadhaarNumber ? 'VERIFIED' : 'NOT_STARTED') as KYCStatus;
+   275→  const panStatus = (currentUser?.panNumber ? 'VERIFIED' : 'NOT_STARTED') as KYCStatus;
+   276→  const currentPlan = PRICING_PLANS[0];
+   277→  const kycProgress = ([aadhaarStatus, panStatus].filter((s) => s === 'VERIFIED').length / 2) * 100;
+   278→
+   279→  // ── Loading skeleton ──
+   280→  if (loading) {
+   281→    return (
+   282→      <div className="p-4 md:p-6 space-y-6">
+   283→        <Skeleton className="h-40 w-full rounded-xl" />
+   284→        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+   285→          <Skeleton className="h-64 rounded-xl" />
+   286→          <Skeleton className="h-64 rounded-xl" />
+   287→        </div>
+   288→      </div>
+   289→    );
+   290→  }
+   291→
+   292→  // ── No user guard ──
+   293→  if (!currentUser) {
+   294→    return (
+   295→      <div className="flex flex-col items-center justify-center py-20 space-y-4">
+   296→        <UserIcon className="size-12 text-muted-foreground" />
+   297→        <p className="text-muted-foreground">Please log in to view your profile.</p>
+   298→        <Button onClick={() => setCurrentView('LOGIN')}>Go to Login</Button>
+   299→      </div>
+   300→    );
+   301→  }
+   302→
+   303→  return (
+   304→    <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
+   305→      {/* Header */}
+   306→      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+   307→        <div>
+   308→          <h1 className="text-2xl font-bold text-foreground">Owner Profile</h1>
+   309→          <p className="text-muted-foreground mt-1">Manage your personal info, business details & PG information</p>
+   310→        </div>
+   311→        <Badge variant="outline" className="self-start text-brand-teal border-brand-teal/20 bg-brand-teal/10 px-3 py-1.5">
+   312→          <Building2 className="size-3.5 mr-1.5" />PG Owner Account
+   313→        </Badge>
+   314→      </div>
+   315→
+   316→      {/* Profile Completion Bar */}
+   317→      {profileExists && (
+   318→        <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }}>
+   319→          <Card className="rounded-xl border-brand-teal/20 bg-gradient-to-r from-brand-teal/5 to-brand-deep/5">
+   320→            <CardContent className="py-4 px-5">
+   321→              <div className="flex items-center justify-between mb-2">
+   322→                <span className="text-sm font-medium text-foreground flex items-center gap-2">
+   323→                  <TrendingUp className="size-4 text-brand-teal" />Profile Completion
+   324→                </span>
+   325→                <span className="text-sm font-bold text-brand-teal">{completion}% — {completionLabel}</span>
+   326→              </div>
+   327→              <Progress value={completion} className="h-2.5" />
+   328→            </CardContent>
+   329→          </Card>
+   330→        </motion.div>
+   331→      )}
+   332→
+   333→      {/* Profile Header Card */}
+   334→      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+   335→        <Card className="overflow-hidden rounded-xl">
+   336→          <div className="h-24 bg-gradient-to-r from-brand-deep to-brand-teal relative">
+   337→            <div className="absolute -bottom-10 left-6">
+   338→              <div className="relative">
+   339→                <Avatar className="size-20 ring-4 ring-card shadow-lg">
+   340→                  <AvatarImage src={currentUser?.avatar} alt={currentUser?.name} />
+   341→                  <AvatarFallback className="bg-brand-teal/15 text-brand-teal text-2xl font-bold">
+   342→                    {currentUser?.name?.charAt(0).toUpperCase() || 'O'}
+   343→                  </AvatarFallback>
+   344→                </Avatar>
+   345→              </div>
+   346→            </div>
+   347→          </div>
+   348→          <CardContent className="pt-14 pb-6 px-6">
+   349→            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+   350→              <div>
+   351→                <h2 className="text-xl font-bold text-foreground">{currentUser?.name || 'Owner'}</h2>
+   352→                <div className="flex flex-wrap items-center gap-3 mt-2 text-sm text-muted-foreground">
+   353→                  <span className="flex items-center gap-1"><Mail className="size-3.5" />{currentUser?.email || 'N/A'}</span>
+   354→                  <span className="flex items-center gap-1"><Phone className="size-3.5" />{currentUser?.phone || 'N/A'}</span>
+   355→                  {currentUser?.city && <span className="flex items-center gap-1"><MapPin className="size-3.5" />{currentUser.city}</span>}
+   356→                </div>
+   357→              </div>
+   358→              <div className="flex items-center gap-2">
+   359→                {currentUser?.isVerified && (
+   360→                  <Badge className="bg-emerald-50 text-emerald-600 border-emerald-200 px-2.5 py-0.5 text-xs font-medium rounded-full">
+   361→                    <CheckCircle2 className="size-3 mr-1" />Verified
+   362→                  </Badge>
+   363→                )}
+   364→                {ownerProfile?.profileCompleted && (
+   365→                  <Badge className="bg-blue-50 text-blue-600 border-blue-200 px-2.5 py-0.5 text-xs font-medium rounded-full">
+   366→                    <ShieldCheck className="size-3 mr-1" />Profile Complete
+   367→                  </Badge>
+   368→                )}
+   369→              </div>
+   370→            </div>
+   371→          </CardContent>
+   372→        </Card>
+   373→      </motion.div>
+   374→
+   375→      {/* ── CREATE PROFILE SECTION (shown when no profile exists) ── */}
+   376→      <AnimatePresence>
+   377→        {!profileExists && (
+   378→          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}>
+   379→            <Card className="rounded-xl border-2 border-dashed border-brand-teal/40 bg-brand-teal/5">
+   380→              <CardHeader className="text-center pb-2">
+   381→                <div className="mx-auto mb-3 bg-brand-teal/10 p-3 rounded-full w-fit">
+   382→                  <UserPlus className="size-8 text-brand-teal" />
+   383→                </div>
+   384→                <CardTitle className="text-xl font-bold">Complete Your PG Owner Profile</CardTitle>
+   385→                <CardDescription>
+   386→                  Tell us about yourself and your PG business. This helps tenants trust your listings and improves your visibility on StayEg.
+   387→                </CardDescription>
+   388→              </CardHeader>
+   389→              <CardContent className="space-y-6 pt-4">
+   390→                {/* Owner Type */}
+   391→                <div className="space-y-2">
+   392→                  <Label className="text-sm font-medium">Owner Type *</Label>
+   393→                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   394→                    {OWNER_TYPES.map((ot) => (
+   395→                      <button
+   396→                        key={ot.value}
+   397→                        type="button"
+   398→                        onClick={() => setPgForm((p) => ({ ...p, ownerType: ot.value as PGOwnerProfile['ownerType'] }))}
+   399→                        className={`flex flex-col items-start p-4 rounded-xl border-2 text-left transition-all ${
+   400→                          pgForm.ownerType === ot.value
+   401→                            ? 'border-brand-teal bg-brand-teal/10 shadow-sm'
+   402→                            : 'border-border hover:border-brand-teal/40 bg-card'
+   403→                        }`}
+   404→                      >
+   405→                        <span className="font-medium text-sm text-foreground">{ot.label}</span>
+   406→                        <span className="text-xs text-muted-foreground mt-0.5">{ot.desc}</span>
+   407→                      </button>
+   408→                    ))}
+   409→                  </div>
+   410→                </div>
+   411→
+   412→                {/* Experience & PG Count */}
+   413→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   414→                  <div className="space-y-2">
+   415→                    <Label className="text-sm font-medium flex items-center gap-1.5">
+   416→                      <Calendar className="size-3.5 text-brand-teal" />Years of Experience *
+   417→                    </Label>
+   418→                    <Input
+   419→                      type="number"
+   420→                      min={0}
+   421→                      max={50}
+   422→                      placeholder="e.g. 3"
+   423→                      value={pgForm.yearsOfExperience || ''}
+   424→                      onChange={(e) => setPgForm((p) => ({ ...p, yearsOfExperience: parseInt(e.target.value) || 0 }))}
+   425→                    />
+   426→                  </div>
+   427→                  <div className="space-y-2">
+   428→                    <Label className="text-sm font-medium flex items-center gap-1.5">
+   429→                      <Building2 className="size-3.5 text-brand-teal" />Total PGs Owned *
+   430→                    </Label>
+   431→                    <Input
+   432→                      type="number"
+   433→                      min={0}
+   434→                      max={100}
+   435→                      placeholder="e.g. 2"
+   436→                      value={pgForm.totalPGs || ''}
+   437→                      onChange={(e) => setPgForm((p) => ({ ...p, totalPGs: parseInt(e.target.value) || 0 }))}
+   438→                    />
+   439→                  </div>
+   440→                </div>
+   441→
+   442→                {/* Preferred Areas */}
+   443→                <div className="space-y-2">
+   444→                  <Label className="text-sm font-medium flex items-center gap-1.5">
+   445→                    <MapPin className="size-3.5 text-brand-teal" />Preferred Areas / Cities
+   446→                  </Label>
+   447→                  <Input
+   448→                    placeholder="e.g. Koramangala, HSR Layout, Indiranagar"
+   449→                    value={pgForm.preferredAreas}
+   450→                    onChange={(e) => setPgForm((p) => ({ ...p, preferredAreas: e.target.value }))}
+   451→                  />
+   452→                  <p className="text-xs text-muted-foreground">Separate multiple areas with commas</p>
+   453→                </div>
+   454→
+   455→                {/* Emergency Contact */}
+   456→                <div className="space-y-1">
+   457→                  <Label className="text-sm font-medium flex items-center gap-1.5">
+   458→                    <Phone className="size-3.5 text-red-500" />Emergency Contact
+   459→                  </Label>
+   460→                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   461→                    <Input
+   462→                      placeholder="Contact person name"
+   463→                      value={pgForm.emergencyContact}
+   464→                      onChange={(e) => setPgForm((p) => ({ ...p, emergencyContact: e.target.value }))}
+   465→                    />
+   466→                    <Input
+   467→                      placeholder="Contact phone number"
+   468→                      value={pgForm.emergencyPhone}
+   469→                      onChange={(e) => setPgForm((p) => ({ ...p, emergencyPhone: e.target.value }))}
+   470→                    />
+   471→                  </div>
+   472→                </div>
+   473→
+   474→                {/* ID Proof */}
+   475→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   476→                  <div className="space-y-2">
+   477→                    <Label className="text-sm font-medium">ID Proof Type</Label>
+   478→                    <Select
+   479→                      value={pgForm.idProofType}
+   480→                      onValueChange={(v) => setPgForm((p) => ({ ...p, idProofType: v as PGOwnerProfile['idProofType'] }))}
+   481→                    >
+   482→                      <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+   483→                      <SelectContent>
+   484→                        {ID_PROOF_TYPES.map((t) => (
+   485→                          <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+   486→                        ))}
+   487→                      </SelectContent>
+   488→                    </Select>
+   489→                  </div>
+   490→                  <div className="space-y-2">
+   491→                    <Label className="text-sm font-medium">ID Proof Number</Label>
+   492→                    <Input
+   493→                      placeholder="Enter ID number"
+   494→                      value={pgForm.idProofNumber}
+   495→                      onChange={(e) => setPgForm((p) => ({ ...p, idProofNumber: e.target.value }))}
+   496→                    />
+   497→                  </div>
+   498→                </div>
+   499→
+   500→                {/* Submit */}
+   501→                <div className="flex justify-end gap-3 pt-2">
+   502→                  <Button
+   503→                    variant="outline"
+   504→                    onClick={() => setCurrentView('OWNER_DASHBOARD')}
+   505→                    className="rounded-xl"
+   506→                  >
+   507→                    Skip for now
+   508→                  </Button>
+   509→                  <Button
+   510→                    onClick={handleSavePGDetails}
+   511→                    disabled={submitting || pgForm.yearsOfExperience === 0}
+   512→                    className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white rounded-xl px-6"
+   513→                  >
+   514→                    {submitting ? 'Saving...' : 'Create Profile'}
+   515→                    {!submitting && <CheckCircle2 className="size-4 ml-2" />}
+   516→                  </Button>
+   517→                </div>
+   518→              </CardContent>
+   519→            </Card>
+   520→          </motion.div>
+   521→        )}
+   522→      </AnimatePresence>
+   523→
+   524→      {/* ── PERSONAL INFORMATION ── */}
+   525→      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+   526→        <Card className="rounded-xl">
+   527→          <CardHeader className="pb-3">
+   528→            <div className="flex items-center justify-between">
+   529→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   530→                <UserIcon className="size-4 text-brand-teal" />Personal Information
+   531→              </CardTitle>
+   532→              {!isEditingPersonal ? (
+   533→                <Button variant="ghost" size="sm" onClick={() => setIsEditingPersonal(true)} className="text-brand-teal hover:text-brand-deep">
+   534→                  <Edit3 className="size-3.5 mr-1.5" />Edit
+   535→                </Button>
+   536→              ) : (
+   537→                <div className="flex items-center gap-1">
+   538→                  <Button variant="ghost" size="sm" onClick={handleSavePersonal} disabled={submitting} className="text-green-600 hover:text-green-700">
+   539→                    <Save className="size-3.5 mr-1.5" />Save
+   540→                  </Button>
+   541→                  <Button variant="ghost" size="sm" onClick={() => setIsEditingPersonal(false)}>
+   542→                    <X className="size-3.5" />
+   543→                  </Button>
+   544→                </div>
+   545→              )}
+   546→            </div>
+   547→          </CardHeader>
+   548→          <CardContent>
+   549→            {isEditingPersonal ? (
+   550→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   551→                <div className="space-y-2">
+   552→                  <Label>Full Name</Label>
+   553→                  <Input value={personalForm.name} onChange={(e) => setPersonalForm((p) => ({ ...p, name: e.target.value }))} />
+   554→                </div>
+   555→                <div className="space-y-2">
+   556→                  <Label>Email</Label>
+   557→                  <Input type="email" value={personalForm.email} onChange={(e) => setPersonalForm((p) => ({ ...p, email: e.target.value }))} />
+   558→                </div>
+   559→                <div className="space-y-2">
+   560→                  <Label>Phone</Label>
+   561→                  <Input value={personalForm.phone} onChange={(e) => setPersonalForm((p) => ({ ...p, phone: e.target.value }))} />
+   562→                </div>
+   563→                <div className="space-y-2">
+   564→                  <Label>Gender</Label>
+   565→                  <Select value={personalForm.gender} onValueChange={(v) => setPersonalForm((p) => ({ ...p, gender: v }))}>
+   566→                    <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
+   567→                    <SelectContent>
+   568→                      <SelectItem value="Male">Male</SelectItem>
+   569→                      <SelectItem value="Female">Female</SelectItem>
+   570→                      <SelectItem value="Other">Other</SelectItem>
+   571→                    </SelectContent>
+   572→                  </Select>
+   573→                </div>
+   574→                <div className="space-y-2 sm:col-span-2">
+   575→                  <Label>City</Label>
+   576→                  <Select value={personalForm.city} onValueChange={(v) => setPersonalForm((p) => ({ ...p, city: v }))}>
+   577→                    <SelectTrigger><SelectValue placeholder="Select city" /></SelectTrigger>
+   578→                    <SelectContent>
+   579→                      {CITIES.map((c) => (
+   580→                        <SelectItem key={c} value={c}>{c}</SelectItem>
+   581→                      ))}
+   582→                    </SelectContent>
+   583→                  </Select>
+   584→                </div>
+   585→                <div className="space-y-2 sm:col-span-2">
+   586→                  <Label>Bio</Label>
+   587→                  <Textarea value={personalForm.bio} onChange={(e) => setPersonalForm((p) => ({ ...p, bio: e.target.value }))} rows={3} />
+   588→                </div>
+   589→              </div>
+   590→            ) : (
+   591→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8">
+   592→                {[
+   593→                  { label: 'Name', value: currentUser?.name },
+   594→                  { label: 'Email', value: currentUser?.email },
+   595→                  { label: 'Phone', value: currentUser?.phone },
+   596→                  { label: 'Gender', value: currentUser?.gender },
+   597→                  { label: 'City', value: currentUser?.city },
+   598→                  { label: 'Member Since', value: currentUser?.createdAt ? new Date(currentUser.createdAt).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : 'N/A' },
+   599→                ].map((item, i) => (
+   600→                  <div key={i}>
+   601→                    <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">{item.label}</p>
+   602→                    <p className="text-sm text-foreground mt-0.5">{item.value || 'Not set'}</p>
+   603→                  </div>
+   604→                ))}
+   605→              </div>
+   606→            )}
+   607→          </CardContent>
+   608→        </Card>
+   609→      </motion.div>
+   610→
+   611→      {/* ── BUSINESS DETAILS ── */}
+   612→      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+   613→        <Card className="rounded-xl">
+   614→          <CardHeader className="pb-3">
+   615→            <div className="flex items-center justify-between">
+   616→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   617→                <Briefcase className="size-4 text-brand-teal" />Business Details
+   618→              </CardTitle>
+   619→              {!isEditingBusiness ? (
+   620→                <Button variant="ghost" size="sm" onClick={() => setIsEditingBusiness(true)} className="text-brand-teal hover:text-brand-deep">
+   621→                  <Edit3 className="size-3.5 mr-1.5" />Edit
+   622→                </Button>
+   623→              ) : (
+   624→                <div className="flex items-center gap-1">
+   625→                  <Button variant="ghost" size="sm" onClick={handleSaveBusiness} disabled={submitting} className="text-green-600 hover:text-green-700">
+   626→                    <Save className="size-3.5 mr-1.5" />Save
+   627→                  </Button>
+   628→                  <Button variant="ghost" size="sm" onClick={() => setIsEditingBusiness(false)}>
+   629→                    <X className="size-3.5" />
+   630→                  </Button>
+   631→                </div>
+   632→              )}
+   633→            </div>
+   634→          </CardHeader>
+   635→          <CardContent>
+   636→            {isEditingBusiness ? (
+   637→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   638→                <div className="space-y-2 sm:col-span-2">
+   639→                  <Label>Business Name</Label>
+   640→                  <Input value={businessForm.businessName} onChange={(e) => setBusinessForm((p) => ({ ...p, businessName: e.target.value }))} />
+   641→                </div>
+   642→                <div className="space-y-2">
+   643→                  <Label>GST Number</Label>
+   644→                  <Input value={businessForm.gstNumber} onChange={(e) => setBusinessForm((p) => ({ ...p, gstNumber: e.target.value }))} />
+   645→                </div>
+   646→                <div className="space-y-2">
+   647→                  <Label>PAN Number</Label>
+   648→                  <Input value={businessForm.panNumber} onChange={(e) => setBusinessForm((p) => ({ ...p, panNumber: e.target.value }))} />
+   649→                </div>
+   650→                <div className="space-y-2 sm:col-span-2">
+   651→                  <Label>Bank Account</Label>
+   652→                  <Input value={businessForm.bankAccount} onChange={(e) => setBusinessForm((p) => ({ ...p, bankAccount: e.target.value }))} />
+   653→                </div>
+   654→              </div>
+   655→            ) : (
+   656→              <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8">
+   657→                {[
+   658→                  { label: 'Business Name', value: businessForm.businessName },
+   659→                  { label: 'GST Number', value: businessForm.gstNumber },
+   660→                  { label: 'PAN Number', value: businessForm.panNumber },
+   661→                  { label: 'Bank Account', value: businessForm.bankAccount ? `XXXX XXXX ${String(businessForm.bankAccount).slice(-4)}` : 'Not set' },
+   662→                ].map((item, i) => (
+   663→                  <div key={i}>
+   664→                    <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">{item.label}</p>
+   665→                    <p className="text-sm text-foreground mt-0.5">{item.value || 'Not set'}</p>
+   666→                  </div>
+   667→                ))}
+   668→              </div>
+   669→            )}
+   670→          </CardContent>
+   671→        </Card>
+   672→      </motion.div>
+   673→
+   674→      {/* ── PG DETAILS (shown only when profile exists) ── */}
+   675→      {profileExists && (
+   676→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+   677→          <Card className="rounded-xl">
+   678→            <CardHeader className="pb-3">
+   679→              <div className="flex items-center justify-between">
+   680→                <CardTitle className="text-base font-semibold flex items-center gap-2">
+   681→                  <Building2 className="size-4 text-brand-teal" />PG Information
+   682→                </CardTitle>
+   683→                {!isEditingPGDetails ? (
+   684→                  <Button variant="ghost" size="sm" onClick={() => setIsEditingPGDetails(true)} className="text-brand-teal hover:text-brand-deep">
+   685→                    <Edit3 className="size-3.5 mr-1.5" />Edit
+   686→                  </Button>
+   687→                ) : (
+   688→                  <div className="flex items-center gap-1">
+   689→                    <Button variant="ghost" size="sm" onClick={handleSavePGDetails} disabled={submitting} className="text-green-600 hover:text-green-700">
+   690→                      <Save className="size-3.5 mr-1.5" />Save
+   691→                    </Button>
+   692→                    <Button variant="ghost" size="sm" onClick={() => setIsEditingPGDetails(false)}>
+   693→                      <X className="size-3.5" />
+   694→                    </Button>
+   695→                  </div>
+   696→                )}
+   697→              </div>
+   698→            </CardHeader>
+   699→            <CardContent>
+   700→              {isEditingPGDetails ? (
+   701→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   702→                  <div className="space-y-2 sm:col-span-2">
+   703→                    <Label>Owner Type</Label>
+   704→                    <Select value={pgForm.ownerType} onValueChange={(v) => setPgForm((p) => ({ ...p, ownerType: v as PGOwnerProfile['ownerType'] }))}>
+   705→                      <SelectTrigger><SelectValue /></SelectTrigger>
+   706→                      <SelectContent>
+   707→                        {OWNER_TYPES.map((ot) => (
+   708→                          <SelectItem key={ot.value} value={ot.value}>{ot.label}</SelectItem>
+   709→                        ))}
+   710→                      </SelectContent>
+   711→                    </Select>
+   712→                  </div>
+   713→                  <div className="space-y-2">
+   714→                    <Label>Years of Experience</Label>
+   715→                    <Input type="number" min={0} value={pgForm.yearsOfExperience || ''} onChange={(e) => setPgForm((p) => ({ ...p, yearsOfExperience: parseInt(e.target.value) || 0 }))} />
+   716→                  </div>
+   717→                  <div className="space-y-2">
+   718→                    <Label>Total PGs Owned</Label>
+   719→                    <Input type="number" min={0} value={pgForm.totalPGs || ''} onChange={(e) => setPgForm((p) => ({ ...p, totalPGs: parseInt(e.target.value) || 0 }))} />
+   720→                  </div>
+   721→                  <div className="space-y-2 sm:col-span-2">
+   722→                    <Label>Preferred Areas</Label>
+   723→                    <Input placeholder="e.g. Koramangala, HSR Layout" value={pgForm.preferredAreas} onChange={(e) => setPgForm((p) => ({ ...p, preferredAreas: e.target.value }))} />
+   724→                  </div>
+   725→                  <div className="space-y-2">
+   726→                    <Label>Emergency Contact Name</Label>
+   727→                    <Input value={pgForm.emergencyContact} onChange={(e) => setPgForm((p) => ({ ...p, emergencyContact: e.target.value }))} />
+   728→                  </div>
+   729→                  <div className="space-y-2">
+   730→                    <Label>Emergency Phone</Label>
+   731→                    <Input value={pgForm.emergencyPhone} onChange={(e) => setPgForm((p) => ({ ...p, emergencyPhone: e.target.value }))} />
+   732→                  </div>
+   733→                  <div className="space-y-2">
+   734→                    <Label>ID Proof Type</Label>
+   735→                    <Select value={pgForm.idProofType} onValueChange={(v) => setPgForm((p) => ({ ...p, idProofType: v as PGOwnerProfile['idProofType'] }))}>
+   736→                      <SelectTrigger><SelectValue /></SelectTrigger>
+   737→                      <SelectContent>
+   738→                        {ID_PROOF_TYPES.map((t) => (
+   739→                          <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+   740→                        ))}
+   741→                      </SelectContent>
+   742→                    </Select>
+   743→                  </div>
+   744→                  <div className="space-y-2">
+   745→                    <Label>ID Proof Number</Label>
+   746→                    <Input value={pgForm.idProofNumber} onChange={(e) => setPgForm((p) => ({ ...p, idProofNumber: e.target.value }))} />
+   747→                  </div>
+   748→                </div>
+   749→              ) : (
+   750→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-8">
+   751→                  {[
+   752→                    { label: 'Owner Type', value: OWNER_TYPES.find((o) => o.value === pgForm.ownerType)?.label || pgForm.ownerType },
+   753→                    { label: 'Experience', value: pgForm.yearsOfExperience ? `${pgForm.yearsOfExperience} year${pgForm.yearsOfExperience > 1 ? 's' : ''}` : 'Not set' },
+   754→                    { label: 'Total PGs', value: pgForm.totalPGs || 'Not set' },
+   755→                    { label: 'Preferred Areas', value: pgForm.preferredAreas || 'Not set' },
+   756→                    { label: 'Emergency Contact', value: pgForm.emergencyContact ? `${pgForm.emergencyContact} (${pgForm.emergencyPhone})` : 'Not set' },
+   757→                    { label: 'ID Proof', value: pgForm.idProofNumber ? `${ID_PROOF_TYPES.find((t) => t.value === pgForm.idProofType)?.label}: ${pgForm.idProofNumber.slice(-4).padStart(pgForm.idProofNumber.length, 'X')}` : 'Not set' },
+   758→                  ].map((item, i) => (
+   759→                    <div key={i}>
+   760→                      <p className="text-xs text-muted-foreground uppercase tracking-wider font-medium">{item.label}</p>
+   761→                      <p className="text-sm text-foreground mt-0.5">{item.value}</p>
+   762→                    </div>
+   763→                  ))}
+   764→                </div>
+   765→              )}
+   766→            </CardContent>
+   767→          </Card>
+   768→        </motion.div>
+   769→      )}
+   770→
+   771→      {/* ── KYC + Subscription ── */}
+   772→      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+   773→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+   774→          <Card className="h-full rounded-xl">
+   775→            <CardHeader className="pb-3">
+   776→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   777→                <Shield className="size-4 text-brand-teal" />KYC Verification
+   778→              </CardTitle>
+   779→            </CardHeader>
+   780→            <CardContent className="space-y-4">
+   781→              <div className="flex items-center justify-between">
+   782→                <span className="text-sm text-muted-foreground">Overall Status</span>
+   783→                <div className={`flex items-center gap-1.5 ${kycConfig.color}`}>{kycConfig.icon}<span className="text-sm font-medium">{kycConfig.label}</span></div>
+   784→              </div>
+   785→              <div className="space-y-1">
+   786→                <div className="flex items-center justify-between text-xs text-muted-foreground">
+   787→                  <span>Progress</span>
+   788→                  <span>{[aadhaarStatus, panStatus].filter((s) => s === 'VERIFIED').length}/2 verified</span>
+   789→                </div>
+   790→                <Progress value={kycProgress} className="h-2" />
+   791→              </div>
+   792→              <Separator />
+   793→              {[
+   794→                { label: 'Aadhaar Card', info: currentUser?.aadhaarNumber ? `XXXX XXXX ${currentUser.aadhaarNumber.slice(-4)}` : 'Not uploaded', status: aadhaarStatus, icon: FileText },
+   795→                { label: 'PAN Card', info: currentUser?.panNumber || 'Not uploaded', status: panStatus, icon: CreditCard },
+   796→              ].map((item, i) => (
+   797→                <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-muted/50">
+   798→                  <div className="flex items-center gap-3">
+   799→                    <div className="bg-brand-teal/10 p-2 rounded-lg"><item.icon className="size-4 text-brand-teal" /></div>
+   800→                    <div>
+   801→                      <p className="text-sm font-medium text-foreground">{item.label}</p>
+   802→                      <p className="text-xs text-muted-foreground">{item.info}</p>
+   803→                    </div>
+   804→                  </div>
+   805→                  <div className={`flex items-center gap-1.5 text-xs font-medium ${KYC_CONFIG[item.status as KYCStatus].color}`}>
+   806→                    {KYC_CONFIG[item.status as KYCStatus].icon}
+   807→                    {KYC_CONFIG[item.status as KYCStatus].label}
+   808→                  </div>
+   809→                </div>
+   810→              ))}
+   811→              {kycStatus !== 'VERIFIED' && (
+   812→                <AlertDialog>
+   813→                  <AlertDialogTrigger asChild>
+   814→                    <Button variant="outline" className="w-full border-brand-teal/20 text-brand-teal hover:bg-brand-teal/10 rounded-xl h-10">
+   815→                      {kycStatus === 'PENDING' ? <><Clock className="size-4 mr-2" />Verification In Progress</> : kycStatus === 'NOT_STARTED' ? <><Eye className="size-4 mr-2" />Start KYC Verification</> : <><Eye className="size-4 mr-2" />View KYC Status</>}
+   816→                    </Button>
+   817→                  </AlertDialogTrigger>
+   818→                  <AlertDialogContent>
+   819→                    <AlertDialogHeader>
+   820→                      <AlertDialogTitle>KYC Verification</AlertDialogTitle>
+   821→                      <AlertDialogDescription>
+   822→                        {kycStatus === 'NOT_STARTED'
+   823→                          ? 'KYC verification request will be submitted. Our team will review your documents within 48 hours.'
+   824→                          : kycStatus === 'PENDING'
+   825→                            ? 'Your KYC verification is currently under review. Our team will process it within 48 hours. You will be notified once the review is complete.'
+   826→                            : `Your KYC verification was ${kycStatus === 'REJECTED' ? 'rejected. Please re-submit with updated documents.' : 'submitted.'}`}
+   827→                      </AlertDialogDescription>
+   828→                    </AlertDialogHeader>
+   829→                    <AlertDialogFooter>
+   830→                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+   831→                      {kycStatus !== 'PENDING' && (
+   832→                        <AlertDialogAction onClick={handleStartKYC}>
+   833→                          Submit Verification
+   834→                        </AlertDialogAction>
+   835→                      )}
+   836→                    </AlertDialogFooter>
+   837→                  </AlertDialogContent>
+   838→                </AlertDialog>
+   839→              )}
+   840→            </CardContent>
+   841→          </Card>
+   842→        </motion.div>
+   843→
+   844→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
+   845→          <Card className="h-full rounded-xl">
+   846→            <CardHeader className="pb-3">
+   847→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   848→                <Crown className="size-4 text-brand-sage" />Subscription Plan
+   849→              </CardTitle>
+   850→            </CardHeader>
+   851→            <CardContent className="space-y-4">
+   852→              <div className="p-4 rounded-xl border border-brand-teal/20 bg-gradient-to-br from-brand-teal/5 to-brand-deep/5">
+   853→                <div className="flex items-center justify-between mb-3">
+   854→                  <div>
+   855→                    <h3 className="font-bold text-foreground">{currentPlan.name}</h3>
+   856→                    <p className="text-sm text-muted-foreground">{currentPlan.duration}</p>
+   857→                  </div>
+   858→                  {currentPlan.badge && <Badge className="bg-brand-teal text-white hover:bg-brand-teal/90 text-xs px-2.5 py-0.5 font-medium rounded-full">{currentPlan.badge}</Badge>}
+   859→                </div>
+   860→                <div className="flex items-baseline gap-1 mb-4">
+   861→                  <span className="text-3xl font-bold text-brand-teal">₹{currentPlan.price.toLocaleString('en-IN')}</span>
+   862→                  <span className="text-sm text-muted-foreground">/ {currentPlan.duration.toLowerCase()}</span>
+   863→                </div>
+   864→                <ul className="space-y-1.5">
+   865→                  {currentPlan.features.slice(0, 5).map((f, i) => (
+   866→                    <li key={i} className="flex items-start gap-2 text-xs text-muted-foreground">
+   867→                      <CheckCircle2 className="size-3.5 text-green-500 mt-0.5 shrink-0" />{f}
+   868→                    </li>
+   869→                  ))}
+   870→                </ul>
+   871→              </div>
+   872→              <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white rounded-xl h-10" onClick={() => setCurrentView('OWNER_PRICING')}>
+   873→                View All Plans<ChevronRight className="size-4 ml-1" />
+   874→              </Button>
+   875→            </CardContent>
+   876→          </Card>
+   877→        </motion.div>
+   878→      </div>
+   879→
+   880→      {/* ── QR Code + Notifications ── */}
+   881→      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+   882→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}>
+   883→          <Card className="h-full rounded-xl">
+   884→            <CardHeader className="pb-3">
+   885→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   886→                <QrCode className="size-4 text-brand-teal" />QR Code Entry
+   887→              </CardTitle>
+   888→            </CardHeader>
+   889→            <CardContent>
+   890→              <p className="text-sm text-muted-foreground mb-4">Generate QR codes for your PGs so tenants can scan and get details instantly.</p>
+   891→              <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white rounded-xl h-10" onClick={() => setCurrentView('OWNER_QR')}>
+   892→                <QrCode className="size-4 mr-2" />Generate QR Codes<ChevronRight className="size-4 ml-1" />
+   893→              </Button>
+   894→            </CardContent>
+   895→          </Card>
+   896→        </motion.div>
+   897→
+   898→        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
+   899→          <Card className="h-full rounded-xl">
+   900→            <CardHeader className="pb-3">
+   901→              <CardTitle className="text-base font-semibold flex items-center gap-2">
+   902→                <Bell className="size-4 text-brand-teal" />Notifications
+   903→              </CardTitle>
+   904→            </CardHeader>
+   905→            <CardContent className="space-y-4">
+   906→              {[
+   907→                { key: 'email', label: 'Email Notifications', desc: 'Booking confirmations & updates', icon: Mail },
+   908→                { key: 'sms', label: 'SMS Notifications', desc: 'Important alerts via SMS', icon: Phone },
+   909→                { key: 'push', label: 'Push Notifications', desc: 'Browser push alerts', icon: BellOff },
+   910→                { key: 'rentReminders', label: 'Rent Reminders', desc: 'Monthly rent due reminders', icon: CreditCard },
+   911→              ].map((item, i) => (
+   912→                <div key={item.key}>
+   913→                  <Separator className="mb-4" />
+   914→                  <div className="flex items-center justify-between">
+   915→                    <div className="flex items-center gap-3">
+   916→                      <div className="bg-brand-teal/10 p-2 rounded-lg"><item.icon className="size-4 text-brand-teal" /></div>
+   917→                      <div>
+   918→                        <p className="text-sm font-medium text-foreground">{item.label}</p>
+   919→                        <p className="text-xs text-muted-foreground">{item.desc}</p>
+   920→                      </div>
+   921→                    </div>
+   922→                    <Switch
+   923→                      checked={!!notifications[item.key]}
+   924→                      onCheckedChange={(checked) => handleNotificationChange(item.key, checked)}
+   925→                    />
+   926→                  </div>
+   927→                </div>
+   928→              ))}
+   929→            </CardContent>
+   930→          </Card>
+   931→        </motion.div>
+   932→      </div>
+   933→    </div>
+   934→  );
+   935→}
+   936→

@@ -66,7 +66,7 @@ const DATE_FORMATS = [
 ];
 
 export default function OwnerCustomize() {
-  const { setCurrentView } = useAppStore();
+  const { setCurrentView, goBack } = useAppStore();
   const [settings, setSettings] = useState<CustomizationSettings>(DEFAULT_CUSTOM);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -140,7 +140,7 @@ export default function OwnerCustomize() {
     <div className="p-4 md:p-6 space-y-6 max-w-4xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => setCurrentView('OWNER_DASHBOARD')}>
+        <Button variant="ghost" size="sm" onClick={() => goBack()}>
           <ArrowLeft className="size-4" />
         </Button>
         <div className="flex-1">

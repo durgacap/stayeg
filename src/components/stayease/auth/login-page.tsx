@@ -165,7 +165,7 @@ export default function LoginPage() {
     try {
       // Try to login via email for known demo users
       const demoEmails: Record<string, string> = {
-        OWNER: 'rajesh@stayease.in',
+        OWNER: 'rajesh@stayeg.in',
         TENANT: 'tenant@stayeg.in',
         VENDOR: 'suresh@services.in',
       };

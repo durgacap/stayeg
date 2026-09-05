@@ -67,7 +67,7 @@ function calcCompletion(user: User | null, profile: PGOwnerProfile | null): numb
 }
 
 export default function OwnerProfile() {
-  const { currentUser, setCurrentUser, setCurrentView, showToast } = useAppStore();
+  const { currentUser, setCurrentUser, setCurrentView, goBack, showToast } = useAppStore();
   const [ownerProfile, setOwnerProfile] = useState<PGOwnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [profileExists, setProfileExists] = useState(false);
@@ -501,7 +501,7 @@ export default function OwnerProfile() {
                 <div className="flex justify-end gap-3 pt-2">
                   <Button
                     variant="outline"
-                    onClick={() => setCurrentView('OWNER_DASHBOARD')}
+                    onClick={() => goBack()}
                     className="rounded-xl"
                   >
                     Skip for now
