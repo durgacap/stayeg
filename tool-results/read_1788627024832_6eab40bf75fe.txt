@@ -1,0 +1,1372 @@
+     1→'use client';
+     2→
+     3→import { useState, useMemo } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { useQuery, useQueryClient } from '@tanstack/react-query';
+     6→import { format } from 'date-fns';
+     7→import {
+     8→  MessageSquare,
+     9→  Phone,
+    10→  PhoneCall,
+    11→  AlertTriangle,
+    12→  Clock,
+    13→  CheckCircle2,
+    14→  Wrench,
+    15→  Sparkles,
+    16→  Volume2,
+    17→  Shield,
+    18→  ShieldCheck,
+    19→  CircleHelp,
+    20→  Loader2,
+    21→  ChevronDown,
+    22→  ChevronUp,
+    23→  Plus,
+    24→  Send,
+    25→  Siren,
+    26→  Flame,
+    27→  Heart,
+    28→  UserCheck,
+    29→  Lock,
+    30→  Headphones,
+    31→  FileText,
+    32→  HelpCircle,
+    33→  BookOpen,
+    34→  ExternalLink,
+    35→  LifeBuoy,
+    36→  MessageCircle,
+    37→  X,
+    38→  Zap,
+    39→  Home,
+    40→  Eye,
+    41→  Star,
+    42→  Mail,
+    43→} from 'lucide-react';
+    44→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    45→import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+    46→import { Button } from '@/components/ui/button';
+    47→import { Badge } from '@/components/ui/badge';
+    48→import { Input } from '@/components/ui/input';
+    49→import { Label } from '@/components/ui/label';
+    50→import { Textarea } from '@/components/ui/textarea';
+    51→import { Separator } from '@/components/ui/separator';
+    52→import { Skeleton } from '@/components/ui/skeleton';
+    53→import { ScrollArea } from '@/components/ui/scroll-area';
+    54→import {
+    55→  Dialog,
+    56→  DialogContent,
+    57→  DialogDescription,
+    58→  DialogFooter,
+    59→  DialogHeader,
+    60→  DialogTitle,
+    61→  DialogTrigger,
+    62→} from '@/components/ui/dialog';
+    63→import {
+    64→  Select,
+    65→  SelectContent,
+    66→  SelectItem,
+    67→  SelectTrigger,
+    68→  SelectValue,
+    69→} from '@/components/ui/select';
+    70→import {
+    71→  Accordion,
+    72→  AccordionContent,
+    73→  AccordionItem,
+    74→  AccordionTrigger,
+    75→} from '@/components/ui/accordion';
+    76→import { useAppStore } from '@/store/use-app-store';
+    77→import { authFetch } from '@/lib/api-client';
+    78→import { toast } from '@/lib/toast';
+    79→import { fadeIn, slideUp, staggerContainer, staggerItem } from '@/lib/animations';
+    80→import { STATUSES, BADGE } from '@/lib/constants';
+    81→import type { Complaint, Booking, PG, User } from '@/lib/types';
+    82→
+    83→// ─── Constants ───────────────────────────────────────────────────────
+    84→
+    85→const CATEGORY_ICONS: Record<string, React.ElementType> = {
+    86→  MAINTENANCE: Wrench,
+    87→  CLEANLINESS: Sparkles,
+    88→  NOISE: Volume2,
+    89→  SAFETY: Shield,
+    90→  FOOD: CircleHelp,
+    91→  GENERAL: CircleHelp,
+    92→  OTHER: CircleHelp,
+    93→};
+    94→
+    95→const CATEGORY_LABELS: Record<string, string> = {
+    96→  MAINTENANCE: 'Maintenance',
+    97→  CLEANLINESS: 'Cleanliness',
+    98→  NOISE: 'Noise',
+    99→  SAFETY: 'Safety',
+   100→  FOOD: 'Food',
+   101→  GENERAL: 'General',
+   102→  OTHER: 'Other',
+   103→};
+   104→
+   105→const PRIORITY_COLORS: Record<string, string> = {
+   106→  LOW: BADGE.blue,
+   107→  MEDIUM: 'bg-brand-sage/10 text-brand-sage',
+   108→  HIGH: 'bg-orange-100 text-orange-700',
+   109→  URGENT: BADGE.red,
+   110→};
+   111→
+   112→const TIMELINE_STEPS = [
+   113→  { status: 'OPEN', label: 'Submitted', icon: Send },
+   114→  { status: 'IN_PROGRESS', label: 'In Progress', icon: Clock },
+   115→  { status: 'RESOLVED', label: 'Resolved', icon: CheckCircle2 },
+   116→  { status: 'CLOSED', label: 'Closed', icon: CheckCircle2 },
+   117→];
+   118→
+   119→const EMERGENCY_CONTACTS = [
+   120→  { name: 'Police', number: '100', icon: Shield, color: 'bg-red-100 text-red-700 border-red-200' },
+   121→  { name: 'Ambulance', number: '108', icon: Heart, color: 'bg-rose-100 text-rose-700 border-rose-200' },
+   122→  { name: 'Women Helpline', number: '1091', icon: ShieldCheck, color: 'bg-pink-100 text-pink-700 border-pink-200' },
+   123→  { name: 'Fire Department', number: '101', icon: Flame, color: 'bg-orange-100 text-orange-700 border-orange-200' },
+   124→];
+   125→
+   126→const SAFETY_TIPS = [
+   127→  {
+   128→    title: 'Keep Your Room Locked',
+   129→    description: 'Always lock your room when stepping out, even for a short time. Use the deadbolt if available.',
+   130→    icon: Lock,
+   131→  },
+   132→  {
+   133→    title: 'Know Your Emergency Exits',
+   134→    description: 'Familiarise yourself with emergency exits and fire extinguisher locations in your PG building.',
+   135→    icon: Zap,
+   136→  },
+   137→  {
+   138→    title: 'Share Your Location',
+   139→    description: 'Keep a trusted friend or family member informed about your PG address and daily schedule.',
+   140→    icon: Home,
+   141→  },
+   142→  {
+   143→    title: 'Secure Your Valuables',
+   144→    description: 'Use a personal locker for cash, jewellery, and important documents. Never leave them unattended.',
+   145→    icon: Eye,
+   146→  },
+   147→  {
+   148→    title: 'Report Suspicious Activity',
+   149→    description: 'If you notice anything unusual, inform the PG owner or management immediately. Use the Emergency SOS if needed.',
+   150→    icon: ShieldCheck,
+   151→  },
+   152→  {
+   153→    title: 'Get Rent Receipts',
+   154→    description: 'Always collect rent receipts and keep a record of payments. This protects you in case of disputes.',
+   155→    icon: FileText,
+   156→  },
+   157→];
+   158→
+   159→const TRUST_FEATURES = [
+   160→  {
+   161→    title: 'Verified PGs',
+   162→    description: 'Every PG listed on StayEg undergoes a physical verification by our team before approval.',
+   163→    icon: UserCheck,
+   164→  },
+   165→  {
+   166→    title: 'Secure Payments',
+   167→    description: 'All rent payments are processed through secure channels with proper receipts and tracking.',
+   168→    icon: Lock,
+   169→  },
+   170→  {
+   171→    title: '24/7 Support',
+   172→    description: 'Our support team is available round-the-clock to assist with any issues or emergencies.',
+   173→    icon: Headphones,
+   174→  },
+   175→  {
+   176→    title: 'Verified Owners',
+   177→    description: 'PG owners are verified with government ID proof and property documents.',
+   178→    icon: Star,
+   179→  },
+   180→];
+   181→
+   182→const FAQ_DATA = [
+   183→  {
+   184→    q: 'How do I raise a complaint?',
+   185→    a: 'Go to the "Complaints" tab and click the "Raise Complaint" button. Fill in the details including the PG, category, priority, and description. Your complaint will be tracked until resolution.',
+   186→  },
+   187→  {
+   188→    q: 'What happens after I raise a complaint?',
+   189→    a: 'Your complaint is first marked as OPEN. The PG owner will review it and may assign it to staff. You can track the status: OPEN → IN_PROGRESS → RESOLVED → CLOSED.',
+   190→  },
+   191→  {
+   192→    q: 'How long does complaint resolution take?',
+   193→    a: 'Most complaints are addressed within 24-48 hours. Urgent complaints related to safety or essential services (water, electricity) are prioritised and typically resolved within 4-6 hours.',
+   194→  },
+   195→  {
+   196→    q: 'Can I contact my PG owner directly?',
+   197→    a: 'Yes! Use the "Contact Owner" tab to find your PG owner\'s phone number and email. You can also use the quick message templates to send a WhatsApp message directly.',
+   198→  },
+   199→  {
+   200→    q: 'What should I do in an emergency?',
+   201→    a: 'Use the "Emergency" tab to access the SOS button. It will display emergency instructions along with numbers for Police (100), Ambulance (108), Women Helpline (1091), and Fire (101). Tap any number to call directly.',
+   202→  },
+   203→  {
+   204→    q: 'How do I cancel my booking?',
+   205→    a: 'Go to "My Bookings" from the main menu and select the booking you want to cancel. Please review the cancellation policy in the Refund Policy page before cancelling.',
+   206→  },
+   207→  {
+   208→    q: 'Is my payment secure on StayEg?',
+   209→    a: 'Yes, all payments are processed through secure, encrypted channels. You will always receive a payment receipt. StayEg never stores your full card or bank details.',
+   210→  },
+   211→  {
+   212→    q: 'What is the refund policy?',
+   213→    a: 'Refunds depend on the cancellation timing and the PG\'s specific policy. Generally, cancellations 7+ days before check-in receive a full refund minus processing fees. Check the Refund Policy page for detailed terms.',
+   214→  },
+   215→  {
+   216→    q: 'How do I report a safety concern?',
+   217→    a: 'You can report safety concerns through the Complaints tab (select "Safety" category with "High" or "Urgent" priority). For immediate threats, use the Emergency SOS button.',
+   218→  },
+   219→  {
+   220→    q: 'How do I update my KYC documents?',
+   221→    a: 'Go to your Profile page and navigate to the KYC section. Upload your Aadhaar and PAN card images. Our team will verify them within 24 hours.',
+   222→  },
+   223→];
+   224→
+   225→const MESSAGE_TEMPLATES = [
+   226→  { label: "I'll be late today", message: "Hi, I'll be arriving late today. Please keep the main door unlocked. Thank you!" },
+   227→  { label: 'Rent payment done', message: 'Hi, I have completed the rent payment for this month. Please confirm receipt. Thanks!' },
+   228→  { label: 'Maintenance needed', message: 'Hi, there is a maintenance issue in my room that needs attention. Could you please look into it? Thank you.' },
+   229→  { label: 'Guest visiting today', message: 'Hi, I have a guest visiting today. They will arrive around [time]. Please let them in. Thank you!' },
+   230→];
+   231→
+   232→// ─── Helper: snake_case → camelCase for API data ─────────────────────
+   233→
+   234→function toCamelCase(str: string): string {
+   235→  return str.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+   236→}
+   237→
+   238→function mapKeys(obj: Record<string, unknown>): Record<string, unknown> {
+   239→  const result: Record<string, unknown> = {};
+   240→  for (const [key, value] of Object.entries(obj)) {
+   241→    const camelKey = toCamelCase(key);
+   242→    result[camelKey] = value;
+   243→  }
+   244→  return result;
+   245→}
+   246→
+   247→function formatApiData<T>(data: Record<string, unknown>[]): T[] {
+   248→  return data.map((item) => {
+   249→    const mapped = mapKeys(item);
+   250→    // Preserve nested relations
+   251→    if (item.pg) mapped.pg = typeof item.pg === 'object' ? mapKeys(item.pg as Record<string, unknown>) : item.pg;
+   252→    if (item.user) mapped.user = typeof item.user === 'object' ? mapKeys(item.user as Record<string, unknown>) : item.user;
+   253→    if (item.bed) mapped.bed = typeof item.bed === 'object' ? mapKeys(item.bed as Record<string, unknown>) : item.bed;
+   254→    return mapped as T;
+   255→  });
+   256→}
+   257→
+   258→// ─── Complaints Tab ──────────────────────────────────────────────────
+   259→
+   260→function ComplaintsTab({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) {
+   261→  const { currentUser } = useAppStore();
+   262→  const queryClient = useQueryClient();
+   263→  const [dialogOpen, setDialogOpen] = useState(false);
+   264→  const [expandedId, setExpandedId] = useState<string | null>(null);
+   265→  const [statusFilter, setStatusFilter] = useState('ALL');
+   266→  const [isSubmitting, setIsSubmitting] = useState(false);
+   267→  const [formData, setFormData] = useState({
+   268→    pgId: '',
+   269→    title: '',
+   270→    category: 'GENERAL' as string,
+   271→    priority: 'MEDIUM' as string,
+   272→    description: '',
+   273→  });
+   274→
+   275→  // Fetch complaints
+   276→  const { data: complaints = [], isLoading } = useQuery<Complaint[]>({
+   277→    queryKey: ['complaints', currentUser?.id],
+   278→    queryFn: async () => {
+   279→      if (!currentUser?.id) return [];
+   280→      const res = await authFetch(`/api/complaints?userId=${currentUser.id}`);
+   281→      if (!res.ok) throw new Error('Failed to fetch complaints');
+   282→      const raw = await res.json();
+   283→      return formatApiData<Complaint>(raw);
+   284→    },
+   285→    enabled: !!currentUser?.id,
+   286→  });
+   287→
+   288→  // Fetch active booking for PG selector
+   289→  const { data: bookings = [] } = useQuery<Booking[]>({
+   290→    queryKey: ['active-bookings', currentUser?.id],
+   291→    queryFn: async () => {
+   292→      if (!currentUser?.id) return [];
+   293→      const res = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+   294→      if (!res.ok) return [];
+   295→      const raw = await res.json();
+   296→      return formatApiData<Booking>(raw);
+   297→    },
+   298→    enabled: !!currentUser?.id,
+   299→  });
+   300→
+   301→  // Derive unique PGs from bookings + complaints
+   302→  const userPGs = useMemo(() => {
+   303→    const pgMap = new Map<string, PG>();
+   304→    bookings.forEach((b) => {
+   305→      if (b.pg && b.pg.id && !pgMap.has(b.pg.id)) {
+   306→        pgMap.set(b.pg.id, b.pg);
+   307→      }
+   308→    });
+   309→    complaints.forEach((c) => {
+   310→      if (c.pg && c.pg.id && !pgMap.has(c.pg.id)) {
+   311→        pgMap.set(c.pg.id, c.pg);
+   312→      }
+   313→    });
+   314→    return Array.from(pgMap.values());
+   315→  }, [bookings, complaints]);
+   316→
+   317→  // Active booking PG for default selection
+   318→  const activeBooking = useMemo(() => {
+   319→    return bookings.find((b) => b.status === 'ACTIVE' || b.status === 'CONFIRMED');
+   320→  }, [bookings]);
+   321→
+   322→  const filteredComplaints = useMemo(() => {
+   323→    if (statusFilter === 'ALL') return complaints;
+   324→    return complaints.filter((c) => c.status === statusFilter);
+   325→  }, [complaints, statusFilter]);
+   326→
+   327→  const stats = useMemo(() => {
+   328→    const open = complaints.filter((c) => c.status === 'OPEN').length;
+   329→    const inProgress = complaints.filter((c) => c.status === 'IN_PROGRESS').length;
+   330→    const resolved = complaints.filter((c) => c.status === 'RESOLVED' || c.status === 'CLOSED').length;
+   331→    return { open, inProgress, resolved, total: complaints.length };
+   332→  }, [complaints]);
+   333→
+   334→  const handleSubmit = async () => {
+   335→    if (!formData.title || !formData.pgId || !currentUser?.id) {
+   336→      toast.error('Please fill in the required fields');
+   337→      return;
+   338→    }
+   339→    setIsSubmitting(true);
+   340→    try {
+   341→      const res = await authFetch('/api/complaints', {
+   342→        method: 'POST',
+   343→        headers: { 'Content-Type': 'application/json' },
+   344→        body: JSON.stringify({
+   345→          userId: currentUser.id,
+   346→          pgId: formData.pgId,
+   347→          title: formData.title,
+   348→          description: formData.description || undefined,
+   349→          category: formData.category,
+   350→          priority: formData.priority,
+   351→        }),
+   352→      });
+   353→      if (!res.ok) throw new Error('Failed');
+   354→      queryClient.invalidateQueries({ queryKey: ['complaints'] });
+   355→      setFormData({ pgId: '', title: '', category: 'GENERAL', priority: 'MEDIUM', description: '' });
+   356→      setDialogOpen(false);
+   357→      toast.success('Complaint submitted successfully!');
+   358→    } catch {
+   359→      toast.error('Failed to submit complaint. Please try again.');
+   360→    } finally {
+   361→      setIsSubmitting(false);
+   362→    }
+   363→  };
+   364→
+   365→  const getStepStatus = (complaint: Complaint, stepStatus: string) => {
+   366→    const order = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
+   367→    return order.indexOf(stepStatus) <= order.indexOf(complaint.status) ? 'completed' : 'pending';
+   368→  };
+   369→
+   370→  const openComplaintDialog = () => {
+   371→    if (activeBooking?.pgId) {
+   372→      setFormData((prev) => ({ ...prev, pgId: activeBooking.pgId }));
+   373→    }
+   374→    setDialogOpen(true);
+   375→  };
+   376→
+   377→  return (
+   378→    <motion.div variants={fadeIn} initial="hidden" animate="visible" exit="exit" className="space-y-5">
+   379→      {/* Header + Raise Button */}
+   380→      <div className="flex items-center justify-between">
+   381→        <div>
+   382→          <h2 className="text-lg font-bold text-foreground">My Complaints</h2>
+   383→          <p className="text-sm text-muted-foreground">Track and manage your issues</p>
+   384→        </div>
+   385→        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+   386→          <DialogTrigger asChild>
+   387→            <Button
+   388→              onClick={openComplaintDialog}
+   389→              className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white gap-2 shadow-sm"
+   390→            >
+   391→              <Plus className="size-4" />
+   392→              <span className="hidden sm:inline">Raise Complaint</span>
+   393→              <span className="sm:hidden">New</span>
+   394→            </Button>
+   395→          </DialogTrigger>
+   396→          <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+   397→            <DialogHeader>
+   398→              <DialogTitle>Raise a Complaint</DialogTitle>
+   399→              <DialogDescription>Describe your issue so we can help resolve it quickly.</DialogDescription>
+   400→            </DialogHeader>
+   401→            <div className="space-y-4 py-2">
+   402→              {/* PG Selector */}
+   403→              <div className="space-y-2">
+   404→                <Label>
+   405→                  PG <span className="text-destructive">*</span>
+   406→                </Label>
+   407→                <Select
+   408→                  value={formData.pgId}
+   409→                  onValueChange={(v) => setFormData((p) => ({ ...p, pgId: v }))}
+   410→                >
+   411→                  <SelectTrigger>
+   412→                    <SelectValue placeholder="Select a PG" />
+   413→                  </SelectTrigger>
+   414→                  <SelectContent>
+   415→                    {userPGs.map((pg) => (
+   416→                      <SelectItem key={pg.id} value={pg.id}>
+   417→                        {pg.name}
+   418→                      </SelectItem>
+   419→                    ))}
+   420→                  </SelectContent>
+   421→                </Select>
+   422→                {userPGs.length === 0 && (
+   423→                  <p className="text-xs text-muted-foreground">No PGs found. Book a PG first to raise complaints.</p>
+   424→                )}
+   425→              </div>
+   426→
+   427→              {/* Title */}
+   428→              <div className="space-y-2">
+   429→                <Label htmlFor="comp-title">
+   430→                  Title <span className="text-destructive">*</span>
+   431→                </Label>
+   432→                <Input
+   433→                  id="comp-title"
+   434→                  placeholder="Briefly describe the issue"
+   435→                  value={formData.title}
+   436→                  onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))}
+   437→                />
+   438→              </div>
+   439→
+   440→              {/* Category + Priority */}
+   441→              <div className="grid grid-cols-2 gap-3">
+   442→                <div className="space-y-2">
+   443→                  <Label>Category</Label>
+   444→                  <Select
+   445→                    value={formData.category}
+   446→                    onValueChange={(v) => setFormData((p) => ({ ...p, category: v }))}
+   447→                  >
+   448→                    <SelectTrigger>
+   449→                      <SelectValue />
+   450→                    </SelectTrigger>
+   451→                    <SelectContent>
+   452→                      {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+   453→                        <SelectItem key={key} value={key}>{label}</SelectItem>
+   454→                      ))}
+   455→                    </SelectContent>
+   456→                  </Select>
+   457→                </div>
+   458→                <div className="space-y-2">
+   459→                  <Label>Priority</Label>
+   460→                  <Select
+   461→                    value={formData.priority}
+   462→                    onValueChange={(v) => setFormData((p) => ({ ...p, priority: v }))}
+   463→                  >
+   464→                    <SelectTrigger>
+   465→                      <SelectValue />
+   466→                    </SelectTrigger>
+   467→                    <SelectContent>
+   468→                      <SelectItem value="LOW">Low</SelectItem>
+   469→                      <SelectItem value="MEDIUM">Medium</SelectItem>
+   470→                      <SelectItem value="HIGH">High</SelectItem>
+   471→                      <SelectItem value="URGENT">Urgent</SelectItem>
+   472→                    </SelectContent>
+   473→                  </Select>
+   474→                </div>
+   475→              </div>
+   476→
+   477→              {/* Description */}
+   478→              <div className="space-y-2">
+   479→                <Label htmlFor="comp-desc">Description</Label>
+   480→                <Textarea
+   481→                  id="comp-desc"
+   482→                  placeholder="Provide more details about the issue..."
+   483→                  value={formData.description}
+   484→                  onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
+   485→                  rows={4}
+   486→                />
+   487→              </div>
+   488→            </div>
+   489→            <DialogFooter>
+   490→              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+   491→              <Button
+   492→                onClick={handleSubmit}
+   493→                disabled={!formData.title || !formData.pgId || isSubmitting}
+   494→                className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   495→              >
+   496→                {isSubmitting ? <Loader2 className="size-4 animate-spin mr-2" /> : <Send className="size-4 mr-2" />}
+   497→                Submit Complaint
+   498→              </Button>
+   499→            </DialogFooter>
+   500→          </DialogContent>
+   501→        </Dialog>
+   502→      </div>
+   503→
+   504→      {/* Stats */}
+   505→      {stats.total > 0 && (
+   506→        <motion.div
+   507→          variants={staggerContainer}
+   508→          initial="hidden"
+   509→          animate="visible"
+   510→          className="grid grid-cols-3 gap-3"
+   511→        >
+   512→          {[
+   513→            { label: 'Open', count: stats.open, color: 'text-destructive', bg: 'bg-destructive/10' },
+   514→            { label: 'In Progress', count: stats.inProgress, color: 'text-brand-sage', bg: 'bg-brand-sage/10' },
+   515→            { label: 'Resolved', count: stats.resolved, color: 'text-brand-lime', bg: 'bg-brand-lime/15' },
+   516→          ].map((stat) => (
+   517→            <motion.div key={stat.label} variants={staggerItem}>
+   518→              <Card className="border shadow-sm">
+   519→                <CardContent className="p-3 text-center">
+   520→                  <div className={`text-xl font-bold ${stat.color}`}>{stat.count}</div>
+   521→                  <div className="text-xs text-muted-foreground">{stat.label}</div>
+   522→                </CardContent>
+   523→              </Card>
+   524→            </motion.div>
+   525→          ))}
+   526→        </motion.div>
+   527→      )}
+   528→
+   529→      {/* Status Filters */}
+   530→      {complaints.length > 0 && (
+   531→        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+   532→          {['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED'].map((filter) => (
+   533→            <button
+   534→              key={filter}
+   535→              onClick={() => setStatusFilter(filter)}
+   536→              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+   537→                statusFilter === filter
+   538→                  ? 'bg-brand-teal text-white'
+   539→                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+   540→              }`}
+   541→            >
+   542→              {filter === 'ALL' ? 'All' : filter === 'IN_PROGRESS' ? 'In Progress' : filter.charAt(0) + filter.slice(1).toLowerCase()}
+   543→            </button>
+   544→          ))}
+   545→        </div>
+   546→      )}
+   547→
+   548→      {/* Complaints List */}
+   549→      {isLoading ? (
+   550→        <div className="space-y-3">
+   551→          {Array.from({ length: 3 }).map((_, i) => (
+   552→            <Skeleton key={i} className="h-28 w-full rounded-xl" />
+   553→          ))}
+   554→        </div>
+   555→      ) : filteredComplaints.length === 0 ? (
+   556→        <motion.div
+   557→          initial={{ opacity: 0, y: 16 }}
+   558→          animate={{ opacity: 1, y: 0 }}
+   559→          className="flex flex-col items-center justify-center py-12 px-4"
+   560→        >
+   561→          <div className="size-16 rounded-full bg-brand-lime/15 flex items-center justify-center mb-4">
+   562→            <MessageSquare className="size-7 text-brand-lime" />
+   563→          </div>
+   564→          <h3 className="text-base font-semibold text-foreground mb-1">
+   565→            {statusFilter === 'ALL' ? 'No complaints yet' : `No ${statusFilter.toLowerCase().replace('_', ' ')} complaints`}
+   566→          </h3>
+   567→          <p className="text-sm text-muted-foreground mb-5 text-center max-w-sm">
+   568→            {statusFilter === 'ALL'
+   569→              ? 'Everything looks good! If you have an issue, raise a complaint and we\'ll help resolve it.'
+   570→              : 'No complaints match this filter.'}
+   571→          </p>
+   572→          {statusFilter === 'ALL' && (
+   573→            <Button
+   574→              size="sm"
+   575→              onClick={openComplaintDialog}
+   576→              className="bg-brand-teal hover:bg-brand-deep text-white"
+   577→            >
+   578→              <Plus className="size-4 mr-1" />
+   579→              Raise Complaint
+   580→            </Button>
+   581→          )}
+   582→        </motion.div>
+   583→      ) : (
+   584→        <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-3">
+   585→          {filteredComplaints.map((complaint) => {
+   586→            const statusConfig = STATUSES.COMPLAINT[complaint.status as keyof typeof STATUSES.COMPLAINT];
+   587→            const CatIcon = CATEGORY_ICONS[complaint.category] || CircleHelp;
+   588→            const isExpanded = expandedId === complaint.id;
+   589→
+   590→            return (
+   591→              <motion.div key={complaint.id} variants={staggerItem}>
+   592→                <Card className="border shadow-sm overflow-hidden">
+   593→                  <CardContent className="p-0">
+   594→                    {/* Main Row */}
+   595→                    <button
+   596→                      onClick={() => setExpandedId(isExpanded ? null : complaint.id)}
+   597→                      className="w-full flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors text-left"
+   598→                    >
+   599→                      <div className="size-10 bg-brand-teal/10 rounded-xl flex items-center justify-center shrink-0">
+   600→                        <CatIcon className="size-5 text-brand-teal" />
+   601→                      </div>
+   602→
+   603→                      <div className="flex-1 min-w-0">
+   604→                        <h3 className="font-medium text-foreground text-sm truncate">
+   605→                          {complaint.title}
+   606→                        </h3>
+   607→                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1 flex-wrap">
+   608→                          <span className="capitalize">{CATEGORY_LABELS[complaint.category] || complaint.category}</span>
+   609→                          <span className="text-muted-foreground/40">|</span>
+   610→                          <span>{format(new Date(complaint.createdAt), 'dd MMM yyyy')}</span>
+   611→                          {complaint.pg && (
+   612→                            <>
+   613→                              <span className="text-muted-foreground/40">|</span>
+   614→                              <span className="truncate max-w-[120px]">{complaint.pg.name}</span>
+   615→                            </>
+   616→                          )}
+   617→                        </div>
+   618→                      </div>
+   619→
+   620→                      <div className="flex items-center gap-1.5 shrink-0">
+   621→                        <Badge className={`text-[10px] px-1.5 py-0 ${statusConfig?.color || ''}`}>
+   622→                          {statusConfig?.label || complaint.status}
+   623→                        </Badge>
+   624→                        <Badge className={`text-[10px] px-1.5 py-0 ${PRIORITY_COLORS[complaint.priority] || ''}`}>
+   625→                          {complaint.priority}
+   626→                        </Badge>
+   627→                        {isExpanded ? (
+   628→                          <ChevronUp className="size-4 text-muted-foreground ml-1" />
+   629→                        ) : (
+   630→                          <ChevronDown className="size-4 text-muted-foreground ml-1" />
+   631→                        )}
+   632→                      </div>
+   633→                    </button>
+   634→
+   635→                    {/* Expanded Details */}
+   636→                    <AnimatePresence>
+   637→                      {isExpanded && (
+   638→                        <motion.div
+   639→                          initial={{ height: 0, opacity: 0 }}
+   640→                          animate={{ height: 'auto', opacity: 1 }}
+   641→                          exit={{ height: 0, opacity: 0 }}
+   642→                          transition={{ duration: 0.2 }}
+   643→                          className="overflow-hidden"
+   644→                        >
+   645→                          <Separator />
+   646→                          <div className="p-4 space-y-4">
+   647→                            {complaint.description && (
+   648→                              <div>
+   649→                                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+   650→                                  Description
+   651→                                </h4>
+   652→                                <p className="text-sm text-foreground">{complaint.description}</p>
+   653→                              </div>
+   654→                            )}
+   655→
+   656→                            {complaint.resolution && (
+   657→                              <div className="bg-green-50 dark:bg-green-950/30 rounded-lg p-3">
+   658→                                <h4 className="text-xs font-semibold text-green-700 dark:text-green-400 uppercase tracking-wider mb-1">
+   659→                                  Resolution
+   660→                                </h4>
+   661→                                <p className="text-sm text-foreground">{complaint.resolution}</p>
+   662→                              </div>
+   663→                            )}
+   664→
+   665→                            {/* Timeline */}
+   666→                            <div>
+   667→                              <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
+   668→                                Status Timeline
+   669→                              </h4>
+   670→                              <div className="flex items-center gap-0 overflow-x-auto pb-2">
+   671→                                {TIMELINE_STEPS.map((step, i) => {
+   672→                                  const stepState = getStepStatus(complaint, step.status);
+   673→                                  const StepIcon = step.icon;
+   674→                                  return (
+   675→                                    <div key={step.status} className="flex items-center flex-1 min-w-0">
+   676→                                      <div className="flex flex-col items-center">
+   677→                                        <div
+   678→                                          className={`size-8 rounded-full flex items-center justify-center shrink-0 ${
+   679→                                            stepState === 'completed'
+   680→                                              ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400'
+   681→                                              : 'bg-muted text-muted-foreground'
+   682→                                          }`}
+   683→                                        >
+   684→                                          <StepIcon className="size-3.5" />
+   685→                                        </div>
+   686→                                        <span
+   687→                                          className={`text-[10px] mt-1 text-center leading-tight ${
+   688→                                            stepState === 'completed'
+   689→                                              ? 'text-green-700 dark:text-green-400 font-medium'
+   690→                                              : 'text-muted-foreground'
+   691→                                          }`}
+   692→                                        >
+   693→                                          {step.label}
+   694→                                        </span>
+   695→                                      </div>
+   696→                                      {i < TIMELINE_STEPS.length - 1 && (
+   697→                                        <div
+   698→                                          className={`flex-1 h-0.5 mx-1 mb-4 ${
+   699→                                            getStepStatus(complaint, TIMELINE_STEPS[i + 1].status) === 'completed'
+   700→                                              ? 'bg-green-200 dark:bg-green-800'
+   701→                                              : 'bg-muted'
+   702→                                          }`}
+   703→                                        />
+   704→                                      )}
+   705→                                    </div>
+   706→                                  );
+   707→                                })}
+   708→                              </div>
+   709→                            </div>
+   710→                          </div>
+   711→                        </motion.div>
+   712→                      )}
+   713→                    </AnimatePresence>
+   714→                  </CardContent>
+   715→                </Card>
+   716→              </motion.div>
+   717→            );
+   718→          })}
+   719→        </motion.div>
+   720→      )}
+   721→    </motion.div>
+   722→  );
+   723→}
+   724→
+   725→// ─── Emergency Tab ───────────────────────────────────────────────────
+   726→
+   727→function EmergencyTab({ activeBookingPG, ownerInfo }: { activeBookingPG?: PG; ownerInfo?: User }) {
+   728→  const [sosOpen, setSosOpen] = useState(false);
+   729→  const [sosStep, setSosStep] = useState<'confirm' | 'instructions'>('confirm');
+   730→
+   731→  const handleSosConfirm = () => {
+   732→    setSosStep('instructions');
+   733→  };
+   734→
+   735→  const closeSos = () => {
+   736→    setSosOpen(false);
+   737→    setTimeout(() => setSosStep('confirm'), 200);
+   738→  };
+   739→
+   740→  return (
+   741→    <motion.div variants={fadeIn} initial="hidden" animate="visible" exit="exit" className="space-y-5">
+   742→      {/* SOS Button */}
+   743→      <motion.div
+   744→        variants={slideUp}
+   745→        initial="hidden"
+   746→        animate="visible"
+   747→        className="flex flex-col items-center py-2"
+   748→      >
+   749→        <Dialog open={sosOpen} onOpenChange={setSosOpen}>
+   750→          <DialogTrigger asChild>
+   751→            <motion.button
+   752→              whileTap={{ scale: 0.95 }}
+   753→              className="relative w-36 h-36 rounded-full bg-gradient-to-br from-red-500 to-red-700 flex flex-col items-center justify-center gap-2 shadow-lg shadow-red-500/30 hover:shadow-red-500/50 transition-shadow"
+   754→            >
+   755→              <motion.div
+   756→                animate={{ scale: [1, 1.1, 1] }}
+   757→                transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+   758→                className="absolute inset-0 rounded-full bg-red-400/20"
+   759→              />
+   760→              <Siren className="size-10 text-white relative z-10" />
+   761→              <span className="text-white font-bold text-lg relative z-10">Emergency SOS</span>
+   762→            </motion.button>
+   763→          </DialogTrigger>
+   764→          <DialogContent className="max-w-md">
+   765→            {sosStep === 'confirm' ? (
+   766→              <>
+   767→                <DialogHeader>
+   768→                  <DialogTitle className="flex items-center gap-2 text-red-600">
+   769→                    <AlertTriangle className="size-5" />
+   770→                    Emergency SOS
+   771→                  </DialogTitle>
+   772→                  <DialogDescription>
+   773→                    Are you in an emergency? This will show you emergency contacts and instructions.
+   774→                  </DialogDescription>
+   775→                </DialogHeader>
+   776→                <div className="bg-red-50 dark:bg-red-950/30 rounded-lg p-4 my-2">
+   777→                  <p className="text-sm text-red-700 dark:text-red-400 font-medium">
+   778→                    If you are in immediate danger, call the police at <strong>100</strong> right away.
+   779→                  </p>
+   780→                </div>
+   781→                <DialogFooter className="gap-2 sm:gap-0">
+   782→                  <Button variant="outline" onClick={closeSos}>Cancel</Button>
+   783→                  <a href="tel:100" className="inline-flex">
+   784→                    <Button className="bg-red-600 hover:bg-red-700 text-white">
+   785→                      <PhoneCall className="size-4 mr-2" />
+   786→                      Call Police Now
+   787→                    </Button>
+   788→                  </a>
+   789→                </DialogFooter>
+   790→              </>
+   791→            ) : (
+   792→              <>
+   793→                <DialogHeader>
+   794→                  <DialogTitle className="flex items-center gap-2 text-red-600">
+   795→                    <LifeBuoy className="size-5" />
+   796→                    Emergency Instructions
+   797→                  </DialogTitle>
+   798→                  <DialogDescription>Follow these steps to stay safe:</DialogDescription>
+   799→                </DialogHeader>
+   800→                <ScrollArea className="max-h-80 pr-2">
+   801→                  <div className="space-y-3 my-2">
+   802→                    {[
+   803→                      { step: 1, text: 'Move to a safe location away from immediate danger.' },
+   804→                      { step: 2, text: 'Call emergency services (Police: 100, Ambulance: 108).' },
+   805→                      { step: 3, text: 'Inform your PG owner or warden about the situation.' },
+   806→                      { step: 4, text: 'Contact a trusted family member or friend.' },
+   807→                      { step: 5, text: 'If possible, note down details of the incident.' },
+   808→                      { step: 6, text: 'File a complaint on StayEg once you are safe.' },
+   809→                    ].map((item) => (
+   810→                      <div key={item.step} className="flex items-start gap-3">
+   811→                        <div className="size-6 rounded-full bg-red-100 text-red-700 flex items-center justify-center shrink-0 text-xs font-bold">
+   812→                          {item.step}
+   813→                        </div>
+   814→                        <p className="text-sm text-foreground">{item.text}</p>
+   815→                      </div>
+   816→                    ))}
+   817→                  </div>
+   818→                </ScrollArea>
+   819→                <DialogFooter>
+   820→                  <Button onClick={closeSos}>Got It, I&apos;m Safe</Button>
+   821→                </DialogFooter>
+   822→              </>
+   823→            )}
+   824→          </DialogContent>
+   825→        </Dialog>
+   826→        <p className="text-xs text-muted-foreground mt-3 text-center">
+   827→          Tap the SOS button for emergency contacts and instructions
+   828→        </p>
+   829→      </motion.div>
+   830→
+   831→      {/* Emergency Contacts */}
+   832→      <motion.div variants={slideUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }}>
+   833→        <h3 className="text-sm font-semibold text-foreground mb-3">Emergency Contacts</h3>
+   834→        <div className="grid grid-cols-2 gap-3">
+   835→          {EMERGENCY_CONTACTS.map((contact) => (
+   836→            <a key={contact.number} href={`tel:${contact.number}`} className="block">
+   837→              <Card className={`border hover:shadow-md transition-shadow cursor-pointer ${contact.color}`}>
+   838→                <CardContent className="p-3 flex items-center gap-3">
+   839→                  <div className="size-10 rounded-full bg-white/70 dark:bg-black/20 flex items-center justify-center shrink-0">
+   840→                    <contact.icon className="size-5" />
+   841→                  </div>
+   842→                  <div className="min-w-0">
+   843→                    <div className="text-sm font-semibold truncate">{contact.name}</div>
+   844→                    <div className="text-xs font-bold">{contact.number}</div>
+   845→                  </div>
+   846→                  <Phone className="size-4 ml-auto shrink-0 opacity-70" />
+   847→                </CardContent>
+   848→              </Card>
+   849→            </a>
+   850→          ))}
+   851→        </div>
+   852→      </motion.div>
+   853→
+   854→      {/* PG Owner Contact (if active booking) */}
+   855→      {ownerInfo && (
+   856→        <motion.div variants={slideUp} initial="hidden" animate="visible" transition={{ delay: 0.2 }}>
+   857→          <h3 className="text-sm font-semibold text-foreground mb-3">Your PG Owner</h3>
+   858→          <Card className="border shadow-sm">
+   859→            <CardContent className="p-4">
+   860→              <div className="flex items-center gap-3">
+   861→                <div className="size-12 rounded-full bg-brand-teal/10 flex items-center justify-center shrink-0">
+   862→                  <span className="text-brand-teal font-bold text-lg">
+   863→                    {ownerInfo.name?.charAt(0).toUpperCase() || 'O'}
+   864→                  </span>
+   865→                </div>
+   866→                <div className="flex-1 min-w-0">
+   867→                  <div className="font-semibold text-sm text-foreground truncate">{ownerInfo.name}</div>
+   868→                  {activeBookingPG && (
+   869→                    <div className="text-xs text-muted-foreground truncate">{activeBookingPG.name}</div>
+   870→                  )}
+   871→                </div>
+   872→              </div>
+   873→              <div className="flex gap-2 mt-3">
+   874→                {ownerInfo.phone && (
+   875→                  <a href={`tel:${ownerInfo.phone}`} className="flex-1">
+   876→                    <Button variant="outline" className="w-full text-xs gap-1.5" size="sm">
+   877→                      <PhoneCall className="size-3.5" />
+   878→                      Call
+   879→                    </Button>
+   880→                  </a>
+   881→                )}
+   882→                {ownerInfo.phone && (
+   883→                  <a
+   884→                    href={`https://wa.me/91${ownerInfo.phone.replace(/\D/g, '')}`}
+   885→                    target="_blank"
+   886→                    rel="noopener noreferrer"
+   887→                    className="flex-1"
+   888→                  >
+   889→                    <Button className="w-full text-xs gap-1.5 bg-green-600 hover:bg-green-700 text-white" size="sm">
+   890→                      <MessageCircle className="size-3.5" />
+   891→                      WhatsApp
+   892→                    </Button>
+   893→                  </a>
+   894→                )}
+   895→              </div>
+   896→            </CardContent>
+   897→          </Card>
+   898→        </motion.div>
+   899→      )}
+   900→    </motion.div>
+   901→  );
+   902→}
+   903→
+   904→// ─── Contact Owner Tab ───────────────────────────────────────────────
+   905→
+   906→function ContactOwnerTab({ activeBookingPG, ownerInfo }: { activeBookingPG?: PG; ownerInfo?: User }) {
+   907→  const openWhatsApp = (message: string) => {
+   908→    if (!ownerInfo?.phone) {
+   909→      toast.error('Owner phone number not available');
+   910→      return;
+   911→    }
+   912→    const phone = ownerInfo.phone.replace(/\D/g, '');
+   913→    const encoded = encodeURIComponent(message);
+   914→    window.open(`https://wa.me/91${phone}?text=${encoded}`, '_blank');
+   915→  };
+   916→
+   917→  if (!ownerInfo) {
+   918→    return (
+   919→      <motion.div
+   920→        initial={{ opacity: 0, y: 16 }}
+   921→        animate={{ opacity: 1, y: 0 }}
+   922→        className="flex flex-col items-center justify-center py-16 px-4"
+   923→      >
+   924→        <div className="size-16 rounded-full bg-muted flex items-center justify-center mb-4">
+   925→          <UserCheck className="size-7 text-muted-foreground" />
+   926→        </div>
+   927→        <h3 className="text-base font-semibold text-foreground mb-1">No Active Booking</h3>
+   928→        <p className="text-sm text-muted-foreground text-center max-w-sm">
+   929→          You need an active booking to contact your PG owner. Book a PG first, then come back here.
+   930→        </p>
+   931→      </motion.div>
+   932→    );
+   933→  }
+   934→
+   935→  return (
+   936→    <motion.div variants={fadeIn} initial="hidden" animate="visible" exit="exit" className="space-y-5">
+   937→      {/* Owner Info Card */}
+   938→      <motion.div variants={slideUp} initial="hidden" animate="visible">
+   939→        <Card className="border shadow-sm overflow-hidden">
+   940→          <div className="h-2 bg-gradient-to-r from-brand-deep to-brand-teal" />
+   941→          <CardContent className="p-5">
+   942→            <div className="flex items-center gap-4">
+   943→              <div className="size-14 rounded-full bg-gradient-to-br from-brand-deep to-brand-teal flex items-center justify-center shadow-sm shrink-0">
+   944→                <span className="text-white font-bold text-xl">
+   945→                  {ownerInfo.name?.charAt(0).toUpperCase() || 'O'}
+   946→                </span>
+   947→              </div>
+   948→              <div className="flex-1 min-w-0">
+   949→                <h3 className="font-bold text-foreground text-lg truncate">{ownerInfo.name}</h3>
+   950→                {activeBookingPG && (
+   951→                  <p className="text-sm text-muted-foreground truncate">{activeBookingPG.name}</p>
+   952→                )}
+   953→                <div className="flex items-center gap-1.5 mt-1">
+   954→                  {ownerInfo.isVerified !== undefined && (
+   955→                    <Badge className="bg-green-100 text-green-700 text-[10px] gap-1">
+   956→                      <ShieldCheck className="size-3" />
+   957→                      Verified Owner
+   958→                    </Badge>
+   959→                  )}
+   960→                </div>
+   961→              </div>
+   962→            </div>
+   963→
+   964→            {/* Contact Details */}
+   965→            <div className="mt-5 space-y-3">
+   966→              {ownerInfo.phone && (
+   967→                <div className="flex items-center gap-3">
+   968→                  <div className="size-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
+   969→                    <Phone className="size-4 text-muted-foreground" />
+   970→                  </div>
+   971→                  <div>
+   972→                    <div className="text-xs text-muted-foreground">Phone</div>
+   973→                    <div className="text-sm font-medium text-foreground">{ownerInfo.phone}</div>
+   974→                  </div>
+   975→                </div>
+   976→              )}
+   977→              {ownerInfo.email && (
+   978→                <div className="flex items-center gap-3">
+   979→                  <div className="size-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
+   980→                    <Mail className="size-4 text-muted-foreground" />
+   981→                  </div>
+   982→                  <div>
+   983→                    <div className="text-xs text-muted-foreground">Email</div>
+   984→                    <div className="text-sm font-medium text-foreground truncate">{ownerInfo.email}</div>
+   985→                  </div>
+   986→                </div>
+   987→              )}
+   988→            </div>
+   989→
+   990→            {/* Action Buttons */}
+   991→            <div className="flex gap-3 mt-5">
+   992→              {ownerInfo.phone && (
+   993→                <a href={`tel:${ownerInfo.phone}`} className="flex-1">
+   994→                  <Button className="w-full gap-2 bg-brand-teal hover:bg-brand-teal/90 text-white shadow-sm">
+   995→                    <PhoneCall className="size-4" />
+   996→                    Call Owner
+   997→                  </Button>
+   998→                </a>
+   999→              )}
+  1000→              {ownerInfo.phone && (
+  1001→                <a
+  1002→                  href={`https://wa.me/91${ownerInfo.phone.replace(/\D/g, '')}`}
+  1003→                  target="_blank"
+  1004→                  rel="noopener noreferrer"
+  1005→                  className="flex-1"
+  1006→                >
+  1007→                  <Button className="w-full gap-2 bg-green-600 hover:bg-green-700 text-white shadow-sm">
+  1008→                    <MessageCircle className="size-4" />
+  1009→                    WhatsApp
+  1010→                  </Button>
+  1011→                </a>
+  1012→              )}
+  1013→            </div>
+  1014→          </CardContent>
+  1015→        </Card>
+  1016→      </motion.div>
+  1017→
+  1018→      {/* Quick Message Templates */}
+  1019→      <motion.div variants={slideUp} initial="hidden" animate="visible" transition={{ delay: 0.1 }}>
+  1020→        <h3 className="text-sm font-semibold text-foreground mb-3">Quick Messages</h3>
+  1021→        <p className="text-xs text-muted-foreground mb-3">
+  1022→          Tap a template to send a pre-filled WhatsApp message
+  1023→        </p>
+  1024→        <div className="space-y-2">
+  1025→          {MESSAGE_TEMPLATES.map((template) => (
+  1026→            <motion.button
+  1027→              key={template.label}
+  1028→              whileTap={{ scale: 0.98 }}
+  1029→              onClick={() => openWhatsApp(template.message)}
+  1030→              className="w-full flex items-center gap-3 p-3 rounded-xl border bg-card hover:bg-muted/50 transition-colors text-left"
+  1031→            >
+  1032→              <div className="size-9 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center shrink-0">
+  1033→                <MessageCircle className="size-4 text-green-700 dark:text-green-400" />
+  1034→              </div>
+  1035→              <div className="flex-1 min-w-0">
+  1036→                <div className="text-sm font-medium text-foreground">{template.label}</div>
+  1037→                <div className="text-xs text-muted-foreground truncate">{template.message}</div>
+  1038→              </div>
+  1039→              <ExternalLink className="size-3.5 text-muted-foreground shrink-0" />
+  1040→            </motion.button>
+  1041→          ))}
+  1042→        </div>
+  1043→      </motion.div>
+  1044→    </motion.div>
+  1045→  );
+  1046→}
+  1047→
+  1048→// ─── Safety Tab ──────────────────────────────────────────────────────
+  1049→
+  1050→function SafetyTab({ onSwitchTab }: { onSwitchTab: (tab: string) => void }) {
+  1051→  return (
+  1052→    <motion.div variants={fadeIn} initial="hidden" animate="visible" exit="exit" className="space-y-5">
+  1053→      {/* Safety Tips */}
+  1054→      <div>
+  1055→        <h3 className="text-sm font-semibold text-foreground mb-3">Safety Tips for Tenants</h3>
+  1056→        <motion.div variants={staggerContainer} initial="hidden" animate="visible" className="space-y-3">
+  1057→          {SAFETY_TIPS.map((tip) => (
+  1058→            <motion.div key={tip.title} variants={staggerItem}>
+  1059→              <Card className="border shadow-sm">
+  1060→                <CardContent className="p-4 flex items-start gap-3">
+  1061→                  <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0 mt-0.5">
+  1062→                    <tip.icon className="size-4 text-brand-teal" />
+  1063→                  </div>
+  1064→                  <div>
+  1065→                    <h4 className="text-sm font-semibold text-foreground">{tip.title}</h4>
+  1066→                    <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">{tip.description}</p>
+  1067→                  </div>
+  1068→                </CardContent>
+  1069→              </Card>
+  1070→            </motion.div>
+  1071→          ))}
+  1072→        </motion.div>
+  1073→      </div>
+  1074→
+  1075→      <Separator />
+  1076→
+  1077→      {/* Verified Owner Badge */}
+  1078→      <motion.div variants={slideUp} initial="hidden" animate="visible">
+  1079→        <Card className="border border-brand-teal/20 bg-brand-teal/5 shadow-sm">
+  1080→          <CardContent className="p-4">
+  1081→            <div className="flex items-start gap-3">
+  1082→              <div className="size-10 rounded-full bg-brand-teal/15 flex items-center justify-center shrink-0">
+  1083→                <ShieldCheck className="size-5 text-brand-teal" />
+  1084→              </div>
+  1085→              <div>
+  1086→                <h4 className="text-sm font-semibold text-foreground">Verified Owner Badge</h4>
+  1087→                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+  1088→                  A green &quot;Verified&quot; badge next to a PG owner&apos;s name means they have been verified by StayEg.
+  1089→                  This includes ID proof verification, property document checks, and a physical visit by our team.
+  1090→                  Verified PGs are generally safer and more reliable.
+  1091→                </p>
+  1092→              </div>
+  1093→            </div>
+  1094→          </CardContent>
+  1095→        </Card>
+  1096→      </motion.div>
+  1097→
+  1098→      <Separator />
+  1099→
+  1100→      {/* StayEg Trust Features */}
+  1101→      <div>
+  1102→        <h3 className="text-sm font-semibold text-foreground mb-3">StayEg Trust Features</h3>
+  1103→        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+  1104→          {TRUST_FEATURES.map((feature) => (
+  1105→            <motion.div
+  1106→              key={feature.title}
+  1107→              variants={slideUp}
+  1108→              initial="hidden"
+  1109→              animate="visible"
+  1110→            >
+  1111→              <Card className="border shadow-sm h-full">
+  1112→                <CardContent className="p-4">
+  1113→                  <div className="size-9 rounded-lg bg-brand-deep/10 flex items-center justify-center mb-2">
+  1114→                    <feature.icon className="size-4 text-brand-deep" />
+  1115→                  </div>
+  1116→                  <h4 className="text-sm font-semibold text-foreground">{feature.title}</h4>
+  1117→                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{feature.description}</p>
+  1118→                </CardContent>
+  1119→              </Card>
+  1120→            </motion.div>
+  1121→          ))}
+  1122→        </div>
+  1123→      </div>
+  1124→
+  1125→      {/* Report Issue CTA */}
+  1126→      <motion.div variants={slideUp} initial="hidden" animate="visible">
+  1127→        <Button
+  1128→          onClick={() => onSwitchTab('complaints')}
+  1129→          variant="outline"
+  1130→          className="w-full gap-2 border-dashed"
+  1131→        >
+  1132→          <AlertTriangle className="size-4" />
+  1133→          Report a Safety Issue
+  1134→        </Button>
+  1135→      </motion.div>
+  1136→    </motion.div>
+  1137→  );
+  1138→}
+  1139→
+  1140→// ─── Help Tab ────────────────────────────────────────────────────────
+  1141→
+  1142→function HelpTab() {
+  1143→  const { setCurrentView } = useAppStore();
+  1144→
+  1145→  const policyLinks = [
+  1146→    { label: 'User Guide', view: 'TENANT_GUIDE' as const, icon: BookOpen },
+  1147→    { label: 'Terms of Service', view: 'TERMS' as const, icon: FileText },
+  1148→    { label: 'Privacy Policy', view: 'PRIVACY' as const, icon: Shield },
+  1149→    { label: 'Refund Policy', view: 'REFUND_POLICY' as const, icon: LifeBuoy },
+  1150→    { label: 'About StayEg', view: 'ABOUT' as const, icon: Star },
+  1151→    { label: 'Help Center', view: 'HELP' as const, icon: HelpCircle },
+  1152→    { label: 'How It Works', view: 'HOW_IT_WORKS' as const, icon: Zap },
+  1153→  ];
+  1154→
+  1155→  return (
+  1156→    <motion.div variants={fadeIn} initial="hidden" animate="visible" exit="exit" className="space-y-5">
+  1157→      {/* FAQ */}
+  1158→      <div>
+  1159→        <h3 className="text-sm font-semibold text-foreground mb-3">Frequently Asked Questions</h3>
+  1160→        <motion.div variants={slideUp} initial="hidden" animate="visible">
+  1161→          <Card className="border shadow-sm">
+  1162→            <CardContent className="p-0">
+  1163→              <Accordion type="single" collapsible className="w-full">
+  1164→                {FAQ_DATA.map((faq, i) => (
+  1165→                  <AccordionItem key={i} value={`faq-${i}`} className="px-4">
+  1166→                    <AccordionTrigger className="text-sm font-medium text-foreground hover:no-underline py-3.5">
+  1167→                      {faq.q}
+  1168→                    </AccordionTrigger>
+  1169→                    <AccordionContent className="text-sm text-muted-foreground leading-relaxed pb-4">
+  1170→                      {faq.a}
+  1171→                    </AccordionContent>
+  1172→                  </AccordionItem>
+  1173→                ))}
+  1174→              </Accordion>
+  1175→            </CardContent>
+  1176→          </Card>
+  1177→        </motion.div>
+  1178→      </div>
+  1179→
+  1180→      <Separator />
+  1181→
+  1182→      {/* Contact Support CTA */}
+  1183→      <motion.div variants={slideUp} initial="hidden" animate="visible">
+  1184→        <Card className="border border-brand-teal/20 bg-gradient-to-br from-brand-teal/5 to-brand-deep/5 shadow-sm">
+  1185→          <CardContent className="p-5 text-center">
+  1186→            <div className="size-12 rounded-full bg-brand-teal/15 flex items-center justify-center mx-auto mb-3">
+  1187→              <Headphones className="size-6 text-brand-teal" />
+  1188→            </div>
+  1189→            <h3 className="text-base font-bold text-foreground mb-1">Need More Help?</h3>
+  1190→            <p className="text-sm text-muted-foreground mb-4 max-w-xs mx-auto">
+  1191→              Our support team is available 24/7. Reach out and we&apos;ll get back to you as soon as possible.
+  1192→            </p>
+  1193→            <Button
+  1194→              onClick={() => setCurrentView('CONTACT')}
+  1195→              className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white shadow-sm gap-2"
+  1196→            >
+  1197→              <MessageSquare className="size-4" />
+  1198→              Contact StayEg Support
+  1199→            </Button>
+  1200→          </CardContent>
+  1201→        </Card>
+  1202→      </motion.div>
+  1203→
+  1204→      <Separator />
+  1205→
+  1206→      {/* Quick Links */}
+  1207→      <motion.div variants={slideUp} initial="hidden" animate="visible">
+  1208→        <h3 className="text-sm font-semibold text-foreground mb-3">Quick Links</h3>
+  1209→        <div className="space-y-1">
+  1210→          {policyLinks.map((link) => (
+  1211→            <button
+  1212→              key={link.view}
+  1213→              onClick={() => setCurrentView(link.view)}
+  1214→              className="w-full flex items-center gap-3 p-3 rounded-xl hover:bg-muted/50 transition-colors text-left"
+  1215→            >
+  1216→              <div className="size-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
+  1217→                <link.icon className="size-4 text-muted-foreground" />
+  1218→              </div>
+  1219→              <span className="text-sm font-medium text-foreground flex-1">{link.label}</span>
+  1220→              <ChevronDown className="size-3.5 text-muted-foreground -rotate-90" />
+  1221→            </button>
+  1222→          ))}
+  1223→        </div>
+  1224→      </motion.div>
+  1225→    </motion.div>
+  1226→  );
+  1227→}
+  1228→
+  1229→// ─── Main Component ──────────────────────────────────────────────────
+  1230→
+  1231→export default function TenantSupport() {
+  1232→  const { currentUser } = useAppStore();
+  1233→  const [activeTab, setActiveTab] = useState('complaints');
+  1234→
+  1235→  // Fetch active booking for owner/PG info
+  1236→  const { data: bookings = [], isLoading: bookingsLoading } = useQuery<Booking[]>({
+  1237→    queryKey: ['active-bookings-support', currentUser?.id],
+  1238→    queryFn: async () => {
+  1239→      if (!currentUser?.id) return [];
+  1240→      const res = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+  1241→      if (!res.ok) return [];
+  1242→      const raw = await res.json();
+  1243→      return formatApiData<Booking>(raw);
+  1244→    },
+  1245→    enabled: !!currentUser?.id,
+  1246→  });
+  1247→
+  1248→  // Fetch PG owner info if we have an active booking
+  1249→  const activeBooking = useMemo(() => {
+  1250→    return bookings.find((b) => b.status === 'ACTIVE' || b.status === 'CONFIRMED');
+  1251→  }, [bookings]);
+  1252→
+  1253→  const activeBookingPG = activeBooking?.pg;
+  1254→
+  1255→  // Fetch owner details
+  1256→  const { data: ownerInfo } = useQuery<User | undefined>({
+  1257→    queryKey: ['pg-owner', activeBookingPG?.id],
+  1258→    queryFn: async (): Promise<User | undefined> => {
+  1259→      if (!activeBookingPG?.id) return undefined;
+  1260→      const res = await authFetch(`/api/pgs/${activeBookingPG.id}`);
+  1261→      if (!res.ok) return undefined;
+  1262→      const raw = await res.json();
+  1263→      // The PGs [id] route returns the PG with owner nested
+  1264→      const mapped = mapKeys(raw) as Record<string, unknown>;
+  1265→      const pgOwner = mapped.owner as Record<string, unknown> | undefined;
+  1266→      if (!pgOwner) return undefined;
+  1267→      return mapKeys(pgOwner) as unknown as User;
+  1268→    },
+  1269→    enabled: !!activeBookingPG?.id,
+  1270→  });
+  1271→
+  1272→  const handleSwitchTab = (tab: string) => {
+  1273→    setActiveTab(tab);
+  1274→  };
+  1275→
+  1276→  const tabItems = [
+  1277→    { value: 'complaints', label: 'Complaints', icon: MessageSquare },
+  1278→    { value: 'emergency', label: 'Emergency', icon: Siren },
+  1279→    { value: 'contact-owner', label: 'Contact Owner', icon: PhoneCall },
+  1280→    { value: 'safety', label: 'Safety', icon: ShieldCheck },
+  1281→    { value: 'help', label: 'Help', icon: HelpCircle },
+  1282→  ];
+  1283→
+  1284→  return (
+  1285→    <div className="min-h-screen bg-muted/30">
+  1286→      {/* Header */}
+  1287→      <div className="bg-background border-b">
+  1288→        <div className="max-w-5xl mx-auto px-4 py-5">
+  1289→          <div className="flex items-center gap-3">
+  1290→            <div className="size-10 bg-gradient-to-br from-brand-deep to-brand-teal rounded-xl flex items-center justify-center shadow-sm">
+  1291→              <LifeBuoy className="size-5 text-white" />
+  1292→            </div>
+  1293→            <div>
+  1294→              <h1 className="text-xl font-bold text-foreground">Support Center</h1>
+  1295→              <p className="text-sm text-muted-foreground">Get help, report issues, and stay safe</p>
+  1296→            </div>
+  1297→          </div>
+  1298→        </div>
+  1299→      </div>
+  1300→
+  1301→      <div className="max-w-5xl mx-auto px-4 py-5">
+  1302→        {/* Tabs */}
+  1303→        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+  1304→          {/* Mobile: scrollable chips */}
+  1305→          <div className="md:hidden mb-5">
+  1306→            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+  1307→              {tabItems.map((item) => (
+  1308→                <button
+  1309→                  key={item.value}
+  1310→                  onClick={() => setActiveTab(item.value)}
+  1311→                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all shrink-0 ${
+  1312→                    activeTab === item.value
+  1313→                      ? 'bg-brand-teal text-white shadow-sm'
+  1314→                      : 'bg-card border text-muted-foreground hover:text-foreground'
+  1315→                  }`}
+  1316→                >
+  1317→                  <item.icon className="size-3.5" />
+  1318→                  {item.label}
+  1319→                </button>
+  1320→              ))}
+  1321→            </div>
+  1322→          </div>
+  1323→
+  1324→          {/* Desktop: tab bar */}
+  1325→          <TabsList className="hidden md:inline-flex w-full bg-muted/60 rounded-xl p-1 h-auto mb-5">
+  1326→            {tabItems.map((item) => (
+  1327→              <TabsTrigger
+  1328→                key={item.value}
+  1329→                value={item.value}
+  1330→                className="flex-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium data-[state=active]:bg-background data-[state=active]:text-brand-teal data-[state=active]:shadow-sm"
+  1331→              >
+  1332→                <item.icon className="size-3.5" />
+  1333→                {item.label}
+  1334→              </TabsTrigger>
+  1335→            ))}
+  1336→          </TabsList>
+  1337→
+  1338→          {/* Tab Content */}
+  1339→          <TabsContent value="complaints">
+  1340→            <ComplaintsTab onSwitchTab={handleSwitchTab} />
+  1341→          </TabsContent>
+  1342→
+  1343→          <TabsContent value="emergency">
+  1344→            <EmergencyTab activeBookingPG={activeBookingPG} ownerInfo={ownerInfo} />
+  1345→          </TabsContent>
+  1346→
+  1347→          <TabsContent value="contact-owner">
+  1348→            {bookingsLoading ? (
+  1349→              <div className="space-y-4">
+  1350→                <Skeleton className="h-48 w-full rounded-xl" />
+  1351→                <Skeleton className="h-32 w-full rounded-xl" />
+  1352→                <Skeleton className="h-32 w-full rounded-xl" />
+  1353→                <Skeleton className="h-32 w-full rounded-xl" />
+  1354→              </div>
+  1355→            ) : (
+  1356→              <ContactOwnerTab activeBookingPG={activeBookingPG} ownerInfo={ownerInfo} />
+  1357→            )}
+  1358→          </TabsContent>
+  1359→
+  1360→          <TabsContent value="safety">
+  1361→            <SafetyTab onSwitchTab={handleSwitchTab} />
+  1362→          </TabsContent>
+  1363→
+  1364→          <TabsContent value="help">
+  1365→            <HelpTab />
+  1366→          </TabsContent>
+  1367→        </Tabs>
+  1368→      </div>
+  1369→    </div>
+  1370→  );
+  1371→}
+  1372→

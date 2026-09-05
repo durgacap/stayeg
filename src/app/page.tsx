@@ -91,14 +91,14 @@ const PUBLIC_NAV = [
 const TENANT_NAV = [
   { view: 'TENANT_HOME' as const, label: 'Home', icon: Home },
   { view: 'TENANT_EXPLORE' as const, label: 'Explore', icon: Search },
-  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: CalendarDays },
+  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: Building2 },
   { view: 'TENANT_SUPPORT' as const, label: 'Support', icon: MessageSquare },
   { view: 'TENANT_PROFILE' as const, label: 'Profile', icon: User },
 ];
 const TENANT_MOBILE_NAV = [
   { view: 'TENANT_HOME' as const, label: 'Home', icon: Home },
   { view: 'TENANT_EXPLORE' as const, label: 'Explore', icon: Search },
-  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: CalendarDays },
+  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: Building2 },
   { view: 'TENANT_SUPPORT' as const, label: 'Support', icon: MessageSquare },
   { view: 'TENANT_PROFILE' as const, label: 'Profile', icon: User },
 ];
@@ -128,15 +128,30 @@ const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', '
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
   const { currentView, setCurrentView } = useAppStore();
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-background border-t border-gold/20 shadow-gold-sm md:hidden">
-      <div className="flex items-center justify-around py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        {items.map((item) => (
-          <button key={item.view} onClick={() => setCurrentView(item.view)}
-            className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl transition-colors ${currentView === item.view ? 'text-brand-teal' : 'text-muted-foreground hover:text-foreground'}`}>
-            <item.icon className="size-5" />
-            <span className="text-[10px] font-medium">{item.label}</span>
-          </button>
-        ))}
+    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-background/95 backdrop-blur-lg border-t border-border/40 md:hidden">
+      <div className="flex items-center justify-around py-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {items.map((item) => {
+          const isActive = currentView === item.view;
+          return (
+            <button
+              key={item.view}
+              onClick={() => setCurrentView(item.view)}
+              className="relative flex flex-col items-center gap-0.5 min-w-[56px] py-1 transition-all duration-200"
+            >
+              {/* MD3 Active indicator pill */}
+              <div className={`flex items-center justify-center rounded-2xl transition-all duration-300 ${
+                isActive ? 'bg-brand-teal/12 px-4 py-0.5' : 'px-3 py-0.5'
+              }`}>
+                <item.icon className={`size-5 transition-colors duration-200 ${
+                  isActive ? 'text-brand-teal' : 'text-muted-foreground'
+                }`} />
+              </div>
+              <span className={`text-[10px] font-medium transition-colors duration-200 ${
+                isActive ? 'text-brand-teal' : 'text-muted-foreground'
+              }`}>{item.label}</span>
+            </button>
+          );
+        })}
       </div>
     </nav>
   );

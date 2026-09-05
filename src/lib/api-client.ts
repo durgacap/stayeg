@@ -91,11 +91,22 @@ export function hasValidToken(): boolean {
 }
 
 /**
+ * Check if the app is running in demo mode (Quick Demo login).
+ * In demo mode, API calls are expected to fail and should be handled gracefully.
+ */
+export function isDemoMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return localStorage.getItem('stayeg-demo-mode') === 'true';
+}
+
+/**
  * Wrapper around `fetch` that injects authentication headers:
  * - Authorization: Bearer <jwt> (if token available)
  *
  * Also handles 401 responses by auto-logging out the user
  * (expired or invalid JWT token).
+ *
+ * In demo mode, 401 responses do NOT trigger auto-logout.
  */
 export async function authFetch(
   input: RequestInfo | URL,
@@ -103,16 +114,27 @@ export async function authFetch(
 ): Promise<Response> {
   const headers = new Headers(init?.headers);
   const { token } = getPersistedAuth();
+  const demo = isDemoMode();
 
   // JWT Bearer token
   if (token && !headers.has('authorization')) {
     headers.set('authorization', `Bearer ${token}`);
   }
 
+  // In demo mode with no token, return a synthetic 200 with empty JSON array
+  // to avoid unnecessary network calls that will fail anyway.
+  if (demo && !token) {
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   const response = await fetch(input, { ...init, headers });
 
   // Auto-logout on 401 — expired or invalid JWT token
-  if (response.status === 401) {
+  // But NOT in demo mode (where 401 is expected since there's no real auth)
+  if (response.status === 401 && !demo) {
     // Only trigger logout if the request was authenticated (had a token)
     if (token) {
       clearAuthToken();

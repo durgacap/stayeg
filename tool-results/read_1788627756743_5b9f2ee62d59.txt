@@ -1,0 +1,1185 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useCallback, useMemo } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import { format, formatDistanceToNow, isPast, isToday, addMonths, startOfMonth, endOfMonth, parseISO } from 'date-fns';
+     6→import {
+     7→  Home, MapPin, BedDouble, IndianRupee, CalendarDays, Phone,
+     8→  MessageCircle, CreditCard, CheckCircle2, AlertTriangle, Clock,
+     9→  ChevronRight, Download, ShieldCheck, Star, FileText, Package,
+    10→  LogOut, Search, BadgeCheck, User, ChevronDown, ChevronUp,
+    11→  UtensilsCrossed, Shirt, BookOpen, Sparkles, Eye,
+    12→} from 'lucide-react';
+    13→import { Button } from '@/components/ui/button';
+    14→import { Badge } from '@/components/ui/badge';
+    15→import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+    16→import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
+    17→import { Separator } from '@/components/ui/separator';
+    18→import { Progress } from '@/components/ui/progress';
+    19→import { Checkbox } from '@/components/ui/checkbox';
+    20→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    21→import { Skeleton } from '@/components/ui/skeleton';
+    22→import { ScrollArea } from '@/components/ui/scroll-area';
+    23→import { Label } from '@/components/ui/label';
+    24→import { Textarea } from '@/components/ui/textarea';
+    25→import { useAppStore } from '@/store/use-app-store';
+    26→import { authFetch, isDemoMode } from '@/lib/api-client';
+    27→import { toast } from '@/lib/toast';
+    28→import { fadeIn, slideUp, staggerContainer, staggerItem } from '@/lib/animations';
+    29→import { STATUSES } from '@/lib/constants';
+    30→import VerificationBadge from '@/components/stayease/tenant/verification-badge';
+    31→import type { Booking, Payment, PG } from '@/lib/types';
+    32→
+    33→// ---------------------------------------------------------------------------
+    34→// Move-in checklist items
+    35→// ---------------------------------------------------------------------------
+    36→const MOVE_IN_CHECKLIST = [
+    37→  { id: 'id_proof', label: 'ID Proof (Aadhaar/PAN/Passport)', icon: BadgeCheck },
+    38→  { id: 'photos', label: 'Passport-size photographs (4 nos)', icon: FileText },
+    39→  { id: 'bedding', label: 'Bed sheets, pillow & blanket', icon: BedDouble },
+    40→  { id: 'toiletries', label: 'Toiletries & personal hygiene kit', icon: Sparkles },
+    41→  { id: 'clothes', label: 'Clothes & hangers', icon: Shirt },
+    42→  { id: 'laptop', label: 'Laptop / study materials', icon: BookOpen },
+    43→  { id: 'utensils', label: 'Personal water bottle & utensils', icon: UtensilsCrossed },
+    44→  { id: 'medicines', label: 'Basic first-aid & medicines', icon: Package },
+    45→  { id: 'locks', label: 'Padlock for cupboard/locker', icon: ShieldCheck },
+    46→  { id: 'shoes', label: 'Slippers & formal shoes', icon: Home },
+    47→];
+    48→
+    49→// ---------------------------------------------------------------------------
+    50→// Default house rules
+    51→// ---------------------------------------------------------------------------
+    52→const DEFAULT_HOUSE_RULES = [
+    53→  'No smoking inside the rooms or common areas.',
+    54→  'Visitor timings: 10:00 AM – 8:00 PM. Overnight guests not allowed without permission.',
+    55→  'Maintain cleanliness in your room and shared spaces.',
+    56→  'No loud music or noise after 10:00 PM.',
+    57→  'Non-vegetarian food is not allowed in common kitchen (if applicable).',
+    58→  'Electrical appliances above 500W are not permitted in rooms.',
+    59→  'Report any maintenance issues to the manager immediately.',
+    60→  'Rent must be paid by the 5th of every month.',
+    61→  'Security deposit is refundable subject to room condition at vacating.',
+    62→  'Any damage to PG property will be deducted from security deposit.',
+    63→];
+    64→
+    65→// ---------------------------------------------------------------------------
+    66→// Local storage helper for checklist persistence
+    67→// ---------------------------------------------------------------------------
+    68→const CHECKLIST_KEY = 'stayeg_movein_checklist';
+    69→
+    70→function loadChecklist(): Record<string, boolean> {
+    71→  if (typeof window === 'undefined') return {};
+    72→  try {
+    73→    const raw = localStorage.getItem(CHECKLIST_KEY);
+    74→    return raw ? JSON.parse(raw) : {};
+    75→  } catch {
+    76→    return {};
+    77→  }
+    78→}
+    79→
+    80→function saveChecklist(data: Record<string, boolean>) {
+    81→  if (typeof window === 'undefined') return;
+    82→  localStorage.setItem(CHECKLIST_KEY, JSON.stringify(data));
+    83→}
+    84→
+    85→// ---------------------------------------------------------------------------
+    86→// Helpers
+    87→// ---------------------------------------------------------------------------
+    88→function snakeToCamel(str: string) {
+    89→  return str.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    90→}
+    91→
+    92→function formatCurrency(amount: number) {
+    93→  return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+    94→}
+    95→
+    96→function getPaymentStatusColor(status: string) {
+    97→  const s = STATUSES.PAYMENT[status as keyof typeof STATUSES.PAYMENT];
+    98→  return s?.color || 'bg-gray-100 text-gray-800';
+    99→}
+   100→
+   101→function getPaymentStatusLabel(status: string) {
+   102→  const s = STATUSES.PAYMENT[status as keyof typeof STATUSES.PAYMENT];
+   103→  return s?.label || status;
+   104→}
+   105→
+   106→function isOverdue(dueDate: string | undefined, status: string) {
+   107→  if (status !== 'PENDING' || !dueDate) return false;
+   108→  return isPast(parseISO(dueDate)) && !isToday(parseISO(dueDate));
+   109→}
+   110→
+   111→// ---------------------------------------------------------------------------
+   112→// Main Component
+   113→// ---------------------------------------------------------------------------
+   114→export default function TenantMyStay() {
+   115→  const { currentUser, setCurrentView, setSelectedPG } = useAppStore();
+   116→
+   117→  // Data state
+   118→  const [activeBooking, setActiveBooking] = useState<any>(null);
+   119→  const [pgDetails, setPgDetails] = useState<any>(null);
+   120→  const [payments, setPayments] = useState<any[]>([]);
+   121→  const [pastBookings, setPastBookings] = useState<any[]>([]);
+   122→
+   123→  // UI state
+   124→  const [loading, setLoading] = useState(true);
+   125→  const [error, setError] = useState<string | null>(null);
+   126→  const [payingId, setPayingId] = useState<string | null>(null);
+   127→  const [receiptOpen, setReceiptOpen] = useState(false);
+   128→  const [selectedPayment, setSelectedPayment] = useState<any>(null);
+   129→  const [moveOutOpen, setMoveOutOpen] = useState(false);
+   130→  const [moveOutDate, setMoveOutDate] = useState('');
+   131→  const [moveOutReason, setMoveOutReason] = useState('');
+   132→  const [movingOut, setMovingOut] = useState(false);
+   133→  const [checklist, setChecklist] = useState<Record<string, boolean>>({});
+   134→  const [rulesExpanded, setRulesExpanded] = useState(false);
+   135→  const [paymentTab, setPaymentTab] = useState('recent');
+   136→
+   137→  // -----------------------------------------------------------------------
+   138→  // Fetch data
+   139→  // -----------------------------------------------------------------------
+   140→  const fetchData = useCallback(async () => {
+   141→    if (!currentUser?.id) {
+   142→      setLoading(false);
+   143→      return;
+   144→    }
+   145→    setLoading(true);
+   146→    setError(null);
+   147→
+   148→    try {
+   149→      // 1. Fetch all bookings for user
+   150→      const bookingsRes = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+   151→      if (!bookingsRes.ok) throw new Error('Failed to fetch bookings');
+   152→      const allBookings: any[] = await bookingsRes.json();
+   153→
+   154→      // 2. Find active booking
+   155→      const active = allBookings.find((b) => b.status === 'ACTIVE');
+   156→      const past = allBookings.filter((b) => ['COMPLETED', 'CANCELLED'].includes(b.status));
+   157→
+   158→      setActiveBooking(active || null);
+   159→      setPastBookings(past);
+   160→
+   161→      if (active) {
+   162→        // 3. Fetch PG details
+   163→        const pgRes = await authFetch(`/api/pgs/${active.pg_id}`);
+   164→        if (pgRes.ok) {
+   165→          const pgData = await pgRes.json();
+   166→          setPgDetails(pgData);
+   167→        }
+   168→
+   169→        // 4. Fetch payments for this PG
+   170→        const payRes = await authFetch(`/api/payments?userId=${currentUser.id}&pgId=${active.pg_id}`);
+   171→        if (payRes.ok) {
+   172→          const payData = await payRes.json();
+   173→          setPayments(payData || []);
+   174→        }
+   175→      }
+   176→    } catch (err) {
+   177→      // In demo mode, API failures are expected — don't show error UI
+   178→      if (!isDemoMode()) {
+   179→        setError('Something went wrong while loading your stay details.');
+   180→      }
+   181→    } finally {
+   182→      setLoading(false);
+   183→    }
+   184→  }, [currentUser?.id]);
+   185→
+   186→  useEffect(() => {
+   187→    const saved = loadChecklist();
+   188→    setChecklist(saved);
+   189→    fetchData();
+   190→  }, [fetchData]);
+   191→
+   192→  // -----------------------------------------------------------------------
+   193→  // Computed values
+   194→  // -----------------------------------------------------------------------
+   195→  const currentMonthPayment = useMemo(() => {
+   196→    if (!payments.length) return null;
+   197→    const now = new Date();
+   198→    const month = now.getMonth();
+   199→    const year = now.getFullYear();
+   200→    return payments.find((p) => {
+   201→      if (p.type !== 'RENT') return false;
+   202→      try {
+   203→        const d = new Date(p.created_at || p.paid_date || p.due_date);
+   204→        return d.getMonth() === month && d.getFullYear() === year;
+   205→      } catch {
+   206→        return false;
+   207→      }
+   208→    }) || null;
+   209→  }, [payments]);
+   210→
+   211→  const rentPayments = useMemo(() => {
+   212→    return payments.filter((p) => p.type === 'RENT').sort((a, b) =>
+   213→      new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+   214→    );
+   215→  }, [payments]);
+   216→
+   217→  const recentPayments = useMemo(() => rentPayments.slice(0, 3), [rentPayments]);
+   218→
+   219→  const monthlyRent = activeBooking
+   220→    ? (pgDetails?.price || activeBooking.advance_paid || 0)
+   221→    : 0;
+   222→
+   223→  const checklistProgress = useMemo(() => {
+   224→    const total = MOVE_IN_CHECKLIST.length;
+   225→    const checked = MOVE_IN_CHECKLIST.filter((item) => checklist[item.id]).length;
+   226→    return Math.round((checked / total) * 100);
+   227→  }, [checklist]);
+   228→
+   229→  const houseRules = useMemo(() => {
+   230→    if (pgDetails?.description) {
+   231→      // Try to extract rules from description (newline-separated lines starting with - or *)
+   232→      const lines = pgDetails.description.split('\n');
+   233→      const rules = lines.filter((l: string) => /^[-*•]/.test(l.trim())).map((l: string) => l.replace(/^[-*•]\s*/, '').trim());
+   234→      return rules.length > 3 ? rules : DEFAULT_HOUSE_RULES;
+   235→    }
+   236→    return DEFAULT_HOUSE_RULES;
+   237→  }, [pgDetails]);
+   238→
+   239→  // -----------------------------------------------------------------------
+   240→  // Handlers
+   241→  // -----------------------------------------------------------------------
+   242→  const handlePayRent = async (paymentId?: string) => {
+   243→    if (!currentUser || !activeBooking) return;
+   244→    setPayingId(paymentId || 'current');
+   245→    try {
+   246→      const res = await authFetch('/api/payments', {
+   247→        method: 'POST',
+   248→        headers: { 'Content-Type': 'application/json' },
+   249→        body: JSON.stringify({
+   250→          userId: currentUser.id,
+   251→          pgId: activeBooking.pg_id,
+   252→          bookingId: activeBooking.id,
+   253→          amount: monthlyRent,
+   254→          type: 'RENT',
+   255→          method: 'UPI',
+   256→        }),
+   257→      });
+   258→      if (res.ok) {
+   259→        toast.success('Rent paid successfully!');
+   260→        fetchData();
+   261→      } else {
+   262→        toast.error('Payment failed. Please try again.');
+   263→      }
+   264→    } catch {
+   265→      toast.error('Payment failed. Please try again.');
+   266→    } finally {
+   267→      setPayingId(null);
+   268→    }
+   269→  };
+   270→
+   271→  const handleMoveOut = async () => {
+   272→    if (!currentUser || !activeBooking || !moveOutDate) {
+   273→      toast.error('Please select a move-out date.');
+   274→      return;
+   275→    }
+   276→    setMovingOut(true);
+   277→    try {
+   278→      const res = await authFetch('/api/bookings', {
+   279→        method: 'PATCH',
+   280→        headers: { 'Content-Type': 'application/json' },
+   281→        body: JSON.stringify({
+   282→          bookingId: activeBooking.id,
+   283→          status: 'CANCELLED',
+   284→        }),
+   285→      });
+   286→      if (res.ok) {
+   287→        toast.success('Move-out request submitted. You will be contacted by the PG manager.');
+   288→        setMoveOutOpen(false);
+   289→        setMoveOutDate('');
+   290→        setMoveOutReason('');
+   291→        fetchData();
+   292→      } else {
+   293→        toast.error('Failed to submit move-out request.');
+   294→      }
+   295→    } catch {
+   296→      toast.error('Failed to submit move-out request.');
+   297→    } finally {
+   298→      setMovingOut(false);
+   299→    }
+   300→  };
+   301→
+   302→  const handleChecklistToggle = (id: string, checked: boolean) => {
+   303→    const updated = { ...checklist, [id]: checked };
+   304→    setChecklist(updated);
+   305→    saveChecklist(updated);
+   306→  };
+   307→
+   308→  const handleViewPG = () => {
+   309→    if (pgDetails) {
+   310→      setSelectedPG(pgDetails as unknown as PG);
+   311→      setCurrentView('PG_DETAIL');
+   312→    }
+   313→  };
+   314→
+   315→  const handleShowReceipt = (payment: any) => {
+   316→    setSelectedPayment(payment);
+   317→    setReceiptOpen(true);
+   318→  };
+   319→
+   320→  const pgImage = pgDetails?.images?.[0] || activeBooking?.pg?.images?.[0];
+   321→  const ownerInfo = pgDetails?.owner;
+   322→
+   323→  // -----------------------------------------------------------------------
+   324→  // Loading skeleton
+   325→  // -----------------------------------------------------------------------
+   326→  if (loading) {
+   327→    return (
+   328→      <div className="min-h-screen bg-muted/50">
+   329→        <div className="max-w-3xl mx-auto px-4 py-6 space-y-6">
+   330→          {/* Hero skeleton */}
+   331→          <Skeleton className="h-48 w-full rounded-2xl" />
+   332→          <div className="space-y-4">
+   333→            <Skeleton className="h-32 w-full rounded-xl" />
+   334→            <Skeleton className="h-40 w-full rounded-xl" />
+   335→            <Skeleton className="h-64 w-full rounded-xl" />
+   336→          </div>
+   337→        </div>
+   338→      </div>
+   339→    );
+   340→  }
+   341→
+   342→  // -----------------------------------------------------------------------
+   343→  // Error state
+   344→  // -----------------------------------------------------------------------
+   345→  if (error) {
+   346→    return (
+   347→      <div className="min-h-screen bg-muted/50 flex items-center justify-center px-4">
+   348→        <motion.div variants={fadeIn} initial="hidden" animate="visible" className="text-center">
+   349→          <AlertTriangle className="size-14 text-destructive mx-auto mb-4" />
+   350→          <h3 className="text-xl font-bold text-foreground mb-2">Something went wrong</h3>
+   351→          <p className="text-sm text-muted-foreground mb-6 max-w-md">{error}</p>
+   352→          <Button onClick={fetchData} variant="outline">Try Again</Button>
+   353→        </motion.div>
+   354→      </div>
+   355→    );
+   356→  }
+   357→
+   358→  // -----------------------------------------------------------------------
+   359→  // Empty state (no active booking)
+   360→  // -----------------------------------------------------------------------
+   361→  if (!activeBooking) {
+   362→    return (
+   363→      <div className="min-h-screen bg-muted/50">
+   364→        <div className="max-w-3xl mx-auto px-4 py-6">
+   365→          <motion.div
+   366→            variants={fadeIn}
+   367→            initial="hidden"
+   368→            animate="visible"
+   369→            className="flex flex-col items-center justify-center py-20 px-4 text-center"
+   370→          >
+   371→            <div className="size-20 rounded-2xl bg-brand-teal/10 flex items-center justify-center mb-5">
+   372→              <Home className="size-10 text-brand-teal" />
+   373→            </div>
+   374→            <h2 className="text-2xl font-bold text-foreground mb-2">
+   375→              No Active Stay
+   376→            </h2>
+   377→            <p className="text-sm text-muted-foreground max-w-sm mb-8">
+   378→              You don&apos;t have an active stay right now. Find your perfect PG and book a comfortable room today!
+   379→            </p>
+   380→            <div className="flex gap-3">
+   381→              <Button
+   382→                onClick={() => setCurrentView('PG_LISTING')}
+   383→                className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   384→              >
+   385→                <Search className="size-4 mr-2" />
+   386→                Find a PG
+   387→              </Button>
+   388→              {pastBookings.length > 0 && (
+   389→                <Button variant="outline" onClick={() => setCurrentView('MY_BOOKINGS')}>
+   390→                  <Clock className="size-4 mr-2" />
+   391→                  View Past Stays
+   392→                </Button>
+   393→              )}
+   394→            </div>
+   395→
+   396→            {/* Past bookings quick list */}
+   397→            {pastBookings.length > 0 && (
+   398→              <motion.div
+   399→                variants={slideUp}
+   400→                initial="hidden"
+   401→                animate="visible"
+   402→                className="w-full mt-12"
+   403→              >
+   404→                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-4">
+   405→                  Recent Past Stays
+   406→                </h3>
+   407→                <div className="space-y-3">
+   408→                  {pastBookings.slice(0, 3).map((b, i) => (
+   409→                    <motion.div
+   410→                      key={b.id}
+   411→                      variants={staggerItem}
+   412→                      initial="hidden"
+   413→                      animate="visible"
+   414→                      transition={{ delay: i * 0.08 }}
+   415→                    >
+   416→                      <Card className="border-0 shadow-sm">
+   417→                        <CardContent className="p-4">
+   418→                          <div className="flex items-center justify-between">
+   419→                            <div className="min-w-0 flex-1">
+   420→                              <div className="flex items-center gap-2 mb-1">
+   421→                                <span className="font-medium text-sm truncate">
+   422→                                  {b.pg?.name || 'PG'}
+   423→                                </span>
+   424→                                <Badge className={`shrink-0 ${getPaymentStatusColor(b.status === 'CANCELLED' ? 'REFUNDED' : 'COMPLETED')}`}>
+   425→                                  {b.status === 'CANCELLED' ? 'Cancelled' : 'Completed'}
+   426→                                </Badge>
+   427→                              </div>
+   428→                              <p className="text-xs text-muted-foreground truncate">
+   429→                                {b.pg?.address}, {b.pg?.city}
+   430→                              </p>
+   431→                            </div>
+   432→                            <div className="text-xs text-muted-foreground ml-3 shrink-0">
+   433→                              {b.check_in_date ? format(parseISO(b.check_in_date), 'MMM yyyy') : 'N/A'}
+   434→                            </div>
+   435→                          </div>
+   436→                        </CardContent>
+   437→                      </Card>
+   438→                    </motion.div>
+   439→                  ))}
+   440→                </div>
+   441→              </motion.div>
+   442→            )}
+   443→          </motion.div>
+   444→        </div>
+   445→      </div>
+   446→    );
+   447→  }
+   448→
+   449→  // -----------------------------------------------------------------------
+   450→  // Main content — active stay
+   451→  // -----------------------------------------------------------------------
+   452→  return (
+   453→    <div className="min-h-screen bg-muted/50">
+   454→      <div className="max-w-3xl mx-auto px-4 py-6 space-y-6 pb-24 md:pb-6">
+   455→        <motion.div
+   456→          variants={staggerContainer}
+   457→          initial="hidden"
+   458→          animate="visible"
+   459→          className="space-y-6"
+   460→        >
+   461→          {/* ================================================================ */}
+   462→          {/* 1. CURRENT STAY CARD (Hero Section)                              */}
+   463→          {/* ================================================================ */}
+   464→          <motion.div variants={staggerItem}>
+   465→            <Card className="overflow-hidden border-0 shadow-lg">
+   466→              {/* PG Image Header */}
+   467→              {pgImage ? (
+   468→                <div className="relative h-44 sm:h-56 overflow-hidden">
+   469→                  <img
+   470→                    src={pgImage}
+   471→                    alt={pgDetails?.name || 'PG'}
+   472→                    className="w-full h-full object-cover"
+   473→                  />
+   474→                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+   475→                  <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6">
+   476→                    <div className="flex items-end justify-between gap-3">
+   477→                      <div className="flex-1 min-w-0">
+   478→                        <div className="flex items-center gap-2 mb-1">
+   479→                          <h1 className="text-xl sm:text-2xl font-bold text-white truncate">
+   480→                            {pgDetails?.name || activeBooking.pg?.name || 'Your PG'}
+   481→                          </h1>
+   482→                          {pgDetails?.is_verified && (
+   483→                            <div className="shrink-0">
+   484→                              <ShieldCheck className="size-5 text-emerald-400 drop-shadow" />
+   485→                            </div>
+   486→                          )}
+   487→                        </div>
+   488→                        <div className="flex items-center gap-1.5 text-white/80 text-sm">
+   489→                          <MapPin className="size-3.5 shrink-0" />
+   490→                          <span className="truncate">
+   491→                            {pgDetails?.address || activeBooking.pg?.address || 'Address'}, {pgDetails?.city || activeBooking.pg?.city || 'City'}
+   492→                          </span>
+   493→                        </div>
+   494→                        {pgDetails?.rating > 0 && (
+   495→                          <div className="flex items-center gap-1 mt-1.5">
+   496→                            <Star className="size-3.5 fill-amber-400 text-amber-400" />
+   497→                            <span className="text-sm font-semibold text-white">
+   498→                              {pgDetails.rating?.toFixed(1)}
+   499→                            </span>
+   500→                            <span className="text-xs text-white/60">
+   501→                              ({pgDetails.total_reviews || 0} reviews)
+   502→                            </span>
+   503→                          </div>
+   504→                        )}
+   505→                      </div>
+   506→                    </div>
+   507→                  </div>
+   508→                </div>
+   509→              ) : (
+   510→                <div className="relative h-32 sm:h-40 bg-gradient-to-br from-brand-deep to-brand-teal flex items-center justify-center">
+   511→                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
+   512→                  <div className="relative text-center">
+   513→                    <Home className="size-12 text-white/80 mx-auto mb-2" />
+   514→                    <h1 className="text-xl font-bold text-white">
+   515→                      {pgDetails?.name || activeBooking.pg?.name || 'Your PG'}
+   516→                    </h1>
+   517→                  </div>
+   518→                </div>
+   519→              )}
+   520→
+   521→              {/* Stay details */}
+   522→              <CardContent className="p-4 sm:p-6">
+   523→                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
+   524→                  <div className="flex items-center gap-2.5">
+   525→                    <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0">
+   526→                      <BedDouble className="size-4 text-brand-teal" />
+   527→                    </div>
+   528→                    <div className="min-w-0">
+   529→                      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Room / Bed</div>
+   530→                      <div className="text-sm font-semibold truncate">
+   531→                        {activeBooking.bed?.room?.room_code || 'N/A'} – Bed {activeBooking.bed?.bed_number || 'N/A'}
+   532→                      </div>
+   533→                    </div>
+   534→                  </div>
+   535→                  <div className="flex items-center gap-2.5">
+   536→                    <div className="size-9 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+   537→                      <CalendarDays className="size-4 text-amber-600" />
+   538→                    </div>
+   539→                    <div className="min-w-0">
+   540→                      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Check-in</div>
+   541→                      <div className="text-sm font-semibold truncate">
+   542→                        {activeBooking.check_in_date
+   543→                          ? format(parseISO(activeBooking.check_in_date), 'dd MMM yyyy')
+   544→                          : 'N/A'}
+   545→                      </div>
+   546→                    </div>
+   547→                  </div>
+   548→                  <div className="flex items-center gap-2.5">
+   549→                    <div className="size-9 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
+   550→                      <IndianRupee className="size-4 text-green-600" />
+   551→                    </div>
+   552→                    <div className="min-w-0">
+   553→                      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Monthly Rent</div>
+   554→                      <div className="text-sm font-semibold truncate">{formatCurrency(monthlyRent)}</div>
+   555→                    </div>
+   556→                  </div>
+   557→                  <div className="flex items-center gap-2.5">
+   558→                    <div className="size-9 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
+   559→                      <CheckCircle2 className="size-4 text-emerald-600" />
+   560→                    </div>
+   561→                    <div className="min-w-0">
+   562→                      <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Status</div>
+   563→                      <div className="text-sm font-semibold text-emerald-700">Active Stay</div>
+   564→                    </div>
+   565→                  </div>
+   566→                </div>
+   567→
+   568→                <div className="flex flex-wrap gap-2">
+   569→                  <Button
+   570→                    variant="outline"
+   571→                    size="sm"
+   572→                    onClick={handleViewPG}
+   573→                    className="gap-1.5 text-xs"
+   574→                  >
+   575→                    <Eye className="size-3.5" />
+   576→                    View PG Details
+   577→                    <ChevronRight className="size-3" />
+   578→                  </Button>
+   579→                  {pgDetails?.is_verified && (
+   580→                    <div className="flex items-center">
+   581→                      <VerificationBadge isVerified={true} compact />
+   582→                    </div>
+   583→                  )}
+   584→                </div>
+   585→              </CardContent>
+   586→            </Card>
+   587→          </motion.div>
+   588→
+   589→          {/* ================================================================ */}
+   590→          {/* 2. RENT STATUS                                                   */}
+   591→          {/* ================================================================ */}
+   592→          <motion.div variants={staggerItem}>
+   593→            <Card className="border-0 shadow-sm">
+   594→              <CardHeader className="pb-3">
+   595→                <div className="flex items-center gap-2.5">
+   596→                  <div className="size-9 rounded-lg bg-amber-500/10 flex items-center justify-center">
+   597→                    <CreditCard className="size-4.5 text-amber-600" />
+   598→                  </div>
+   599→                  <div>
+   600→                    <CardTitle className="text-base">Rent Status</CardTitle>
+   601→                    <CardDescription>
+   602→                      {format(new Date(), 'MMMM yyyy')} rent
+   603→                    </CardDescription>
+   604→                  </div>
+   605→                </div>
+   606→              </CardHeader>
+   607→              <CardContent className="pt-0">
+   608→                {currentMonthPayment ? (
+   609→                  <div className={`rounded-xl p-4 border ${
+   610→                    currentMonthPayment.status === 'COMPLETED'
+   611→                      ? 'bg-emerald-50 border-emerald-200'
+   612→                      : currentMonthPayment.status === 'PENDING' && isOverdue(currentMonthPayment.due_date, currentMonthPayment.status)
+   613→                        ? 'bg-red-50 border-red-200'
+   614→                        : 'bg-amber-50 border-amber-200'
+   615→                  }`}>
+   616→                    <div className="flex items-center justify-between mb-3">
+   617→                      <div>
+   618→                        <div className="text-sm font-semibold text-foreground">
+   619→                          {formatCurrency(currentMonthPayment.amount || monthlyRent)}
+   620→                        </div>
+   621→                        <div className="text-xs text-muted-foreground">
+   622→                          {currentMonthPayment.due_date
+   623→                            ? `Due: ${format(parseISO(currentMonthPayment.due_date), 'dd MMM yyyy')}`
+   624→                            : 'No due date set'}
+   625→                        </div>
+   626→                      </div>
+   627→                      <Badge className={getPaymentStatusColor(currentMonthPayment.status)}>
+   628→                        {isOverdue(currentMonthPayment.due_date, currentMonthPayment.status)
+   629→                          ? '⚠ Overdue'
+   630→                          : getPaymentStatusLabel(currentMonthPayment.status)}
+   631→                      </Badge>
+   632→                    </div>
+   633→                    {currentMonthPayment.status === 'COMPLETED' && (
+   634→                      <div className="flex items-center gap-1.5 text-xs text-emerald-700">
+   635→                        <CheckCircle2 className="size-3.5" />
+   636→                        <span>
+   637→                          Paid on {currentMonthPayment.paid_date
+   638→                            ? format(parseISO(currentMonthPayment.paid_date), 'dd MMM yyyy')
+   639→                            : 'N/A'}
+   640→                          {currentMonthPayment.method ? ` via ${currentMonthPayment.method}` : ''}
+   641→                        </span>
+   642→                      </div>
+   643→                    )}
+   644→                    {(currentMonthPayment.status === 'PENDING') && (
+   645→                      <Button
+   646→                        size="sm"
+   647→                        onClick={() => handlePayRent(currentMonthPayment.id)}
+   648→                        disabled={payingId === currentMonthPayment.id}
+   649→                        className={`w-full mt-1 text-white ${
+   650→                          isOverdue(currentMonthPayment.due_date, currentMonthPayment.status)
+   651→                            ? 'bg-destructive hover:bg-destructive/90'
+   652→                            : 'bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90'
+   653→                        }`}
+   654→                      >
+   655→                        {payingId === currentMonthPayment.id ? (
+   656→                          <>
+   657→                            <div className="size-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
+   658→                            Processing...
+   659→                          </>
+   660→                        ) : (
+   661→                          <>
+   662→                            <IndianRupee className="size-3.5 mr-1.5" />
+   663→                            {isOverdue(currentMonthPayment.due_date, currentMonthPayment.status) ? 'Pay Now — Urgent!' : 'Pay Now'}
+   664→                          </>
+   665→                        )}
+   666→                      </Button>
+   667→                    )}
+   668→                  </div>
+   669→                ) : (
+   670→                  <div className="rounded-xl p-4 border border-amber-200 bg-amber-50">
+   671→                    <div className="flex items-center justify-between mb-3">
+   672→                      <div>
+   673→                        <div className="text-sm font-semibold text-foreground">
+   674→                          {formatCurrency(monthlyRent)}
+   675→                        </div>
+   676→                        <div className="text-xs text-muted-foreground">
+   677→                          Due: {format(endOfMonth(new Date()), 'dd MMM yyyy')}
+   678→                        </div>
+   679→                      </div>
+   680→                      <Badge className="bg-amber-100 text-amber-800">Pending</Badge>
+   681→                    </div>
+   682→                    <Button
+   683→                      size="sm"
+   684→                      onClick={() => handlePayRent()}
+   685→                      disabled={payingId === 'current'}
+   686→                      className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   687→                    >
+   688→                      {payingId === 'current' ? (
+   689→                        <>
+   690→                          <div className="size-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
+   691→                          Processing...
+   692→                        </>
+   693→                      ) : (
+   694→                        <>
+   695→                          <IndianRupee className="size-3.5 mr-1.5" />
+   696→                          Pay Rent
+   697→                        </>
+   698→                      )}
+   699→                    </Button>
+   700→                  </div>
+   701→                )}
+   702→              </CardContent>
+   703→            </Card>
+   704→          </motion.div>
+   705→
+   706→          {/* ================================================================ */}
+   707→          {/* 3. PAYMENT HISTORY                                               */}
+   708→          {/* ================================================================ */}
+   709→          <motion.div variants={staggerItem}>
+   710→            <Card className="border-0 shadow-sm">
+   711→              <CardHeader className="pb-3">
+   712→                <div className="flex items-center gap-2.5">
+   713→                  <div className="size-9 rounded-lg bg-purple-500/10 flex items-center justify-center">
+   714→                    <FileText className="size-4.5 text-purple-600" />
+   715→                  </div>
+   716→                  <div>
+   717→                    <CardTitle className="text-base">Payment History</CardTitle>
+   718→                    <CardDescription>
+   719→                      {rentPayments.length} rent payment{rentPayments.length !== 1 ? 's' : ''} total
+   720→                    </CardDescription>
+   721→                  </div>
+   722→                </div>
+   723→              </CardHeader>
+   724→              <CardContent className="pt-0">
+   725→                {rentPayments.length === 0 ? (
+   726→                  <div className="text-center py-8">
+   727→                    <CreditCard className="size-10 text-muted-foreground/40 mx-auto mb-3" />
+   728→                    <p className="text-sm text-muted-foreground">No rent payments yet.</p>
+   729→                  </div>
+   730→                ) : (
+   731→                  <Tabs value={paymentTab} onValueChange={setPaymentTab}>
+   732→                    <TabsList className="bg-muted/50 rounded-lg mb-4 w-full">
+   733→                      <TabsTrigger value="recent" className="rounded-md flex-1 text-xs">Recent (3)</TabsTrigger>
+   734→                      <TabsTrigger value="all" className="rounded-md flex-1 text-xs">All ({rentPayments.length})</TabsTrigger>
+   735→                    </TabsList>
+   736→                    <TabsContent value="recent" className="mt-0">
+   737→                      <ScrollArea className="max-h-96">
+   738→                        <div className="space-y-3">
+   739→                          {recentPayments.map((p, i) => renderPaymentRow(p, i))}
+   740→                        </div>
+   741→                      </ScrollArea>
+   742→                    </TabsContent>
+   743→                    <TabsContent value="all" className="mt-0">
+   744→                      <ScrollArea className="max-h-96">
+   745→                        <div className="space-y-3">
+   746→                          {rentPayments.map((p, i) => renderPaymentRow(p, i))}
+   747→                        </div>
+   748→                      </ScrollArea>
+   749→                    </TabsContent>
+   750→                  </Tabs>
+   751→                )}
+   752→              </CardContent>
+   753→            </Card>
+   754→          </motion.div>
+   755→
+   756→          {/* ================================================================ */}
+   757→          {/* 4. MOVE-IN CHECKLIST                                              */}
+   758→          {/* ================================================================ */}
+   759→          <motion.div variants={staggerItem}>
+   760→            <Card className="border-0 shadow-sm">
+   761→              <CardHeader className="pb-3">
+   762→                <div className="flex items-center gap-2.5">
+   763→                  <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center">
+   764→                    <Package className="size-4.5 text-brand-teal" />
+   765→                  </div>
+   766→                  <div className="flex-1">
+   767→                    <CardTitle className="text-base">Move-In Checklist</CardTitle>
+   768→                    <CardDescription>
+   769→                      {checklistProgress}% complete — {MOVE_IN_CHECKLIST.filter((i) => checklist[i.id]).length} of {MOVE_IN_CHECKLIST.length} items
+   770→                    </CardDescription>
+   771→                  </div>
+   772→                  {checklistProgress === 100 && (
+   773→                    <Badge className="bg-emerald-100 text-emerald-800 shrink-0">
+   774→                      <CheckCircle2 className="size-3 mr-1" />
+   775→                      All Done
+   776→                    </Badge>
+   777→                  )}
+   778→                </div>
+   779→                <Progress value={checklistProgress} className="h-2 mt-3" />
+   780→              </CardHeader>
+   781→              <CardContent className="pt-0">
+   782→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   783→                  {MOVE_IN_CHECKLIST.map((item) => (
+   784→                    <label
+   785→                      key={item.id}
+   786→                      className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+   787→                        checklist[item.id]
+   788→                          ? 'bg-brand-teal/5 border-brand-teal/20'
+   789→                          : 'bg-card border-transparent hover:bg-muted/50'
+   790→                      }`}
+   791→                    >
+   792→                      <Checkbox
+   793→                        checked={!!checklist[item.id]}
+   794→                        onCheckedChange={(checked) => handleChecklistToggle(item.id, !!checked)}
+   795→                        className="data-[state=checked]:bg-brand-teal data-[state=checked]:border-brand-teal"
+   796→                      />
+   797→                      <item.icon className={`size-4 shrink-0 ${checklist[item.id] ? 'text-brand-teal' : 'text-muted-foreground'}`} />
+   798→                      <span className={`text-sm transition-colors ${checklist[item.id] ? 'text-foreground font-medium line-through decoration-brand-teal/40' : 'text-foreground/80'}`}>
+   799→                        {item.label}
+   800→                      </span>
+   801→                    </label>
+   802→                  ))}
+   803→                </div>
+   804→              </CardContent>
+   805→            </Card>
+   806→          </motion.div>
+   807→
+   808→          {/* ================================================================ */}
+   809→          {/* 5. IMPORTANT CONTACTS                                            */}
+   810→          {/* ================================================================ */}
+   811→          <motion.div variants={staggerItem}>
+   812→            <Card className="border-0 shadow-sm">
+   813→              <CardHeader className="pb-3">
+   814→                <div className="flex items-center gap-2.5">
+   815→                  <div className="size-9 rounded-lg bg-green-500/10 flex items-center justify-center">
+   816→                    <Phone className="size-4.5 text-green-600" />
+   817→                  </div>
+   818→                  <div>
+   819→                    <CardTitle className="text-base">Important Contacts</CardTitle>
+   820→                    <CardDescription>Reach your PG owner & manager</CardDescription>
+   821→                  </div>
+   822→                </div>
+   823→              </CardHeader>
+   824→              <CardContent className="pt-0">
+   825→                {ownerInfo ? (
+   826→                  <div className="space-y-4">
+   827→                    <div className="flex items-center gap-3 p-3 rounded-xl bg-card border">
+   828→                      <div className="size-11 rounded-full bg-brand-teal/10 flex items-center justify-center shrink-0">
+   829→                        <User className="size-5 text-brand-teal" />
+   830→                      </div>
+   831→                      <div className="flex-1 min-w-0">
+   832→                        <div className="text-sm font-semibold text-foreground truncate">
+   833→                          {ownerInfo.name || 'PG Owner'}
+   834→                        </div>
+   835→                        {ownerInfo.phone && (
+   836→                          <div className="text-xs text-muted-foreground">{ownerInfo.phone}</div>
+   837→                        )}
+   838→                        {ownerInfo.email && (
+   839→                          <div className="text-xs text-muted-foreground truncate">{ownerInfo.email}</div>
+   840→                        )}
+   841→                      </div>
+   842→                    </div>
+   843→                    <div className="flex gap-2">
+   844→                      {ownerInfo.phone && (
+   845→                        <>
+   846→                          <Button
+   847→                            variant="outline"
+   848→                            size="sm"
+   849→                            className="flex-1 gap-1.5 text-xs"
+   850→                            asChild
+   851→                          >
+   852→                            <a href={`tel:${ownerInfo.phone}`}>
+   853→                              <Phone className="size-3.5 text-green-600" />
+   854→                              Call Owner
+   855→                            </a>
+   856→                          </Button>
+   857→                          <Button
+   858→                            variant="outline"
+   859→                            size="sm"
+   860→                            className="flex-1 gap-1.5 text-xs"
+   861→                            asChild
+   862→                          >
+   863→                            <a
+   864→                              href={`https://wa.me/${ownerInfo.phone.replace(/[^0-9]/g, '')}`}
+   865→                              target="_blank"
+   866→                              rel="noopener noreferrer"
+   867→                            >
+   868→                              <MessageCircle className="size-3.5 text-green-600" />
+   869→                              WhatsApp
+   870→                            </a>
+   871→                          </Button>
+   872→                        </>
+   873→                      )}
+   874→                    </div>
+   875→                  </div>
+   876→                ) : (
+   877→                  <div className="text-center py-6">
+   878→                    <Phone className="size-10 text-muted-foreground/40 mx-auto mb-2" />
+   879→                    <p className="text-sm text-muted-foreground">Owner contact not available.</p>
+   880→                  </div>
+   881→                )}
+   882→              </CardContent>
+   883→            </Card>
+   884→          </motion.div>
+   885→
+   886→          {/* ================================================================ */}
+   887→          {/* 6. HOUSE RULES                                                   */}
+   888→          {/* ================================================================ */}
+   889→          <motion.div variants={staggerItem}>
+   890→            <Card className="border-0 shadow-sm">
+   891→              <CardHeader className="pb-3">
+   892→                <button
+   893→                  className="flex items-center justify-between w-full text-left"
+   894→                  onClick={() => setRulesExpanded(!rulesExpanded)}
+   895→                >
+   896→                  <div className="flex items-center gap-2.5">
+   897→                    <div className="size-9 rounded-lg bg-orange-500/10 flex items-center justify-center">
+   898→                      <FileText className="size-4.5 text-orange-600" />
+   899→                    </div>
+   900→                    <div>
+   901→                      <CardTitle className="text-base">House Rules</CardTitle>
+   902→                      <CardDescription>
+   903→                        {houseRules.length} rules to follow
+   904→                      </CardDescription>
+   905→                    </div>
+   906→                  </div>
+   907→                  {rulesExpanded ? (
+   908→                    <ChevronUp className="size-5 text-muted-foreground" />
+   909→                  ) : (
+   910→                    <ChevronDown className="size-5 text-muted-foreground" />
+   911→                  )}
+   912→                </button>
+   913→              </CardHeader>
+   914→              <AnimatePresence>
+   915→                {rulesExpanded && (
+   916→                  <motion.div
+   917→                    initial={{ height: 0, opacity: 0 }}
+   918→                    animate={{ height: 'auto', opacity: 1 }}
+   919→                    exit={{ height: 0, opacity: 0 }}
+   920→                    transition={{ duration: 0.25 }}
+   921→                  >
+   922→                    <CardContent className="pt-0 pb-4">
+   923→                      <ScrollArea className="max-h-72">
+   924→                        <div className="space-y-3">
+   925→                          {houseRules.map((rule, i) => (
+   926→                            <div key={i} className="flex gap-3 items-start">
+   927→                              <div className="size-5 rounded-full bg-orange-100 flex items-center justify-center shrink-0 mt-0.5">
+   928→                                <span className="text-[10px] font-bold text-orange-700">{i + 1}</span>
+   929→                              </div>
+   930→                              <p className="text-sm text-foreground/80 leading-relaxed">{rule}</p>
+   931→                            </div>
+   932→                          ))}
+   933→                        </div>
+   934→                      </ScrollArea>
+   935→                    </CardContent>
+   936→                  </motion.div>
+   937→                )}
+   938→              </AnimatePresence>
+   939→            </Card>
+   940→          </motion.div>
+   941→
+   942→          {/* ================================================================ */}
+   943→          {/* 7. MOVE-OUT REQUEST                                              */}
+   944→          {/* ================================================================ */}
+   945→          <motion.div variants={staggerItem}>
+   946→            <Dialog open={moveOutOpen} onOpenChange={setMoveOutOpen}>
+   947→              <DialogTrigger asChild>
+   948→                <Button
+   949→                  variant="outline"
+   950→                  className="w-full h-12 border-destructive/20 text-destructive hover:bg-destructive/5 hover:text-destructive gap-2"
+   951→                >
+   952→                  <LogOut className="size-4" />
+   953→                  Request Move-Out
+   954→                </Button>
+   955→              </DialogTrigger>
+   956→              <DialogContent className="sm:max-w-md">
+   957→                <DialogHeader>
+   958→                  <DialogTitle className="flex items-center gap-2">
+   959→                    <LogOut className="size-5 text-destructive" />
+   960→                    Request Move-Out
+   961→                  </DialogTitle>
+   962→                  <DialogDescription>
+   963→                    Submitting a move-out request will notify your PG owner. Your booking will be cancelled.
+   964→                  </DialogDescription>
+   965→                </DialogHeader>
+   966→                <div className="space-y-4 py-2">
+   967→                  <div className="space-y-2">
+   968→                    <Label htmlFor="moveOutDate">Move-out Date</Label>
+   969→                    <input
+   970→                      id="moveOutDate"
+   971→                      type="date"
+   972→                      value={moveOutDate}
+   973→                      min={format(new Date(), 'yyyy-MM-dd')}
+   974→                      onChange={(e) => setMoveOutDate(e.target.value)}
+   975→                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+   976→                    />
+   977→                  </div>
+   978→                  <div className="space-y-2">
+   979→                    <Label htmlFor="moveOutReason">Reason (optional)</Label>
+   980→                    <Textarea
+   981→                      id="moveOutReason"
+   982→                      placeholder="Let us know why you're moving out..."
+   983→                      value={moveOutReason}
+   984→                      onChange={(e) => setMoveOutReason(e.target.value)}
+   985→                      rows={3}
+   986→                    />
+   987→                  </div>
+   988→                </div>
+   989→                <DialogFooter className="flex gap-2 sm:gap-0">
+   990→                  <Button
+   991→                    variant="outline"
+   992→                    onClick={() => setMoveOutOpen(false)}
+   993→                    className="flex-1 sm:flex-none"
+   994→                  >
+   995→                    Cancel
+   996→                  </Button>
+   997→                  <Button
+   998→                    variant="destructive"
+   999→                    onClick={handleMoveOut}
+  1000→                    disabled={movingOut || !moveOutDate}
+  1001→                    className="flex-1 sm:flex-none"
+  1002→                  >
+  1003→                    {movingOut ? (
+  1004→                      <>
+  1005→                        <div className="size-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin mr-2" />
+  1006→                        Submitting...
+  1007→                      </>
+  1008→                    ) : (
+  1009→                      <>
+  1010→                        <LogOut className="size-3.5 mr-1.5" />
+  1011→                        Confirm Move-Out
+  1012→                      </>
+  1013→                    )}
+  1014→                  </Button>
+  1015→                </DialogFooter>
+  1016→              </DialogContent>
+  1017→            </Dialog>
+  1018→          </motion.div>
+  1019→
+  1020→          {/* Stay duration badge */}
+  1021→          <motion.div variants={staggerItem} className="text-center">
+  1022→            <p className="text-xs text-muted-foreground">
+  1023→              {activeBooking.check_in_date && (
+  1024→                <>
+  1025→                  Staying since {format(parseISO(activeBooking.check_in_date), 'dd MMM yyyy')}
+  1026→                  {' · '}
+  1027→                  {formatDistanceToNow(parseISO(activeBooking.check_in_date), { addSuffix: true })}
+  1028→                </>
+  1029→              )}
+  1030→            </p>
+  1031→          </motion.div>
+  1032→        </motion.div>
+  1033→
+  1034→        {/* ================================================================== */}
+  1035→        {/* RECEIPT DIALOG                                                     */}
+  1036→        {/* ================================================================== */}
+  1037→        <Dialog open={receiptOpen} onOpenChange={setReceiptOpen}>
+  1038→          <DialogContent className="sm:max-w-md">
+  1039→            <DialogHeader>
+  1040→              <DialogTitle className="flex items-center gap-2">
+  1041→                <FileText className="size-5 text-brand-teal" />
+  1042→                Payment Receipt
+  1043→              </DialogTitle>
+  1044→            </DialogHeader>
+  1045→            {selectedPayment && (
+  1046→              <div className="space-y-4">
+  1047→                <div className="border rounded-xl p-5 space-y-3 bg-muted/30">
+  1048→                  <div className="text-center border-b pb-3">
+  1049→                    <div className="text-lg font-bold text-brand-deep">StayEg</div>
+  1050→                    <div className="text-xs text-muted-foreground">Payment Receipt</div>
+  1051→                  </div>
+  1052→                  <div className="space-y-2 text-sm">
+  1053→                    <div className="flex justify-between">
+  1054→                      <span className="text-muted-foreground">Receipt No.</span>
+  1055→                      <span className="font-mono font-medium">{selectedPayment.id?.slice(0, 8).toUpperCase()}</span>
+  1056→                    </div>
+  1057→                    <Separator />
+  1058→                    <div className="flex justify-between">
+  1059→                      <span className="text-muted-foreground">PG Name</span>
+  1060→                      <span className="font-medium">{selectedPayment.pg?.name || pgDetails?.name || 'N/A'}</span>
+  1061→                    </div>
+  1062→                    <div className="flex justify-between">
+  1063→                      <span className="text-muted-foreground">Tenant</span>
+  1064→                      <span className="font-medium">{currentUser?.name}</span>
+  1065→                    </div>
+  1066→                    <div className="flex justify-between">
+  1067→                      <span className="text-muted-foreground">Payment Type</span>
+  1068→                      <span className="font-medium">{selectedPayment.type || 'RENT'}</span>
+  1069→                    </div>
+  1070→                    <div className="flex justify-between">
+  1071→                      <span className="text-muted-foreground">Amount</span>
+  1072→                      <span className="font-bold text-lg text-foreground">{formatCurrency(selectedPayment.amount)}</span>
+  1073→                    </div>
+  1074→                    <div className="flex justify-between">
+  1075→                      <span className="text-muted-foreground">Status</span>
+  1076→                      <Badge className={getPaymentStatusColor(selectedPayment.status)}>
+  1077→                        {getPaymentStatusLabel(selectedPayment.status)}
+  1078→                      </Badge>
+  1079→                    </div>
+  1080→                    <Separator />
+  1081→                    <div className="flex justify-between">
+  1082→                      <span className="text-muted-foreground">Paid On</span>
+  1083→                      <span className="font-medium">
+  1084→                        {selectedPayment.paid_date
+  1085→                          ? format(parseISO(selectedPayment.paid_date), 'dd MMM yyyy, hh:mm a')
+  1086→                          : 'N/A'}
+  1087→                      </span>
+  1088→                    </div>
+  1089→                    {selectedPayment.method && (
+  1090→                      <div className="flex justify-between">
+  1091→                        <span className="text-muted-foreground">Method</span>
+  1092→                        <span className="font-medium">{selectedPayment.method}</span>
+  1093→                      </div>
+  1094→                    )}
+  1095→                    {selectedPayment.due_date && (
+  1096→                      <div className="flex justify-between">
+  1097→                        <span className="text-muted-foreground">Due Date</span>
+  1098→                        <span className="font-medium">{format(parseISO(selectedPayment.due_date), 'dd MMM yyyy')}</span>
+  1099→                      </div>
+  1100→                    )}
+  1101→                  </div>
+  1102→                  <div className="text-center pt-2 border-t">
+  1103→                    <p className="text-[10px] text-muted-foreground">
+  1104→                      Generated on {format(new Date(), 'dd MMM yyyy, hh:mm a')} · StayEg Platform
+  1105→                    </p>
+  1106→                  </div>
+  1107→                </div>
+  1108→              </div>
+  1109→            )}
+  1110→            <DialogFooter>
+  1111→              <Button variant="outline" onClick={() => setReceiptOpen(false)}>
+  1112→                Close
+  1113→              </Button>
+  1114→            </DialogFooter>
+  1115→          </DialogContent>
+  1116→        </Dialog>
+  1117→      </div>
+  1118→    </div>
+  1119→  );
+  1120→
+  1121→  // -----------------------------------------------------------------------
+  1122→  // Payment row renderer
+  1123→  // -----------------------------------------------------------------------
+  1124→  function renderPaymentRow(payment: any, index: number) {
+  1125→    const overdue = isOverdue(payment.due_date, payment.status);
+  1126→    const createdDate = payment.created_at
+  1127→      ? format(parseISO(payment.created_at), 'MMM yyyy')
+  1128→      : payment.paid_date
+  1129→        ? format(parseISO(payment.paid_date), 'MMM yyyy')
+  1130→        : payment.due_date
+  1131→          ? format(parseISO(payment.due_date), 'MMM yyyy')
+  1132→          : 'N/A';
+  1133→
+  1134→    return (
+  1135→      <motion.div
+  1136→        key={payment.id}
+  1137→        variants={staggerItem}
+  1138→        initial="hidden"
+  1139→        animate="visible"
+  1140→        transition={{ delay: index * 0.05 }}
+  1141→        className="flex items-center gap-3 p-3 rounded-xl bg-card border hover:shadow-sm transition-shadow"
+  1142→      >
+  1143→        <div className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${
+  1144→          payment.status === 'COMPLETED'
+  1145→            ? 'bg-emerald-100'
+  1146→            : overdue
+  1147→              ? 'bg-red-100'
+  1148→              : 'bg-amber-100'
+  1149→        }`}>
+  1150→          {payment.status === 'COMPLETED' ? (
+  1151→            <CheckCircle2 className="size-4 text-emerald-600" />
+  1152→          ) : overdue ? (
+  1153→            <AlertTriangle className="size-4 text-red-600" />
+  1154→          ) : (
+  1155→            <Clock className="size-4 text-amber-600" />
+  1156→          )}
+  1157→        </div>
+  1158→        <div className="flex-1 min-w-0">
+  1159→          <div className="flex items-center gap-2 mb-0.5">
+  1160→            <span className="text-sm font-medium text-foreground">{createdDate}</span>
+  1161→            <Badge className={`text-[10px] px-1.5 py-0 ${getPaymentStatusColor(payment.status)}`}>
+  1162→              {overdue ? 'Overdue' : getPaymentStatusLabel(payment.status)}
+  1163→            </Badge>
+  1164→          </div>
+  1165→          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+  1166→            <span>{formatCurrency(payment.amount)}</span>
+  1167→            {payment.method && <span>· {payment.method}</span>}
+  1168→            {payment.paid_date && payment.status === 'COMPLETED' && (
+  1169→              <span>· {format(parseISO(payment.paid_date), 'dd MMM')}</span>
+  1170→            )}
+  1171→          </div>
+  1172→        </div>
+  1173→        <Button
+  1174→          variant="ghost"
+  1175→          size="icon"
+  1176→          className="size-8 shrink-0"
+  1177→          onClick={() => handleShowReceipt(payment)}
+  1178→        >
+  1179→          <Download className="size-3.5 text-muted-foreground" />
+  1180→        </Button>
+  1181→      </motion.div>
+  1182→    );
+  1183→  }
+  1184→}
+  1185→
