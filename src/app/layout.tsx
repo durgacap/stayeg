@@ -18,9 +18,13 @@ const geistMono = Geist_Mono({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 5,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
-  themeColor: "#1D4ED8",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#0E7490" },
+    { media: "(prefers-color-scheme: dark)", color: "#0E7490" },
+  ],
 };
 
 const SITE_URL = "https://stayeg.in";
@@ -108,7 +112,12 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "StayEg",
-    startupImage: "/icon.svg",
+    startupImage: "/icon-512.png",
+  },
+  formatDetection: {
+    telephone: true,
+    email: true,
+    address: true,
   },
   verification: {
     google: "",
