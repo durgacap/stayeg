@@ -1,31 +1,111 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Building2, Phone, User as UserIcon, Lock, Eye, EyeOff, ArrowRight,
-  Shield, ShieldCheck, Users, LogIn, ArrowLeft, Mail, AlertCircle,
+  Building2, Phone, User as UserIcon, ArrowRight,
+  Shield, Users, LogIn, ArrowLeft, Mail, AlertCircle,
+  Wrench, ChevronRight, Timer, RefreshCw, Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
-import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from '@/components/ui/input-otp';
+import {
+  InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator,
+} from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
 import type { UserRole, User } from '@/lib/types';
 
+/* ───────── gradient button (outside render) ───────── */
+function GradientButton({
+  onClick,
+  disabled,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <motion.button
+      whileTap={{ scale: 0.97 }}
+      onClick={onClick}
+      disabled={disabled}
+      className="w-full h-12 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold rounded-2xl shadow-lg shadow-brand-teal/25 transition-all flex items-center justify-center gap-2 text-base"
+    >
+      {children}
+    </motion.button>
+  );
+}
+
+/* ───────── animation presets ───────── */
 const fadeInUp = {
-  initial: { opacity: 0, y: 20 },
+  initial: { opacity: 0, y: 24 },
   animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -10 },
-  transition: { duration: 0.3, ease: 'easeOut' as const },
+  exit: { opacity: 0, y: -12 },
+  transition: { duration: 0.35, ease: [0.25, 0.46, 0.45, 0.94] as const },
 };
 
+const stagger = {
+  animate: { transition: { staggerChildren: 0.06 } },
+};
+
+const staggerChild = {
+  initial: { opacity: 0, y: 12 },
+  animate: { opacity: 1, y: 0 },
+};
+
+/* ───────── role definitions ───────── */
+const ROLES = [
+  {
+    role: 'TENANT' as UserRole,
+    label: 'Tenant',
+    desc: 'Find & book PGs',
+    icon: UserIcon,
+    gradient: 'from-emerald-500 to-teal-600',
+    bg: 'bg-emerald-500/10',
+    border: 'border-emerald-500',
+  },
+  {
+    role: 'OWNER' as UserRole,
+    label: 'PG Owner',
+    desc: 'Manage your PGs',
+    icon: Building2,
+    gradient: 'from-orange-500 to-amber-600',
+    bg: 'bg-orange-500/10',
+    border: 'border-orange-500',
+  },
+  {
+    role: 'VENDOR' as UserRole,
+    label: 'Vendor',
+    desc: 'Offer services',
+    icon: Wrench,
+    gradient: 'from-violet-500 to-purple-600',
+    bg: 'bg-violet-500/10',
+    border: 'border-violet-500',
+  },
+];
+
+/* ───────── spinner component ───────── */
+function Spinner() {
+  return (
+    <motion.div
+      animate={{ rotate: 360 }}
+      transition={{ repeat: Infinity, duration: 0.8, ease: 'linear' }}
+      className="size-5 border-2 border-white/30 border-t-white rounded-full"
+    />
+  );
+}
+
+/* ═══════════════════════════════════════
+   LOGIN PAGE
+   ═══════════════════════════════════════ */
 export default function LoginPage() {
   const { login, setCurrentView, goBack, showToast } = useAppStore();
 
+  /* ── state ── */
   const [selectedRole, setSelectedRole] = useState<UserRole>('TENANT');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -34,16 +114,36 @@ export default function LoginPage() {
   const [demoOTPCode, setDemoOTPCode] = useState('');
   const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('email');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  /** Email login — calls POST /api/auth/login */
+  /* ── resend countdown timer ── */
+  useEffect(() => {
+    if (resendCountdown > 0) {
+      countdownRef.current = setInterval(() => {
+        setResendCountdown((c) => {
+          if (c <= 1) {
+            if (countdownRef.current) clearInterval(countdownRef.current);
+            return 0;
+          }
+          return c - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (countdownRef.current) clearInterval(countdownRef.current);
+    };
+  }, [resendCountdown]);
+
+  /* ────────────────────────────────────────
+     Email login — POST /api/auth/login
+     ──────────────────────────────────────── */
   const handleEmailLogin = async () => {
     if (!email || !email.includes('@')) {
       showToast('Please enter a valid email address');
       return;
     }
-
     setIsSubmitting(true);
-
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -53,7 +153,6 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok && data.user && data.token) {
-        // Check if OWNER account is pending approval
         if (data.user.role === 'OWNER' && !data.user.is_approved) {
           showToast('Your PG Owner account is pending approval. Please wait for admin verification.');
           setIsSubmitting(false);
@@ -64,27 +163,58 @@ export default function LoginPage() {
         setIsSubmitting(false);
         return;
       }
-
       if (data.code === 'USER_NOT_FOUND') {
         showToast('No account found with this email. Please sign up.');
         setIsSubmitting(false);
         return;
       }
-
       if (data.error) {
         showToast(data.error);
-        setIsSubmitting(false);
-        return;
       }
-    } catch (err) {
-      console.error('Login error:', err);
+    } catch {
       showToast('Network error. Please check your connection.');
     }
-
     setIsSubmitting(false);
   };
 
-  /** Phone OTP — Step 1: Send OTP */
+  /* ────────────────────────────────────────
+     Email OTP — Step 1: Send OTP
+     ──────────────────────────────────────── */
+  const handleSendEmailOTP = async () => {
+    if (!email || !email.includes('@')) {
+      showToast('Please enter a valid email address');
+      return;
+    }
+    setIsSubmitting(true);
+    setDemoOTPCode('');
+    try {
+      const res = await fetch('/api/auth/otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send', email, role: selectedRole }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setShowOTP(true);
+        setResendCountdown(30);
+        if (data.data?.demoOTP) {
+          setDemoOTPCode(data.data.demoOTP);
+          showToast('OTP sent! Demo code: ' + data.data.demoOTP);
+        } else {
+          showToast('OTP sent to ' + email);
+        }
+      } else {
+        showToast(data.error || 'Failed to send OTP');
+      }
+    } catch {
+      showToast('Failed to send OTP. Please try again.');
+    }
+    setIsSubmitting(false);
+  };
+
+  /* ────────────────────────────────────────
+     Phone OTP — Step 1: Send OTP
+     ──────────────────────────────────────── */
   const handleSendOTP = async () => {
     if (phone.length < 10) {
       showToast('Please enter a valid phone number');
@@ -99,9 +229,9 @@ export default function LoginPage() {
         body: JSON.stringify({ action: 'send', phone, role: selectedRole }),
       });
       const data = await res.json();
-
       if (res.ok && data.success) {
         setShowOTP(true);
+        setResendCountdown(30);
         if (data.data?.demoOTP) {
           setDemoOTPCode(data.data.demoOTP);
           showToast('OTP sent! Demo code: ' + data.data.demoOTP);
@@ -117,19 +247,28 @@ export default function LoginPage() {
     setIsSubmitting(false);
   };
 
-  /** Phone OTP — Step 2: Verify OTP */
+  /* ────────────────────────────────────────
+     OTP — Step 2: Verify
+     ──────────────────────────────────────── */
   const handleVerifyOTP = async () => {
     if (otp.length !== 6) {
       showToast('Please enter the 6-digit OTP');
       return;
     }
     setIsSubmitting(true);
-
     try {
+      const payload: Record<string, string> = {
+        action: 'verify',
+        otp,
+        role: selectedRole,
+      };
+      if (loginMethod === 'phone') payload.phone = phone;
+      else payload.email = email;
+
       const res = await fetch('/api/auth/otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'verify', phone, otp, role: selectedRole }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
 
@@ -147,39 +286,35 @@ export default function LoginPage() {
         setIsSubmitting(false);
         return;
       }
-
-      if (data.data?.phoneVerified) {
-        showToast('Phone verified! Please complete your registration.');
+      if (data.data?.phoneVerified || data.data?.emailVerified) {
+        showToast('Verified! Please complete your registration.');
         setCurrentView('SIGNUP');
         setIsSubmitting(false);
         return;
       }
-
       if (data.error) {
         showToast(data.error);
-        setIsSubmitting(false);
-        return;
       }
     } catch {
       showToast('Verification failed. Please try again.');
     }
-
     setIsSubmitting(false);
   };
 
-  /** Quick Demo Login — creates demo user directly for instant access */
+  /* ────────────────────────────────────────
+     Resend OTP
+     ──────────────────────────────────────── */
+  const handleResendOTP = () => {
+    if (resendCountdown > 0) return;
+    if (loginMethod === 'phone') handleSendOTP();
+    else handleSendEmailOTP();
+  };
+
+  /* ────────────────────────────────────────
+     Quick Demo Login — creates demo user directly
+     ──────────────────────────────────────── */
   const handleDemoLogin = (role: UserRole) => {
     const demoUsers: Record<string, User> = {
-      OWNER: {
-        id: 'owner-demo',
-        name: 'Rajesh Kumar',
-        email: 'rajesh@stayeg.in',
-        phone: '+919876543210',
-        role: 'OWNER',
-        isVerified: true,
-        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Rajesh',
-        createdAt: new Date().toISOString(),
-      },
       TENANT: {
         id: 'tenant-demo',
         name: 'Vikram Singh',
@@ -188,6 +323,16 @@ export default function LoginPage() {
         role: 'TENANT',
         isVerified: true,
         avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Vikram',
+        createdAt: new Date().toISOString(),
+      },
+      OWNER: {
+        id: 'owner-demo',
+        name: 'Rajesh Kumar',
+        email: 'rajesh@stayeg.in',
+        phone: '+919876543210',
+        role: 'OWNER',
+        isVerified: true,
+        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Rajesh',
         createdAt: new Date().toISOString(),
       },
       VENDOR: {
@@ -210,370 +355,501 @@ export default function LoginPage() {
     }
   };
 
-  const handleGuestContinue = () => {
-    setCurrentView('LANDING');
-    showToast('Browsing as guest. Sign in later to book!');
-  };
-
-  const handleSocialLogin = (provider: string) => {
-    showToast(provider + ' login coming soon!');
-  };
-
+  /* ═══════════════════════════════════════
+     RENDER
+     ═══════════════════════════════════════ */
   return (
-    <div className="min-h-[calc(100vh-64px)] flex items-center justify-center px-4 py-8 bg-gradient-to-br from-brand-deep/5 via-brand-teal/8 to-background">
-      <motion.div
-        className="w-full max-w-md"
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.4, ease: 'easeOut' }}
-      >
-        {/* Back button */}
-        <button
+    <div className="min-h-screen flex flex-col bg-gradient-to-b from-brand-deep/[0.03] via-brand-teal/[0.06] to-background">
+      {/* ── Top Bar ── */}
+      <div className="flex items-center px-4 pt-4 pb-2">
+        <motion.button
+          whileTap={{ scale: 0.9 }}
           onClick={() => goBack()}
-          className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 font-medium"
+          className="flex items-center justify-center size-11 rounded-xl hover:bg-muted active:bg-muted/80 transition-colors"
+          aria-label="Go back"
         >
-          <ArrowLeft className="size-4" />
-          Back
-        </button>
+          <ArrowLeft className="size-5 text-foreground" />
+        </motion.button>
+      </div>
 
-        {/* Branding */}
-        <motion.div
-          className="text-center mb-6"
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <div className="inline-flex items-center justify-center size-14 bg-gradient-to-br from-brand-deep to-brand-teal rounded-2xl shadow-lg shadow-brand-teal/20 mb-3">
-            <Building2 className="size-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-foreground">
-            Welcome to <span className="text-brand-teal">StayEg</span>
-          </h1>
-          <p className="text-muted-foreground text-sm mt-1">Your trusted PG finding companion</p>
-        </motion.div>
+      {/* ── Scrollable Content ── */}
+      <div className="flex-1 overflow-y-auto px-5 pb-8">
+        <div className="max-w-md mx-auto w-full">
+          {/* ── Branding ── */}
+          <motion.div
+            className="mb-6"
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: 'easeOut' }}
+          >
+            <div className="flex items-center gap-2.5 mb-1">
+              <div className="flex items-center justify-center size-9 bg-gradient-to-br from-brand-deep to-brand-teal rounded-xl shadow-md shadow-brand-teal/20">
+                <Building2 className="size-4.5 text-white" />
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight">
+                <span className="text-brand-teal">Stay</span>
+                <span className="text-foreground">Eg</span>
+              </h1>
+            </div>
+            <p className="text-muted-foreground text-sm ml-[46px]">
+              Find your perfect PG stay
+            </p>
+          </motion.div>
 
-        {/* Main Card */}
-        <Card className="shadow-xl shadow-brand-teal/10 border border-border bg-card">
-          <CardContent className="p-6">
-            <AnimatePresence mode="wait">
-              {!showOTP ? (
-                <motion.div key="login-form" {...fadeInUp}>
-                  {/* Quick Demo Login */}
-                  <div className="mb-5">
-                    <p className="text-xs font-medium text-muted-foreground mb-2.5 text-center">Quick Login (Demo)</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { role: 'TENANT' as UserRole, label: 'Tenant', icon: UserIcon, color: 'from-emerald-500 to-teal-500' },
-                        { role: 'OWNER' as UserRole, label: 'PG Owner', icon: Building2, color: 'from-orange-500 to-amber-500' },
-                        { role: 'VENDOR' as UserRole, label: 'Vendor', icon: Shield, color: 'from-slate-500 to-gray-500' },
-                      ]).map((demo) => (
-                        <Button
-                          key={demo.role}
-                          variant="outline"
-                          onClick={() => handleDemoLogin(demo.role)}
-                          disabled={isSubmitting}
-                          className="flex flex-col items-center gap-1.5 h-auto py-3 border-border hover:bg-muted transition-all"
-                        >
-                          <div className={`size-8 rounded-lg bg-gradient-to-br ${demo.color} flex items-center justify-center`}>
-                            <demo.icon className="size-4 text-white" />
-                          </div>
-                          <span className="text-xs font-medium">{demo.label}</span>
-                        </Button>
-                      ))}
+          {/* ── Role Selection ── */}
+          <motion.div
+            className="mb-6"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.1 }}
+          >
+            <p className="text-xs font-medium text-muted-foreground mb-2.5 uppercase tracking-wider">
+              I am a
+            </p>
+            <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory scrollbar-none">
+              {ROLES.map((r) => {
+                const isActive = selectedRole === r.role;
+                return (
+                  <motion.button
+                    key={r.role}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setSelectedRole(r.role)}
+                    className={`snap-start flex-shrink-0 flex items-center gap-3 px-4 py-3 rounded-2xl border-2 transition-all duration-200 min-w-[140px] ${
+                      isActive
+                        ? 'border-brand-teal bg-brand-teal/8 shadow-sm shadow-brand-teal/10'
+                        : 'border-transparent bg-muted/50 hover:bg-muted'
+                    }`}
+                  >
+                    <div
+                      className={`flex items-center justify-center size-10 rounded-xl bg-gradient-to-br ${r.gradient} shadow-sm`}
+                    >
+                      <r.icon className="size-5 text-white" />
                     </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 mb-5">
-                    <Separator className="flex-1" />
-                    <span className="text-xs text-muted-foreground font-medium">or sign in with</span>
-                    <Separator className="flex-1" />
-                  </div>
-
-                  {/* Login Method Toggle */}
-                  <div className="flex bg-muted rounded-lg p-0.5 mb-5">
-                    <button
-                      onClick={() => setLoginMethod('email')}
-                      className={`flex-1 py-2 rounded-md text-xs font-medium transition-all ${
-                        loginMethod === 'email'
-                          ? 'bg-card text-brand-teal shadow-sm'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <Mail className="size-3.5 inline mr-1" />
-                      Email
-                    </button>
-                    <button
-                      onClick={() => setLoginMethod('phone')}
-                      className={`flex-1 py-2 rounded-md text-xs font-medium transition-all ${
-                        loginMethod === 'phone'
-                          ? 'bg-card text-brand-teal shadow-sm'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      <Phone className="size-3.5 inline mr-1" />
-                      Phone OTP
-                    </button>
-                  </div>
-
-                  <AnimatePresence mode="wait">
-                    {loginMethod === 'email' ? (
-                      <motion.div key="email-login" {...fadeInUp}>
-                        <div className="space-y-2 mb-4">
-                          <Label htmlFor="email" className="text-sm font-medium text-foreground">
-                            Email Address
-                          </Label>
-                          <div className="relative">
-                            <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                            <Input
-                              id="email"
-                              type="email"
-                              placeholder="you@example.com"
-                              value={email}
-                              onChange={(e) => setEmail(e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && handleEmailLogin()}
-                              className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
-                            />
-                          </div>
-                          <p className="text-[11px] text-muted-foreground">
-                            Enter your registered email to sign in
-                          </p>
-                        </div>
-
-                        <Button
-                          onClick={handleEmailLogin}
-                          disabled={isSubmitting}
-                          className="w-full h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
-                        >
-                          {isSubmitting ? (
-                            <motion.div
-                              animate={{ rotate: 360 }}
-                              transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                              className="size-5 border-2 border-white/30 border-t-white rounded-full"
-                            />
-                          ) : (
-                            <>
-                              <LogIn className="size-4 mr-2" />
-                              Sign In
-                            </>
-                          )}
-                        </Button>
-                      </motion.div>
-                    ) : (
-                      <motion.div key="phone-login" {...fadeInUp}>
-                        <div className="space-y-2 mb-4">
-                          <Label htmlFor="phone" className="text-sm font-medium text-foreground">
-                            Phone Number
-                          </Label>
-                          <div className="relative">
-                            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                            <Input
-                              id="phone"
-                              type="tel"
-                              placeholder="+91 98765 43210"
-                              value={phone}
-                              onChange={(e) => setPhone(e.target.value)}
-                              className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
-                            />
-                          </div>
-                          <p className="text-[11px] text-muted-foreground">
-                            Demo OTP will be shown on screen after sending
-                          </p>
-                        </div>
-
-                        <Button
-                          onClick={handleSendOTP}
-                          disabled={isSubmitting}
-                          className="w-full h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
-                        >
-                          {isSubmitting ? (
-                            <motion.div
-                              animate={{ rotate: 360 }}
-                              transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                              className="size-5 border-2 border-white/30 border-t-white rounded-full"
-                            />
-                          ) : (
-                            <>
-                              Send OTP
-                              <ArrowRight className="size-4 ml-2" />
-                            </>
-                          )}
-                        </Button>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  {/* Social Login */}
-                  <div className="flex items-center gap-3 my-5">
-                    <Separator className="flex-1" />
-                    <span className="text-xs text-muted-foreground font-medium">or continue with</span>
-                    <Separator className="flex-1" />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3 mb-5">
-                    <div className="flex flex-col items-center gap-1">
-                      <button
-                        onClick={() => handleSocialLogin('Google')}
-                        className="flex items-center justify-center gap-2 h-10 rounded-xl border border-dashed border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground w-full"
+                    <div className="text-left">
+                      <p
+                        className={`text-sm font-semibold leading-tight ${
+                          isActive ? 'text-brand-teal' : 'text-foreground'
+                        }`}
                       >
-                        <svg className="size-4" viewBox="0 0 24 24">
-                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
-                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                        </svg>
-                        Google
-                      </button>
-                      <span className="text-[10px] text-muted-foreground">(Coming Soon)</span>
+                        {r.label}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
+                        {r.desc}
+                      </p>
                     </div>
-                    <div className="flex flex-col items-center gap-1">
-                      <button
-                        onClick={() => handleSocialLogin('Facebook')}
-                        className="flex items-center justify-center gap-2 h-10 rounded-xl border border-dashed border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground w-full"
-                      >
-                        <svg className="size-4" fill="#1877F2" viewBox="0 0 24 24">
-                          <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                        </svg>
-                        Facebook
-                      </button>
-                      <span className="text-[10px] text-muted-foreground">(Coming Soon)</span>
-                    </div>
-                  </div>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </motion.div>
 
-                  {/* Continue as Guest */}
-                  <Button
-                    variant="outline"
-                    onClick={handleGuestContinue}
-                    className="w-full h-11 border-border text-muted-foreground hover:bg-muted hover:text-foreground rounded-xl font-medium"
-                  >
-                    <Users className="size-4 mr-2" />
-                    Continue as Guest
-                  </Button>
+          {/* ── Main Card ── */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.15 }}
+          >
+            <Card className="shadow-xl shadow-brand-teal/[0.08] border border-border/60 bg-card rounded-2xl overflow-hidden">
+              <CardContent className="p-5">
+                <AnimatePresence mode="wait">
+                  {!showOTP ? (
+                    /* ═══════════ LOGIN FORM ═══════════ */
+                    <motion.div key="login-form" {...fadeInUp}>
+                      {/* ── Method Toggle (pill-shaped) ── */}
+                      <div className="flex bg-muted/70 rounded-xl p-1 mb-5">
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => setLoginMethod('phone')}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-[10px] text-sm font-medium transition-all duration-200 ${
+                            loginMethod === 'phone'
+                              ? 'bg-card text-brand-teal shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <Phone className="size-4" />
+                          Phone
+                        </motion.button>
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => setLoginMethod('email')}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-[10px] text-sm font-medium transition-all duration-200 ${
+                            loginMethod === 'email'
+                              ? 'bg-card text-brand-teal shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <Mail className="size-4" />
+                          Email
+                        </motion.button>
+                      </div>
 
-                  {/* Forgot Password */}
-                  <div className="text-center mt-4">
-                    <button
-                      onClick={() => setCurrentView('FORGOT_PASSWORD')}
-                      className="text-sm text-brand-teal hover:text-foreground font-medium"
-                    >
-                      Forgot Password?
-                    </button>
-                  </div>
+                      <AnimatePresence mode="wait">
+                        {loginMethod === 'phone' ? (
+                          /* ── Phone Input ── */
+                          <motion.div
+                            key="phone-input"
+                            initial={{ opacity: 0, x: -16 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: 16 }}
+                            transition={{ duration: 0.25 }}
+                          >
+                            <div className="space-y-2 mb-5">
+                              <Label
+                                htmlFor="phone"
+                                className="text-sm font-medium text-foreground"
+                              >
+                                Phone Number
+                              </Label>
+                              <div className="flex items-center gap-0 rounded-xl border border-border focus-within:border-brand-teal focus-within:ring-2 focus-within:ring-brand-teal/20 transition-all overflow-hidden h-12">
+                                <div className="flex items-center justify-center px-3 h-full bg-muted/60 border-r border-border">
+                                  <span className="text-sm font-semibold text-muted-foreground whitespace-nowrap">
+                                    +91
+                                  </span>
+                                </div>
+                                <Input
+                                  id="phone"
+                                  type="tel"
+                                  placeholder="98765 43210"
+                                  value={phone}
+                                  onChange={(e) =>
+                                    setPhone(
+                                      e.target.value.replace(/\D/g, '').slice(0, 10)
+                                    )
+                                  }
+                                  onKeyDown={(e) =>
+                                    e.key === 'Enter' && handleSendOTP()
+                                  }
+                                  className="border-0 focus:ring-0 h-full rounded-none px-4 text-base placeholder:text-muted-foreground/50"
+                                />
+                              </div>
+                            </div>
 
-                  {/* Sign Up Link */}
-                  <p className="text-center text-sm text-muted-foreground mt-5">
-                    Don&apos;t have an account?{' '}
-                    <button
-                      onClick={() => setCurrentView('SIGNUP')}
-                      className="text-brand-teal hover:text-foreground font-semibold"
-                    >
-                      Sign Up
-                    </button>
-                  </p>
-                </motion.div>
-              ) : (
-                <motion.div key="otp-form" {...fadeInUp}>
-                  {/* Back button */}
-                  <button
-                    onClick={() => { setShowOTP(false); setOtp(''); }}
-                    className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 font-medium"
-                  >
-                    <ArrowLeft className="size-4" />
-                    Back
-                  </button>
+                            <GradientButton
+                              onClick={handleSendOTP}
+                              disabled={isSubmitting || phone.length < 10}
+                            >
+                              {isSubmitting ? (
+                                <Spinner />
+                              ) : (
+                                <>
+                                  Get OTP
+                                  <ArrowRight className="size-4" />
+                                </>
+                              )}
+                            </GradientButton>
+                          </motion.div>
+                        ) : (
+                          /* ── Email Input ── */
+                          <motion.div
+                            key="email-input"
+                            initial={{ opacity: 0, x: 16 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: -16 }}
+                            transition={{ duration: 0.25 }}
+                          >
+                            <div className="space-y-2 mb-5">
+                              <Label
+                                htmlFor="email"
+                                className="text-sm font-medium text-foreground"
+                              >
+                                Email Address
+                              </Label>
+                              <div className="flex items-center gap-0 rounded-xl border border-border focus-within:border-brand-teal focus-within:ring-2 focus-within:ring-brand-teal/20 transition-all overflow-hidden h-12">
+                                <div className="flex items-center justify-center px-3 h-full bg-muted/60 border-r border-border">
+                                  <Mail className="size-4 text-muted-foreground" />
+                                </div>
+                                <Input
+                                  id="email"
+                                  type="email"
+                                  placeholder="you@example.com"
+                                  value={email}
+                                  onChange={(e) => setEmail(e.target.value)}
+                                  onKeyDown={(e) =>
+                                    e.key === 'Enter' && handleEmailLogin()
+                                  }
+                                  className="border-0 focus:ring-0 h-full rounded-none px-4 text-base placeholder:text-muted-foreground/50"
+                                />
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">
+                                Enter your registered email to sign in
+                              </p>
+                            </div>
 
-                  <div className="text-center mb-6">
-                    <div className="inline-flex items-center justify-center size-16 bg-brand-teal/15 rounded-2xl mb-3">
-                      <Phone className="size-7 text-brand-teal" />
-                    </div>
-                    <h2 className="text-lg font-bold text-foreground">Verify OTP</h2>
-                    <p className="text-sm text-muted-foreground mt-1">
-                      We sent a 6-digit code to{' '}
-                      <span className="font-semibold text-foreground">{phone}</span>
-                    </p>
-                  </div>
+                            <GradientButton
+                              onClick={handleEmailLogin}
+                              disabled={isSubmitting || !email.includes('@')}
+                            >
+                              {isSubmitting ? (
+                                <Spinner />
+                              ) : (
+                                <>
+                                  <LogIn className="size-4" />
+                                  Login
+                                </>
+                              )}
+                            </GradientButton>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
 
-                  <div className="flex justify-center mb-6">
-                    <InputOTP
-                      maxLength={6}
-                      value={otp}
-                      onChange={setOtp}
-                      className="gap-2"
-                    >
-                      <InputOTPGroup>
-                        <InputOTPSlot index={0} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                        <InputOTPSlot index={1} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                        <InputOTPSlot index={2} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                      </InputOTPGroup>
-                      <InputOTPSeparator className="text-muted-foreground" />
-                      <InputOTPGroup>
-                        <InputOTPSlot index={3} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                        <InputOTPSlot index={4} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                        <InputOTPSlot index={5} className="h-12 w-12 text-lg rounded-xl border-border focus:border-brand-teal focus:ring-brand-teal/20" />
-                      </InputOTPGroup>
-                    </InputOTP>
-                  </div>
+                      {/* ── Forgot Password ── */}
+                      <div className="text-center mt-4">
+                        <button
+                          onClick={() => setCurrentView('FORGOT_PASSWORD')}
+                          className="text-sm text-brand-teal hover:text-brand-deep font-medium transition-colors"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
 
-                  {/* Demo OTP Display */}
-                  {demoOTPCode && (
-                    <div className="mb-4 p-3 bg-brand-teal/10 border border-brand-teal/20 rounded-xl text-center">
-                      <p className="text-xs font-medium text-brand-teal mb-1">Demo OTP Code</p>
-                      <p className="text-2xl font-bold text-brand-teal tracking-[0.3em]">{demoOTPCode}</p>
-                    </div>
-                  )}
+                      {/* ── Sign Up Link ── */}
+                      <p className="text-center text-sm text-muted-foreground mt-4">
+                        Don&apos;t have an account?{' '}
+                        <button
+                          onClick={() => setCurrentView('SIGNUP')}
+                          className="text-brand-teal hover:text-brand-deep font-semibold transition-colors"
+                        >
+                          Sign Up
+                        </button>
+                      </p>
+                    </motion.div>
+                  ) : (
+                    /* ═══════════ OTP FORM ═══════════ */
+                    <motion.div key="otp-form" {...fadeInUp}>
+                      {/* ── Back / Change ── */}
+                      <div className="flex items-center justify-between mb-5">
+                        <motion.button
+                          whileTap={{ scale: 0.9 }}
+                          onClick={() => {
+                            setShowOTP(false);
+                            setOtp('');
+                            setDemoOTPCode('');
+                          }}
+                          className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground font-medium transition-colors"
+                        >
+                          <ArrowLeft className="size-4" />
+                          Back
+                        </motion.button>
+                        <button
+                          onClick={() => {
+                            setShowOTP(false);
+                            setOtp('');
+                            setDemoOTPCode('');
+                          }}
+                          className="text-sm text-brand-teal hover:text-brand-deep font-medium transition-colors"
+                        >
+                          Change
+                        </button>
+                      </div>
 
-                  <p className="text-center text-xs text-muted-foreground mb-5">
-                    Didn&apos;t receive code?{' '}
-                    <button
-                      className="text-brand-teal font-semibold hover:text-foreground"
-                      onClick={handleSendOTP}
-                    >
-                      Resend OTP
-                    </button>
-                  </p>
+                      {/* ── OTP Header ── */}
+                      <div className="text-center mb-5">
+                        <motion.div
+                          initial={{ scale: 0.8, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ duration: 0.3 }}
+                          className="inline-flex items-center justify-center size-14 bg-brand-teal/10 rounded-2xl mb-3"
+                        >
+                          <Shield className="size-6 text-brand-teal" />
+                        </motion.div>
+                        <h2 className="text-lg font-bold text-foreground">
+                          Verify OTP
+                        </h2>
+                        <p className="text-sm text-muted-foreground mt-1">
+                          We sent a code to{' '}
+                          <span className="font-semibold text-foreground">
+                            {loginMethod === 'phone'
+                              ? `+91 ${phone}`
+                              : email}
+                          </span>
+                        </p>
+                      </div>
 
-                  <Button
-                    onClick={handleVerifyOTP}
-                    disabled={isSubmitting}
-                    className="w-full h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
-                  >
-                    {isSubmitting ? (
+                      {/* ── OTP Input (6-digit) ── */}
                       <motion.div
-                        animate={{ rotate: 360 }}
-                        transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                        className="size-5 border-2 border-white/30 border-t-white rounded-full"
-                      />
-                    ) : (
-                      <>
-                        Verify & Continue
-                        <ArrowRight className="size-4 ml-2" />
-                      </>
-                    )}
-                  </Button>
+                        className="flex justify-center mb-5"
+                        variants={stagger}
+                        initial="initial"
+                        animate="animate"
+                      >
+                        <InputOTP
+                          maxLength={6}
+                          value={otp}
+                          onChange={setOtp}
+                          className="gap-1.5"
+                        >
+                          <InputOTPGroup>
+                            <InputOTPSlot
+                              index={0}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                            <InputOTPSlot
+                              index={1}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                            <InputOTPSlot
+                              index={2}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                          </InputOTPGroup>
+                          <InputOTPSeparator className="text-muted-foreground/50 text-lg font-bold">
+                            –
+                          </InputOTPSeparator>
+                          <InputOTPGroup>
+                            <InputOTPSlot
+                              index={3}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                            <InputOTPSlot
+                              index={4}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                            <InputOTPSlot
+                              index={5}
+                              className="h-14 w-12 text-xl font-semibold rounded-xl border-border focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 transition-all"
+                            />
+                          </InputOTPGroup>
+                        </InputOTP>
+                      </motion.div>
 
-                  <div className="flex items-center gap-2 mt-4 px-2">
-                    <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
-                    <p className="text-[11px] text-muted-foreground">
-                      Enter the OTP sent to your phone to verify.
+                      {/* ── Demo OTP Display (PROMINENT) ── */}
+                      {demoOTPCode && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.25 }}
+                          className="mb-5 p-4 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border-2 border-brand-teal/30 rounded-2xl text-center"
+                        >
+                          <div className="flex items-center justify-center gap-1.5 mb-1.5">
+                            <Sparkles className="size-3.5 text-brand-teal" />
+                            <p className="text-xs font-semibold text-brand-teal uppercase tracking-wider">
+                              Demo OTP Code
+                            </p>
+                          </div>
+                          <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">
+                            {demoOTPCode}
+                          </p>
+                        </motion.div>
+                      )}
+
+                      {/* ── Verify Button ── */}
+                      <GradientButton
+                        onClick={handleVerifyOTP}
+                        disabled={isSubmitting || otp.length !== 6}
+                      >
+                        {isSubmitting ? (
+                          <Spinner />
+                        ) : (
+                          <>
+                            Verify
+                            <ArrowRight className="size-4" />
+                          </>
+                        )}
+                      </GradientButton>
+
+                      {/* ── Resend OTP ── */}
+                      <div className="text-center mt-4">
+                        {resendCountdown > 0 ? (
+                          <span className="text-sm text-muted-foreground inline-flex items-center gap-1.5">
+                            <Timer className="size-3.5" />
+                            Resend in {resendCountdown}s
+                          </span>
+                        ) : (
+                          <button
+                            onClick={handleResendOTP}
+                            className="text-sm text-brand-teal hover:text-brand-deep font-semibold inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <RefreshCw className="size-3.5" />
+                            Resend OTP
+                          </button>
+                        )}
+                      </div>
+
+                      {/* ── OTP Hint ── */}
+                      <div className="flex items-center gap-2 mt-4 px-1">
+                        <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
+                        <p className="text-[11px] text-muted-foreground">
+                          Enter the OTP sent to your{' '}
+                          {loginMethod === 'phone' ? 'phone' : 'email'} to
+                          verify.
+                        </p>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </CardContent>
+            </Card>
+          </motion.div>
+
+          {/* ── Quick Demo Access ── */}
+          <motion.div
+            className="mt-6"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.25 }}
+          >
+            {/* Divider */}
+            <div className="flex items-center gap-3 mb-4">
+              <Separator className="flex-1 bg-border/50" />
+              <span className="text-xs text-muted-foreground font-medium whitespace-nowrap">
+                — Quick Demo Access —
+              </span>
+              <Separator className="flex-1 bg-border/50" />
+            </div>
+
+            {/* Demo Buttons */}
+            <div className="grid grid-cols-3 gap-2.5">
+              {ROLES.map((r, i) => (
+                <motion.button
+                  key={r.role}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => handleDemoLogin(r.role)}
+                  disabled={isSubmitting}
+                  className="flex flex-col items-center gap-2 p-3.5 rounded-2xl border border-border/60 bg-card hover:bg-muted/50 active:bg-muted/80 transition-all group"
+                >
+                  <div
+                    className={`flex items-center justify-center size-10 rounded-xl bg-gradient-to-br ${r.gradient} shadow-sm group-hover:shadow-md transition-shadow`}
+                  >
+                    <r.icon className="size-4.5 text-white" />
+                  </div>
+                  <div className="text-center">
+                    <p className="text-xs font-semibold text-foreground leading-tight">
+                      {r.label === 'PG Owner' ? 'Owner' : r.label}
+                    </p>
+                    <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                      Demo
                     </p>
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </CardContent>
-        </Card>
+                  <ChevronRight className="size-3.5 text-muted-foreground/60 group-hover:text-brand-teal transition-colors" />
+                </motion.button>
+              ))}
+            </div>
+          </motion.div>
 
-        {/* Footer */}
-        <p className="text-center text-xs text-muted-foreground mt-6">
-          By continuing, you agree to our{' '}
-          <button onClick={() => setCurrentView('TERMS')} className="text-brand-teal hover:underline">
-            Terms of Service
-          </button>{' '}
-          &{' '}
-          <button onClick={() => setCurrentView('PRIVACY')} className="text-brand-teal hover:underline">
-            Privacy Policy
-          </button>
-        </p>
-      </motion.div>
+          {/* ── Footer ── */}
+          <motion.p
+            className="text-center text-xs text-muted-foreground mt-6 pb-2"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.4 }}
+          >
+            By continuing, you agree to our{' '}
+            <button
+              onClick={() => setCurrentView('TERMS')}
+              className="text-brand-teal hover:underline"
+            >
+              Terms
+            </button>{' '}
+            &{' '}
+            <button
+              onClick={() => setCurrentView('PRIVACY')}
+              className="text-brand-teal hover:underline"
+            >
+              Privacy Policy
+            </button>
+          </motion.p>
+        </div>
+      </div>
     </div>
   );
 }

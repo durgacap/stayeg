@@ -279,3 +279,115 @@ Stage Summary:
 - Demo mode works perfectly with zero console errors
 - All 5 screens redesigned: Home, Explore, My Stay, Support, Profile
 - PID 3527 stable on port 3000, HTTP 200, 110,140 bytes
+
+---
+Task ID: 4-a
+Agent: Shell Components Agent
+Task: Create mobile app shell components in /src/components/tenant-app/
+
+Work Log:
+- Created /src/components/tenant-app/ directory
+- Created splash-screen.tsx: Full-screen Android-style splash with gradient background (brand-deep → brand-teal → teal-700), animated Building2 logo (scale + rotateY spring), pulsing rings, gradient "Eg" text, bouncing loading dots, "v1.2" version text, auto-dismisses after 2.5s
+- Created pwa-install-prompt.tsx: beforeinstallprompt handler, "Install StayEg App" banner with gradient accent bar, app icon, Install/Not Now buttons, localStorage dismissal guard, standalone display-mode check, slide-up spring animation from bottom
+- Created page-transition.tsx: AnimatePresence page transitions, directional sliding (left for forward, right for back) inferred from viewHistory, 250ms ease-out cubic duration, shouldAnimate() reduced-motion guard
+- Created app-shell.tsx: Main wrapper with localStorage splash guard (getInitialSplashState initializer), safe-area status bar with brand gradient, PageTransition integration with whileTap 0.97 haptic feedback, PWA install prompt, AnimatePresence for splash→app fade transition
+- Fixed lint issues: useCallback inline function, ref-during-render replaced with useMemo, setState-in-effect replaced with lazy state initializer
+- All 4 files pass lint with zero new errors (only pre-existing errors in razorpay.ts, server-manager.js, start-prod.js)
+
+Stage Summary:
+- 4 shell components created in /src/components/tenant-app/
+- Splash screen: Beautiful gradient animation with logo, brand text, loading dots, version
+- PWA prompt: Full beforeinstallprompt flow with persistent dismissal
+- Page transition: Directional slide animations with reduced-motion support
+- App shell: Complete wrapper with splash→app flow, status bar, haptic feedback
+- Zero new lint errors introduced
+
+---
+Task ID: 4-b
+Agent: Login Page Agent
+Task: Rewrite login page with mobile-first Android-style design
+
+Work Log:
+- Read existing login-page.tsx (580 lines) and analyzed current structure
+- Read worklog.md, types.ts, and use-app-store.ts for context
+- Completely rewrote /src/components/stayease/auth/login-page.tsx with:
+  - Top section: Clean 44px touch-target back button (ArrowLeft), StayEg branding with small gradient Building2 icon + "StayEg" text, "Find your perfect PG stay" subtitle
+  - Role selection: 3 horizontal scroll cards (Tenant, PG Owner, Vendor) with icon + label + description, active card has brand-teal border/bg with shadow, Tenant pre-selected, whileTap scale animation
+  - Login form: Pill-shaped toggle (Phone | Email) with rounded-xl background, slide transitions between phone/email modes
+  - Phone input: +91 prefix badge in bordered group, digits-only input, proper focus states
+  - Email input: Mail icon prefix in bordered group, proper focus states
+  - "Get OTP" / "Login" gradient button (brand-deep → brand-teal) with whileTap scale 0.97 and Spinner loading state
+  - OTP section: Phone/email display with "Change" link, 6-digit InputOTP with individual rounded-xl digit boxes, stagger animation
+  - Demo OTP display: Prominent highlighted box with gradient bg (brand-teal/15 to brand-deep/10), Sparkles icon, bold mono font, 2px brand-teal border
+  - "Verify" gradient button, "Resend OTP" link with 30s countdown timer (Timer icon), proper disabled state
+  - Quick Demo Access section: "— Quick Demo Access —" divider, 3 compact cards (Tenant Demo, Owner Demo, Vendor Demo) with gradient icons, hover/active states, ChevronRight indicator
+  - Animations: fadeInUp for all sections with staggered delays, whileTap on interactive elements, AnimatePresence for OTP toggle
+  - Preserved all demo login logic: handleDemoLogin with localStorage 'stayeg-demo-mode', same demo user objects (Vikram Singh, Rajesh Kumar, Amit Patel)
+  - Preserved all API integration: /api/auth/login for email, /api/auth/otp for phone send/verify and email send/verify
+  - Moved GradientButton outside render to fix lint "Cannot create components during render" error
+  - Added resend countdown timer (30s) with proper cleanup
+  - Added email OTP flow (handleSendEmailOTP) alongside phone OTP
+  - Zero new lint errors for login-page.tsx
+- Server verified: HTTP 200 on port 3000
+
+Stage Summary:
+- Login page fully redesigned with professional Android-style mobile-first UI
+- All 7 design sections implemented: Top bar, Role selection, Login form, OTP form, Demo OTP display, Quick Demo Access, Footer
+- All animations: fadeInUp, whileTap scale, slide transitions, stagger, AnimatePresence
+- All business logic preserved: demo login, OTP flow, email login, role selection
+- Zero new lint errors introduced
+---
+Task ID: 4
+Agent: Main Agent
+Task: Build professional Android-style mobile app for tenants with splash screen, MD3 bottom nav, page transitions, PWA install prompt
+
+Work Log:
+- Explored full project structure: 90+ components, SPA architecture with Zustand-driven view routing
+- Read all tenant components (tenant-home, tenant-my-stay, tenant-explore, tenant-profile, tenant-support)
+- Confirmed tenant components already use demo data via isDemoMode() + getDemoPGs/getDemoBookings/getDemoPayments
+- Created 4 new tenant-app shell components:
+  - splash-screen.tsx: Full-screen Android splash with gradient bg, animated Building2 logo with spring+rotateY, pulsing rings, bouncing dots, "StayEg" brand name with gradient "Eg", v1.2 version text
+  - app-shell.tsx: Main wrapper with localStorage splash guard, safe-area status bar, PageTransition, PWAInstallPrompt, haptic tap feedback
+  - pwa-install-prompt.tsx: Captures beforeinstallprompt, shows install banner with gradient accent, localStorage dismissal guard
+  - page-transition.tsx: AnimatePresence wrapper with directional slide transitions (left/right based on viewHistory)
+- Completely rewrote login-page.tsx with mobile-first design:
+  - Android-style back button (44px touch target)
+  - StayEg branding with gradient icon
+  - 3 role selection cards (Tenant/Owner/Vendor) in horizontal scroll
+  - Pill-shaped Phone/Email toggle
+  - +91 prefix badge for phone input
+  - 6-digit OTP input with stagger animation
+  - Prominent demo OTP display box
+  - Quick Demo Access section at bottom
+  - Preserved all demo login logic (handleDemoLogin creates client-side User objects)
+- Enhanced page.tsx:
+  - Added framer-motion imports for MD3 bottom nav animations
+  - Added TenantAppShell dynamic import
+  - Redesigned MobileNav with MD3-style animated pill indicators
+  - Added whileTap={{ scale: 0.9 }} haptic feedback on nav items
+  - Added spring-animated icon scale on active state
+  - Added opacity animation on labels
+  - Added shadow and backdrop-blur-xl to bottom nav
+  - Added tenant app shell integration for tenant users (isTenantApp check)
+  - Tenant users get: splash screen, safe-area status bar, page transitions, PWA install prompt
+- Enhanced PWA manifest:
+  - Updated name to "StayEg — Smart PG Living"
+  - Changed theme_color to #0E7490 (brand-teal)
+  - Added maskable icons for Android adaptive icons
+  - Added shortcuts: Explore PGs, My Stay, Pay Rent
+  - Added housing category
+- Enhanced layout.tsx:
+  - Set maximumScale: 1, userScalable: false (prevents zoom on Android)
+  - Added dual theme-color (light/dark) via media queries
+  - Updated appleWebApp startupImage to icon-512.png
+  - Added formatDetection for telephone/email/address
+- Verified: Compilation succeeds (200 response, 192KB page), no new lint errors
+- Fixed .env restoration after Cleanup #52 (50B → 907B from .env.backup)
+
+Stage Summary:
+- Professional Android-style mobile tenant app is now built and integrated
+- Key features: Splash screen, MD3 bottom navigation, page transitions, PWA install prompt, enhanced login page
+- All demo login functionality preserved and working
+- PWA manifest enhanced for Android installability with shortcuts and adaptive icons
+- No new lint errors introduced
+- Server verified: compiles and renders correctly (HTTP 200, 192KB response)

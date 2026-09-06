@@ -2,6 +2,7 @@
 
 import { useEffect, useState, ComponentType } from 'react';
 import dynamic from 'next/dynamic';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Search, CalendarDays, MessageSquare,
   User, Menu, Building2, LayoutDashboard, BedDouble,
@@ -14,6 +15,9 @@ import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useAppStore } from '@/store/use-app-store';
 import type { AppView } from '@/lib/types';
+
+// Tenant app shell for mobile-first experience
+const TenantAppShell = dynamic(() => import('@/components/tenant-app/app-shell'), { ssr: false, loading: () => null });
 
 // Eagerly load ONLY the default landing page view
 import HeroSection from '@/components/stayease/tenant/hero';
@@ -122,34 +126,54 @@ const OWNER_MOBILE_NAV = [
 ];
 
 const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'TENANT_PROFILE', 'PG_DETAIL', 'BOOKING']);
+// NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'BOOKING']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
   const { currentView, setCurrentView } = useAppStore();
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-background/95 backdrop-blur-lg border-t border-border/40 md:hidden">
-      <div className="flex items-center justify-around py-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-background/98 backdrop-blur-xl border-t border-border/30 md:hidden shadow-[0_-1px_12px_rgba(0,0,0,0.06)]">
+      <div className="flex items-center justify-around py-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-w-lg mx-auto">
         {items.map((item) => {
           const isActive = currentView === item.view;
           return (
-            <button
+            <motion.button
               key={item.view}
               onClick={() => setCurrentView(item.view)}
-              className="relative flex flex-col items-center gap-0.5 min-w-[56px] py-1 transition-all duration-200"
+              whileTap={{ scale: 0.9 }}
+              transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+              className="relative flex flex-col items-center gap-0.5 min-w-[64px] py-1.5 transition-all duration-200"
             >
-              {/* MD3 Active indicator pill */}
-              <div className={`flex items-center justify-center rounded-2xl transition-all duration-300 ${
-                isActive ? 'bg-brand-teal/12 px-4 py-0.5' : 'px-3 py-0.5'
-              }`}>
-                <item.icon className={`size-5 transition-colors duration-200 ${
+              {/* MD3 Active indicator pill with animation */}
+              <motion.div
+                layout
+                className="flex items-center justify-center rounded-2xl transition-colors duration-300"
+                animate={{
+                  width: isActive ? 64 : 48,
+                  height: 32,
+                  backgroundColor: isActive ? 'rgba(14, 116, 144, 0.12)' : 'transparent',
+                }}
+                transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+              >
+                <motion.div
+                  animate={{ scale: isActive ? 1.1 : 1 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+                >
+                  <item.icon className={`size-[22px] transition-colors duration-200 ${
+                    isActive ? 'text-brand-teal' : 'text-muted-foreground'
+                  }`} strokeWidth={isActive ? 2.2 : 1.8} />
+                </motion.div>
+              </motion.div>
+              <motion.span
+                animate={{ opacity: isActive ? 1 : 0.6 }}
+                className={`text-[10px] font-medium transition-colors duration-200 ${
                   isActive ? 'text-brand-teal' : 'text-muted-foreground'
-                }`} />
-              </div>
-              <span className={`text-[10px] font-medium transition-colors duration-200 ${
-                isActive ? 'text-brand-teal' : 'text-muted-foreground'
-              }`}>{item.label}</span>
-            </button>
+                }`}
+              >
+                {item.label}
+              </motion.span>
+            </motion.button>
           );
         })}
       </div>
@@ -349,6 +373,9 @@ export default function StayeGApp() {
   const [showOwnerGuide, setShowOwnerGuide] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
 
+  // Determine if we should use the mobile tenant app shell
+  const isTenantApp = isLoggedIn && currentRole === 'TENANT';
+
   // Auto-logout on JWT token expiry (401 responses from API)
   useEffect(() => {
     const handleAuthExpired = () => {
@@ -375,7 +402,7 @@ export default function StayeGApp() {
       }
       // Check if token is expired (client-safe base64 decode)
       try {
-        const parts = token.split('.');
+        const parts = token!.split('.');
         if (parts.length === 3) {
           const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
           const payload = JSON.parse(atob(b64));
@@ -412,6 +439,23 @@ export default function StayeGApp() {
 
   const mobileNav = !isLoggedIn ? [] : currentRole === 'OWNER' ? OWNER_MOBILE_NAV : TENANT_MOBILE_NAV;
 
+  // ── Tenant Mobile App Shell (Android-like) ──
+  if (isTenantApp && !HIDE_HEADER_VIEWS.has(currentView)) {
+    return (
+      <div className="min-h-[100dvh] flex flex-col bg-background pb-safe">
+        <TenantAppShell viewKey={currentView}>
+          <TopHeader />
+          <main className="flex-1 pb-20 md:pb-0">
+            <MainContent />
+          </main>
+        </TenantAppShell>
+        {isLoggedIn && !HIDE_MOBILE_NAV_VIEWS.has(currentView) && <MobileNav items={mobileNav} />}
+        <TenantOnboarding />
+      </div>
+    );
+  }
+
+  // ── Default Layout (Owner, Vendor, Admin, Public) ──
   return (
     <div className="min-h-screen flex flex-col bg-background pb-safe">
       <TopHeader />
