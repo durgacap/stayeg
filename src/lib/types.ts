@@ -21,6 +21,7 @@ export type AppView =
   | 'LANDING'
   | 'PG_LISTING'
   | 'PG_DETAIL'
+  | 'PG_DIRECTORY_DETAIL'
   | 'PRICING'
   | 'LOGIN'
   | 'SIGNUP'
@@ -32,6 +33,9 @@ export type AppView =
   | 'TENANT_SUPPORT'
   | 'TENANT_GUIDE'
   | 'TENANT_PROFILE'
+  // Tenant engagement (feedback & polls)
+  | 'FEEDBACK'
+  | 'POLLS'
   // Customer (requires login)
   | 'BOOKING'
   | 'MY_STAY'

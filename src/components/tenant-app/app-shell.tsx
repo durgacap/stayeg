@@ -56,7 +56,7 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
   const showSplash = splashState.showSplash && !splashState.splashDone;
 
   return (
-    <div className="relative min-h-[100dvh] max-w-md mx-auto bg-background overflow-hidden">
+    <div className="relative min-h-[100dvh] w-full max-w-md mx-auto bg-background overflow-hidden">
       {/* ── Splash Screen ── */}
       <AnimatePresence>
         {showSplash && (
@@ -91,7 +91,7 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
             </div>
 
             {/* ── Page Content with Transition ── */}
-            <main className="flex-1 overflow-y-auto overscroll-y-contain">
+            <main className="flex-1 overflow-y-auto overflow-x-clip overscroll-y-contain">
               {viewKey ? (
                 <PageTransition viewKey={viewKey}>
                   <motion.div

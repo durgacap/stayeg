@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   User as UserIcon, Mail, Phone, MapPin, Briefcase, ShieldCheck,
@@ -8,6 +8,7 @@ import {
   Star, FileText, Info, KeyRound, Lock,
   HelpCircle, Share2, BadgeCheck,
   Loader2, Upload, BadgeCheck as BadgeVerified, AlertCircle, CheckCircle2, X,
+  Heart, BarChart3, MessageSquareHeart, Building2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -32,7 +33,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/store/use-app-store';
-import { isDemoMode } from '@/lib/api-client';
+import { isDemoMode, authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { fadeIn } from '@/lib/animations';
 import type { AppView } from '@/lib/types';
@@ -40,6 +41,17 @@ import type { AppView } from '@/lib/types';
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+interface MyInterestRow {
+  id: string;
+  directoryId: string;
+  type: string;
+  status: string;
+  moveInDate?: string | null;
+  sharing?: string | null;
+  createdAt: string;
+  listing: { id: string; pg_name: string; area: string; directory_status: string } | null;
+}
+
 interface KycInfo {
   kycStatus: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
   fullName?: string | null;
@@ -145,11 +157,35 @@ function DocUploadButton({
 // Component
 // ---------------------------------------------------------------------------
 export default function TenantProfile() {
-  const { currentUser, logout, setCurrentView } = useAppStore();
+  const { currentUser, logout, setCurrentView, setSelectedDirectoryId } = useAppStore();
+  const [myInterests, setMyInterests] = useState<MyInterestRow[] | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [notifications, setNotifications] = useState(true);
   const [emailUpdates, setEmailUpdates] = useState(true);
+
+  // Load my PG interests (real directory) — async, never setState synchronously
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      if (isDemoMode() || !currentUser?.id) return [];
+      try {
+        const res = await authFetch('/api/pg-directory/interest');
+        if (!res.ok) return [];
+        const d = await res.json();
+        return (d.interests || []) as MyInterestRow[];
+      } catch {
+        return [];
+      }
+    };
+    run().then((rows) => { if (!cancelled) setMyInterests(rows); });
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
+
+  const openInterestListing = (directoryId: string) => {
+    setSelectedDirectoryId(directoryId);
+    setCurrentView('PG_DIRECTORY_DETAIL');
+  };
   const demo = isDemoMode();
 
   const user = currentUser;
@@ -607,6 +643,53 @@ export default function TenantProfile() {
         </Card>
       </motion.div>
 
+      {/* ---- My Interests (directory PGs) ---- */}
+      {!isDemoMode() && (
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
+        <Card className="border-border/50 shadow-sm">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="text-sm font-bold text-foreground">My Interests</h3>
+              <button onClick={() => setCurrentView('TENANT_EXPLORE')} className="text-[11px] font-medium text-brand-teal flex items-center gap-0.5">
+                Find more <ChevronRight className="size-3" />
+              </button>
+            </div>
+            <Separator className="mb-3" />
+            {myInterests === null ? (
+              <div className="flex items-center justify-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>
+            ) : myInterests.length === 0 ? (
+              <div className="py-4 text-center">
+                <Heart className="mx-auto size-6 text-muted-foreground/50 mb-1.5" />
+                <p className="text-xs text-muted-foreground">No interests yet. Tap the heart on any PG in Explore to save it here.</p>
+              </div>
+            ) : (
+              <ul className="space-y-2">
+                {myInterests.slice(0, 6).map((i) => (
+                  <li key={i.id}>
+                    <button
+                      onClick={() => i.listing && openInterestListing(i.listing.id)}
+                      className="w-full flex items-center gap-3 rounded-xl border border-border/50 p-3 text-left hover:border-brand-teal/50 transition-colors"
+                    >
+                      <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0">
+                        <Building2 className="size-4 text-brand-teal" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-foreground truncate">{i.listing?.pg_name || 'PG listing'}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">{i.listing?.area || ''} · {i.type === 'BOOKING' ? 'Booking request' : i.type === 'VISIT' ? 'Visit requested' : 'Interested'}{i.moveInDate ? ` · Move-in ${new Date(i.moveInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}</p>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9px] font-semibold text-amber-700">
+                        {i.listing?.directory_status === 'VERIFY_REQUESTED' ? 'Verify pending' : i.listing?.directory_status === 'CLAIMED' || i.listing?.directory_status === 'VERIFIED' ? 'Verified' : 'Awaiting owner'}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
+      )}
+
       {/* ---- App Settings ---- */}
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
         <Card className="border-border/50 shadow-sm">
@@ -648,6 +731,8 @@ export default function TenantProfile() {
             <h3 className="text-sm font-bold text-foreground mb-1">More</h3>
             <Separator className="mb-1" />
             {[
+              { icon: MessageSquareHeart, label: 'Feedback & Suggestions', view: 'FEEDBACK' as AppView },
+              { icon: BarChart3, label: "What's Next — Feature Polls", view: 'POLLS' as AppView },
               { icon: HelpCircle, label: 'Help & FAQ', view: 'TENANT_SUPPORT' as AppView },
               { icon: Star, label: 'Rate the App', view: null },
               { icon: Share2, label: 'Share with Friends', view: null },

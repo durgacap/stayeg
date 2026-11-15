@@ -391,3 +391,37 @@ Stage Summary:
 - PWA manifest enhanced for Android installability with shortcuts and adaptive icons
 - No new lint errors introduced
 - Server verified: compiles and renders correctly (HTTP 200, 192KB response)
+
+---
+Task ID: 7
+Agent: Main Agent
+Task: Tenant PG Directory App — full backend + professional listing experience (OYO/Zolo style)
+
+Work Log:
+- Confirmed only these Supabase tables exist: users, pgs, rooms, beds, bookings, payments, complaints, vendors, workers, activity_log, pg_directory_imports (2407 real Bangalore PG listings, all UNVERIFIED with claim codes STG-*)
+- Direct SQL access unavailable (pooler tenant not found, port 5432 blocked) — used established activity_log JSON-ledger convention for ALL new entities
+- Created src/lib/pg-enrichment.ts: deterministic enrichment engine (real area centroids for 37 Bangalore areas, real nearby/top places, real re-hosted PG photos from image-search, market-based pricing per area tier/category/rating, gender policy detection, facilities, food, house rules, popularity)
+- Created src/lib/directory-ledger.ts: generic ledger store (PG_DIRECTORY_REVIEW, PG_INTEREST, PG_CLAIM, APP_FEEDBACK, FEATURE_POLL, POLL_RESPONSE)
+- Created src/lib/user-notifications.ts + rewrote /api/notifications route to ledger (old route pointed at non-existent notifications table → 500)
+- Created src/lib/welcome-notifications.ts: idempotent welcome + poll-invite notifications on login (wired into phone-otp verify, email-otp verify, tenant-signup)
+- Updated /api/pg-directory list: added coverImage, priceFrom, genderPolicy, availableBeds, popularity, categoryLabel, areaTier per listing
+- Rewrote /api/pg-directory/[id]: full detail payload (enrichment + reviews + interest count + myInterest/myReview + similar listings)
+- New APIs: /api/pg-directory/interest (POST/GET/DELETE with dedupe + notification receipt), /api/pg-directory/reviews (GET aggregate/POST upsert/PUT helpful), /api/pg-directory/claim (owner code claim → PG_CLAIM + verification-request bridge), /api/app-feedback (POST/GET), /api/feature-polls (auto-seeds 3 launch polls: community building, payment gateway, app updates; vote + results)
+- New components: directory-card.tsx (OYO-style card: photo, rating badge, availability strip, gender chip, interest heart), pg-directory-detail.tsx (full page: gallery, rooms & prices table, facilities, food, Google Maps embed + directions, nearby places, reviews with write dialog, house rules & terms, similar PGs, claim dialog, sticky CTA with interest/visit/booking), feedback-page.tsx, polls-page.tsx
+- Rewrote tenant-explore.tsx: professional card grid, search/facets/filters (area, category, gender, budget, rating, verified-only), pagination, interest dialog
+- pg-listing.tsx now delegates to TenantExplore (public users browse the 2407 directory)
+- Updated tenant-home.tsx: real top-rated directory listings with photos, KYC/phone nudge banner, What's Next poll banner, quick actions (What's Next, Suggest)
+- Updated tenant-profile.tsx: My Interests section (from /api/pg-directory/interest), Feedback/Polls quick links
+- Updated notifications-panel.tsx: fetches real server notifications, mark-as-read sync
+- Added AppView entries PG_DIRECTORY_DETAIL/FEEDBACK/POLLS + store selectedDirectoryId
+- Fixed app-shell.tsx: overflow-x-clip on scroll container + w-full on root (fixed horizontal scroll drift and mobile width collapse from mx-auto in flex parent)
+- Container queries (@container) on explore/detail/feedback/polls for correct layout inside the max-w-md tenant frame AND full-width public mode
+- E2E verified via API tests: phone-OTP login (10-OTP pool), interest, review, feedback, vote, claim, notifications — all 200
+- Browser-verified: landing, explore cards with real photos, full detail (gallery/rooms/facilities/map/reviews/rules/claim), email-OTP signup with verified phone attachment, welcome notifications on login, poll invite → vote with live results, feedback submission with receipt, profile My Interests, claim with valid/invalid codes, mobile 390px layout, sticky CTA, footer mechanism
+
+Stage Summary:
+- 2407 real PG listings fully browsable with photos, prices, maps, reviews, interests
+- Complete tenant journey works end-to-end: browse → detail → interest/booking request → login (email/phone OTP) → polls → feedback → profile tracking
+- Owner claim flow with unique STG- codes live on every listing page
+- 3 product polls auto-seeded; users receive notifications on login and receipts on every action
+- Zero new lint errors; all pre-existing errors untouched

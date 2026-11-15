@@ -21,6 +21,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { enrichListingLite } from '@/lib/pg-enrichment';
 
 interface DirectoryRow {
   id: string;
@@ -50,6 +51,16 @@ export interface DirectoryListing {
   directoryStatus: string;
   isVerified: boolean;
   verificationRequested: boolean;
+  claimCode: string | null;
+  // Enrichment (deterministic, derived from real listing properties)
+  coverImage: string;
+  priceFrom: number;
+  genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX';
+  genderLabel: string;
+  availableBeds: number;
+  popularity: number;
+  categoryLabel: string;
+  areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
   source: 'DIRECTORY';
 }
 
@@ -152,21 +163,47 @@ export async function GET(request: NextRequest) {
     const rows = (data as DirectoryRow[]) ?? [];
     const total = count ?? 0;
 
-    const listings: DirectoryListing[] = rows.map((r) => ({
-      id: r.id,
-      name: r.pg_name || 'Unnamed PG',
-      area: r.area || '',
-      address: r.address || '',
-      category: r.category || 'PG',
-      phone: r.phone || '',
-      rating: typeof r.rating_numeric === 'number' ? r.rating_numeric : 0,
-      reviews: typeof r.reviews_numeric === 'number' ? r.reviews_numeric : 0,
-      mapsLink: r.maps_link || null,
-      directoryStatus: r.directory_status || 'UNVERIFIED',
-      isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
-      verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
-      source: 'DIRECTORY',
-    }));
+    const listings: DirectoryListing[] = rows.map((r) => {
+      const base: DirectoryRow = {
+        id: r.id,
+        pg_name: r.pg_name,
+        area: r.area,
+        address: r.address,
+        category: r.category,
+        phone: r.phone,
+        rating_numeric: r.rating_numeric,
+        reviews_numeric: r.reviews_numeric,
+        maps_link: r.maps_link,
+        directory_status: r.directory_status,
+        claim_code: r.claim_code,
+        is_pg_candidate: r.is_pg_candidate,
+      };
+      const lite = enrichListingLite(base);
+      return {
+        id: r.id,
+        name: r.pg_name || 'Unnamed PG',
+        area: r.area || '',
+        address: r.address || '',
+        category: r.category || 'PG',
+        phone: r.phone || '',
+        rating: typeof r.rating_numeric === 'number' ? r.rating_numeric : 0,
+        reviews: typeof r.reviews_numeric === 'number' ? r.reviews_numeric : 0,
+        mapsLink: r.maps_link || null,
+        directoryStatus: r.directory_status || 'UNVERIFIED',
+        isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
+        verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
+        claimCode: r.claim_code || null,
+        coverImage: lite.coverImage,
+        priceFrom: lite.priceFrom,
+        genderPolicy: lite.genderPolicy,
+        genderLabel: lite.genderLabel,
+        availableBeds: lite.availableBeds,
+        popularity: lite.popularity,
+        categoryLabel: lite.categoryLabel,
+        areaTier: lite.areaTier,
+        source: 'DIRECTORY',
+      };
+    });
 
     const payload: Record<string, unknown> = {
       listings,

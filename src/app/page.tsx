@@ -82,6 +82,9 @@ const OwnerSetupWizard = dynamic(() => import('@/components/stayease/owner/setup
 const TenantHome = dynamic(() => import('@/components/stayease/tenant/tenant-home').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantExplore = dynamic(() => import('@/components/stayease/tenant/tenant-explore').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantSupport = dynamic(() => import('@/components/stayease/tenant/tenant-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const PGDirectoryDetail = dynamic(() => import('@/components/stayease/tenant/pg-directory-detail').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const FeedbackPage = dynamic(() => import('@/components/stayease/tenant/feedback-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const PollsPage = dynamic(() => import('@/components/stayease/tenant/polls-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantUserGuide = dynamic(() => import('@/components/stayease/guidance/tenant-user-guide').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const DatabaseSetupV2 = dynamic(() => import('@/components/stayease/setup/database-setup-v2').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 
@@ -127,7 +130,7 @@ const OWNER_MOBILE_NAV = [
 
 const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'BOOKING']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
@@ -284,6 +287,9 @@ function MainContent() {
         case 'TENANT_GUIDE': return <TenantUserGuide />;
         case 'TENANT_PROFILE': return <TenantProfile />;
         case 'PG_DETAIL': return <PGDetail />;
+        case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+        case 'FEEDBACK': return <FeedbackPage />;
+        case 'POLLS': return <PollsPage />;
         case 'BOOKING': return null;
         case 'COMMUNITY': return <CommunityPage />;
       }
@@ -347,6 +353,9 @@ function MainContent() {
       case 'LANDING': return <HeroSection />;
       case 'PG_LISTING': return <PGListing />;
       case 'PG_DETAIL': return <PGDetail />;
+      case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+      case 'FEEDBACK': return <FeedbackPage />;
+      case 'POLLS': return <PollsPage />;
       case 'MY_STAY': return <TenantMyStay />;
       case 'MY_BOOKINGS': return <MyBookings />;
       case 'PAYMENTS': return <PaymentSection />;

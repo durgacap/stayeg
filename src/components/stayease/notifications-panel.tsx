@@ -152,17 +152,32 @@ export default function NotificationsPanel() {
 
     setIsLoading(true);
     try {
-      const [bookingsRes, paymentsRes, complaintsRes] = await Promise.allSettled([
+      const [bookingsRes, paymentsRes, complaintsRes, notifsRes] = await Promise.allSettled([
         authFetch(`/api/bookings?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
         authFetch(`/api/payments?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
         authFetch(`/api/complaints?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
+        authFetch('/api/notifications').then((r) => (r.ok ? r.json() : null)),
       ]);
 
       const bookings = bookingsRes.status === 'fulfilled' ? (bookingsRes.value as any[]) : [];
       const payments = paymentsRes.status === 'fulfilled' ? (paymentsRes.value as any[]) : [];
       const complaints = complaintsRes.status === 'fulfilled' ? (complaintsRes.value as any[]) : [];
+      const serverNotifs = notifsRes.status === 'fulfilled' ? (notifsRes.value?.notifications || []) : [];
 
       const dynamicNotifs: Notification[] = [];
+
+      // Real StayEg notifications (welcome, poll invites, interest receipts…)
+      serverNotifs.forEach((n: any) => {
+        dynamicNotifs.push({
+          id: `sys-${n.id}`,
+          icon: n.type === 'SUCCESS' ? CheckCircle2 : Bell,
+          iconColor: n.type === 'SUCCESS' ? 'text-emerald-500' : 'text-brand-teal',
+          title: n.title || 'StayEg update',
+          description: n.message || '',
+          time: formatTimeAgo(n.created_at),
+          read: !!n.is_read,
+        });
+      });
 
       // Tenant notifications from bookings
       if (currentRole === 'TENANT') {
@@ -362,12 +377,24 @@ export default function NotificationsPanel() {
 
   const handleMarkAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    authFetch('/api/notifications', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true }),
+    }).catch(() => null);
   };
 
   const handleMarkAsRead = (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, read: true } : n))
     );
+    if (id.startsWith('sys-')) {
+      authFetch('/api/notifications', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: id.slice(4) }),
+      }).catch(() => null);
+    }
   };
 
   return (
