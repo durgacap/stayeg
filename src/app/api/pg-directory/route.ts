@@ -57,6 +57,9 @@ export interface DirectoryListing {
   // Enrichment (deterministic, derived from real listing properties)
   coverImage: string;
   priceFrom: number;
+  priceFrom2026: number;
+  priceFrom2027: number;
+  escalationPct2026: number;
   genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX';
   genderLabel: string;
   availableBeds: number;
@@ -207,6 +210,9 @@ export async function GET(request: NextRequest) {
           pendingClaims.has(r.id),
         coverImage: lite.coverImage,
         priceFrom: lite.priceFrom,
+        priceFrom2026: lite.priceFrom2026,
+        priceFrom2027: lite.priceFrom2027,
+        escalationPct2026: lite.escalationPct2026,
         genderPolicy: lite.genderPolicy,
         genderLabel: lite.genderLabel,
         availableBeds: lite.availableBeds,

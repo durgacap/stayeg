@@ -4,9 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, Search, ShieldCheck, Users, ArrowRight, X, Sparkles,
-  MapPin, CreditCard, MessageCircle,
+  MapPin, CreditCard, MessageCircle, Check,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useAppStore } from '@/store/use-app-store';
 
 const ONBOARDING_KEY = 'stayeg_tenant_onboarding_seen';
 
@@ -163,8 +164,15 @@ interface TenantOnboardingProps {
 }
 
 export default function TenantOnboarding({ onComplete }: TenantOnboardingProps) {
+  // Only signed-in tenants see the walkthrough — guests browse the landing page
+  // without any blocking overlays.
+  const isLoggedIn = useAppStore((s) => s.isLoggedIn);
+  const currentRole = useAppStore((s) => s.currentRole);
+  // Evaluated lazily on first client render — localStorage + auth are available
+  // immediately in a 'use client' component, so no effect is needed.
   const [isVisible, setIsVisible] = useState(() => {
     if (typeof window === 'undefined') return false;
+    if (!isLoggedIn || currentRole !== 'TENANT') return false;
     return localStorage.getItem(ONBOARDING_KEY) !== 'true';
   });
   const [currentStep, setCurrentStep] = useState(0);
@@ -175,6 +183,16 @@ export default function TenantOnboarding({ onComplete }: TenantOnboardingProps) 
     setIsVisible(false);
     onComplete?.();
   }, [onComplete]);
+
+  // Escape key closes the walkthrough
+  useEffect(() => {
+    if (!isVisible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleComplete();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isVisible, handleComplete]);
 
   const handleNext = () => {
     if (currentStep < STEPS.length - 1) {
@@ -196,6 +214,12 @@ export default function TenantOnboarding({ onComplete }: TenantOnboardingProps) 
     handleComplete();
   };
 
+  const jumpToStep = (index: number) => {
+    if (index === currentStep) return;
+    setDirection(index > currentStep ? 1 : -1);
+    setCurrentStep(index);
+  };
+
   if (!isVisible) return null;
 
   const step = STEPS[currentStep];
@@ -208,6 +232,9 @@ export default function TenantOnboarding({ onComplete }: TenantOnboardingProps) 
         exit={{ opacity: 0 }}
         transition={{ duration: 0.3 }}
         className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="StayEg onboarding walkthrough"
       >
         {/* Skip button */}
         <button
@@ -286,19 +313,32 @@ export default function TenantOnboarding({ onComplete }: TenantOnboardingProps) 
               </motion.div>
             </AnimatePresence>
 
-            {/* Progress dots */}
-            <div className="flex items-center justify-center gap-2 mt-6">
-              {STEPS.map((_, index) => (
-                <motion.div
+            {/* Progress dots — clickable to jump between steps (44px touch target) */}
+            <div className="flex items-center justify-center gap-1.5 mt-6" role="tablist" aria-label="Onboarding steps">
+              {STEPS.map((s, index) => (
+                <button
                   key={index}
-                  className={`h-2 rounded-full transition-all ${
-                    index === currentStep
-                      ? 'w-8 bg-brand-deep'
-                      : 'w-2 bg-muted-foreground/30'
-                  }`}
-                  layout
-                  transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-                />
+                  type="button"
+                  role="tab"
+                  aria-selected={index === currentStep}
+                  aria-label={`Step ${index + 1} of ${STEPS.length}: ${s.title}`}
+                  onClick={() => jumpToStep(index)}
+                  className="group/dot flex items-center justify-center min-w-[44px] min-h-[44px] cursor-pointer"
+                >
+                  <motion.span
+                    className={`rounded-full transition-all flex items-center justify-center ${
+                      index === currentStep
+                        ? 'w-8 h-2 bg-brand-deep'
+                        : index < currentStep
+                          ? 'w-2 h-2 bg-brand-deep/50 group-hover/dot:bg-brand-deep'
+                          : 'w-2 h-2 bg-muted-foreground/30 group-hover/dot:bg-muted-foreground/60'
+                    }`}
+                    layout
+                    transition={{ type: 'spring', damping: 20, stiffness: 300 }}
+                  >
+                    {index < currentStep && <Check className="size-1.5 text-white" />}
+                  </motion.span>
+                </button>
               ))}
             </div>
 

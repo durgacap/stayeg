@@ -380,12 +380,43 @@ function MainContent() {
 }
 
 export default function StayeGApp() {
-  const { currentView, currentRole, isLoggedIn, logout, setCurrentView } = useAppStore();
+  const { currentView, currentRole, isLoggedIn, logout, setCurrentView, replaceView } = useAppStore();
   const [showOwnerGuide, setShowOwnerGuide] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
 
   // Determine if we should use the mobile tenant app shell
   const isTenantApp = isLoggedIn && currentRole === 'TENANT';
+
+  // Bootstrap: rehydrate the persisted store AFTER mount (skipHydration) so the
+  // first client render matches SSR, then sync the browser history marker.
+  // setHydrated runs in a timeout callback (external-system subscription style).
+  useEffect(() => {
+    try { useAppStore.persist.rehydrate(); } catch { /* noop */ }
+    try {
+      const v = useAppStore.getState().currentView;
+      window.history.replaceState(
+        { stayegView: v },
+        '',
+        `${window.location.pathname}?view=${encodeURIComponent(v)}`
+      );
+    } catch { /* noop */ }
+    const t = setTimeout(() => setHydrated(true), 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  // Browser/Android back button support: the SPA pushes a history entry for every
+  // view change (see store.setCurrentView). On popstate we apply the previous view
+  // WITHOUT pushing a new entry so the browser stack and the in-app stack stay in sync.
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      const view = (e.state?.stayegView as AppView | undefined) || 'LANDING';
+      useAppStore.getState().popToView(view);
+      if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Auto-logout on JWT token expiry (401 responses from API)
   useEffect(() => {
@@ -409,11 +440,19 @@ export default function StayeGApp() {
       'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
     ]);
     if (DEEPLINK_VIEWS.has(requested)) {
-      setCurrentView(requested as AppView);
+      const current = useAppStore.getState().currentView;
+      if (current !== requested) {
+        // Replace (not push) so a deep-link open doesn't create a junk back entry
+        replaceView(requested as AppView);
+      }
       // Clean the URL so refresh/back behaviour stays predictable
-      window.history.replaceState({}, '', window.location.pathname);
+      window.history.replaceState(
+        { stayegView: requested },
+        '',
+        `${window.location.pathname}?view=${encodeURIComponent(requested)}`
+      );
     }
-  }, [setCurrentView]);
+  }, [replaceView]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
   // (Skip for demo mode where no JWT token is stored)
@@ -469,6 +508,19 @@ export default function StayeGApp() {
 
   const mobileNav = !isLoggedIn ? [] : currentRole === 'OWNER' ? OWNER_MOBILE_NAV : TENANT_MOBILE_NAV;
 
+  // Pre-hydration gate: server and first client render produce the SAME shell
+  // (store rehydrates only after mount), guaranteeing zero hydration mismatch.
+  if (!hydrated) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-background" aria-busy="true">
+        <div className="flex flex-col items-center gap-3">
+          <div className="size-12 rounded-2xl bg-gradient-to-br from-brand-deep to-brand-teal animate-pulse" />
+          <div className="h-3 w-28 rounded-full bg-muted animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
   // ── Tenant Mobile App Shell (Android-like) ──
   if (isTenantApp && !HIDE_HEADER_VIEWS.has(currentView)) {
     return (
@@ -480,7 +532,9 @@ export default function StayeGApp() {
           </main>
         </TenantAppShell>
         {isLoggedIn && !HIDE_MOBILE_NAV_VIEWS.has(currentView) && <MobileNav items={mobileNav} />}
-        <TenantOnboarding />
+        {/* Tenant onboarding walkthrough — only for signed-in tenants, never guests.
+            Remounts on auth change so it shows right after the first login. */}
+        <TenantOnboarding key={`onb-shell-${isLoggedIn}-${currentRole}`} />
       </div>
     );
   }
@@ -495,7 +549,8 @@ export default function StayeGApp() {
       {FOOTER_VIEWS.has(currentView) && <SiteFooter />}
       {isLoggedIn && !HIDE_MOBILE_NAV_VIEWS.has(currentView) && <MobileNav items={mobileNav} />}
       <OwnerGuide open={showOwnerGuide} onClose={() => setShowOwnerGuide(false)} />
-      <TenantOnboarding />
+      {/* Onboarding shows for signed-in tenants on the default layout too */}
+      {isTenantApp && <TenantOnboarding key={`onb-default-${isLoggedIn}-${currentRole}`} />}
       <OwnerSetupWizard open={showSetupWizard} onClose={() => setShowSetupWizard(false)} />
     </div>
   );

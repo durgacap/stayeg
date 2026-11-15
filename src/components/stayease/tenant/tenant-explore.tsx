@@ -32,7 +32,7 @@ interface Facets { areas: string[]; categories: string[]; total: number }
 const PAGE_SIZE = 12;
 
 export default function TenantExplore() {
-  const { setCurrentView, setSelectedDirectoryId, isLoggedIn, currentUser, goBack } = useAppStore();
+  const { setCurrentView, setSelectedDirectoryId, isLoggedIn, currentUser, goBack, exploreState, setExploreState } = useAppStore();
 
   const [listings, setListings] = useState<ApiListing[]>([]);
   const [total, setTotal] = useState(0);
@@ -40,17 +40,29 @@ export default function TenantExplore() {
   const [facets, setFacets] = useState<Facets | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [query, setQuery] = useState('');
-  const [debouncedQ, setDebouncedQ] = useState('');
-  const [area, setArea] = useState('');
-  const [category, setCategory] = useState('');
-  const [gender, setGender] = useState<'ALL' | 'MALE' | 'FEMALE' | 'UNISEX'>('ALL');
-  const [maxPrice, setMaxPrice] = useState(20000);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState('rating');
+  // Filters are seeded from the persisted store so back-navigation and
+  // refresh restore the user's exact search (task: "back button not working")
+  const [query, setQuery] = useState(exploreState.query);
+  const [debouncedQ, setDebouncedQ] = useState(exploreState.query);
+  const [area, setArea] = useState(exploreState.area);
+  const [category, setCategory] = useState(exploreState.category);
+  const [gender, setGender] = useState<'ALL' | 'MALE' | 'FEMALE' | 'UNISEX'>(exploreState.gender);
+  const [maxPrice, setMaxPrice] = useState(exploreState.maxPrice);
+  const [verifiedOnly, setVerifiedOnly] = useState(exploreState.verifiedOnly);
+  const [minRating, setMinRating] = useState(exploreState.minRating);
+  const [sortBy, setSortBy] = useState(exploreState.sortBy);
   const [page, setPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
+
+  // Persist filters back to the store (debounced query handled separately)
+  useEffect(() => { setExploreState({ query }); }, [query, setExploreState]);
+  useEffect(() => { setExploreState({ area }); }, [area, setExploreState]);
+  useEffect(() => { setExploreState({ category }); }, [category, setExploreState]);
+  useEffect(() => { setExploreState({ gender }); }, [gender, setExploreState]);
+  useEffect(() => { setExploreState({ maxPrice }); }, [maxPrice, setExploreState]);
+  useEffect(() => { setExploreState({ verifiedOnly }); }, [verifiedOnly, setExploreState]);
+  useEffect(() => { setExploreState({ minRating }); }, [minRating, setExploreState]);
+  useEffect(() => { setExploreState({ sortBy }); }, [sortBy, setExploreState]);
 
   const [interestedListing, setInterestedListing] = useState<ApiListing | null>(null);
   const [interestName, setInterestName] = useState('');
@@ -356,11 +368,11 @@ export default function TenantExplore() {
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
         <ShieldCheck className="mt-0.5 size-5 text-amber-600 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-amber-900">PGs shown are not verified yet</p>
+          <p className="text-sm font-medium text-amber-900">PGs shown are not verified yet — costs are real-time market estimates</p>
           <p className="text-xs text-amber-800/90 mt-0.5">
-            These listings come from StayEg&apos;s public directory of real Bangalore PGs — costs and details are
-            indicative, so confirm the real info directly with the PG. Owners are being onboarded right now,
-            and verified PGs will appear here soon. Interested tenants are contacted in order of request.
+            These listings come from StayEg&apos;s public directory of real Bangalore PGs. Prices are live StayEg market estimates
+            for 2025–26 with 2026/2027 projections — confirm the real cost directly with the PG. Owners are being onboarded
+            right now and owner-verified prices will start appearing soon. Interested tenants are contacted in order of request.
           </p>
           <div className="mt-2.5">
             <Button size="sm" variant="outline" className="h-8 gap-1.5 border-amber-300 text-amber-900 hover:bg-amber-100" onClick={() => setCurrentView('OWNER_CLAIM')}>

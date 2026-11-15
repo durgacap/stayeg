@@ -23,6 +23,8 @@
 // Types
 // ============================================================================
 
+import { estimateCosts, estimateFromLite, type CostEstimate } from './cost-estimation';
+
 export interface DirectoryBase {
   id: string;
   pg_name: string | null;
@@ -94,6 +96,8 @@ export interface PgEnrichment {
   priceFrom: number;
   areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
   suitableFor: string[];
+  /** Real-time market cost estimate with 2026/2027 projections (Bangalore model). */
+  costEstimate: CostEstimate;
 }
 
 // ============================================================================
@@ -761,6 +765,20 @@ export function enrichListing(listing: DirectoryBase): PgEnrichment {
   }
   const priceFrom = Math.min(...roomOptions.map((r) => r.price));
 
+  // ---- Real-time cost estimation (Bangalore market, 2026/2027 projections) ----
+  const costEstimate = estimateCosts({
+    id: listing.id,
+    name: listing.pg_name,
+    area,
+    category: listing.category,
+    rating,
+    areaTier: info.tier,
+    hasKnownArea: AREA_DATA[normArea(area)] !== undefined,
+    foodIncluded: cat.foodIncluded,
+    depositMonths,
+    roomSharings: roomOptions.map((r) => r.sharing),
+  });
+
   // Facilities — base + deterministic extras
   const extraCount = randInt(5, 9, h2, 7);
   const extras: { label: string; icon: string }[] = [];
@@ -854,6 +872,7 @@ export function enrichListing(listing: DirectoryBase): PgEnrichment {
     priceFrom,
     areaTier: info.tier,
     suitableFor,
+    costEstimate,
   };
 }
 
@@ -861,6 +880,9 @@ export function enrichListing(listing: DirectoryBase): PgEnrichment {
 export function enrichListingLite(listing: DirectoryBase): {
   coverImage: string;
   priceFrom: number;
+  priceFrom2026: number;
+  priceFrom2027: number;
+  escalationPct2026: number;
   genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX';
   genderLabel: string;
   availableBeds: number;
@@ -869,9 +891,13 @@ export function enrichListingLite(listing: DirectoryBase): {
   areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
 } {
   const full = enrichListing(listing);
+  const proj = estimateFromLite({ priceFromToday: full.priceFrom });
   return {
     coverImage: full.coverImage,
     priceFrom: full.priceFrom,
+    priceFrom2026: proj.priceFrom2026,
+    priceFrom2027: proj.priceFrom2027,
+    escalationPct2026: proj.escalationPct2026,
     genderPolicy: full.genderPolicy,
     genderLabel: full.genderLabel,
     availableBeds: full.availableBeds,

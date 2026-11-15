@@ -16,7 +16,7 @@ import {
   Users, Wallet, CalendarClock, UtensilsCrossed, Wifi, Shield, Sparkles,
   Droplets, Navigation, MessageSquareQuote, Home, ChevronDown, Copy, Check,
   FileText, Send, X, Landmark, Train, Hospital, ShoppingBag, GraduationCap, Trees,
-  KeyRound, Info,
+  KeyRound, Info, TrendingUp, LineChart, PiggyBank,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch, isDemoMode } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
+import type { CostEstimate } from '@/lib/cost-estimation';
 import DirectoryCard, { type DirectoryListingLite } from './directory-card';
 
 // ---------------------------------------------------------------------------
@@ -50,6 +51,7 @@ interface Enrichment {
   languages: string[]; operatingSince: number; totalFloors: number;
   availableBeds: number; totalBeds: number; popularity: number; priceFrom: number;
   areaTier: string; suitableFor: string[];
+  costEstimate: CostEstimate;
 }
 
 interface Review {
@@ -128,6 +130,9 @@ export default function PGDirectoryDetail() {
   const [rSubmitting, setRSubmitting] = useState(false);
   const [myInterestState, setMyInterestState] = useState<DetailPayload['myInterest']>(null);
 
+  // Cost estimator: which year is the user viewing
+  const [estimateYear, setEstimateYear] = useState<'now' | '2026' | '2027'>('now');
+
   const load = useCallback(async () => {
     if (!selectedDirectoryId) return;
     setLoading(true);
@@ -172,6 +177,16 @@ export default function PGDirectoryDetail() {
     const count = baseCount + appReviews.length;
     return { avg: count > 0 ? total / count : 0, count, appReviews: appReviews.length };
   }, [data, listing?.rating, listing?.reviews]);
+
+  // Sticky-bar 2026 estimate: scale the listing's own priceFrom by the model's
+  // 2026-vs-today ratio — stays consistent with the card chips.
+  const priceFrom2026Estimate = useMemo(() => {
+    const ce = data?.listing.enrichment?.costEstimate;
+    const pf = data?.listing.enrichment?.priceFrom;
+    if (!ce || typeof pf !== 'number' || !ce.current.points[0] || !ce.y2026.points[0]) return null;
+    const ratio = ce.y2026.points[0].low / (ce.current.points[0].low || 1);
+    return Math.round((pf * ratio) / 50) * 50;
+  }, [data]);
 
   const openInterest = (type: 'INTEREST' | 'VISIT' | 'BOOKING') => {
     if (isDemoMode()) {
@@ -492,9 +507,158 @@ export default function PGDirectoryDetail() {
             </table>
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground">
-            Indicative prices based on the local market in {listing.area}. Final rent is confirmed by the PG owner — StayEg connects you directly after owner verification (no brokerage).
+            Real-time market estimates for {enrichment.city} ({enrichment.areaTier.toLowerCase()} tier) — see the full 2026/2027 breakdown below. Final rent is confirmed by the PG owner — StayEg connects you directly after owner verification (no brokerage).
           </p>
         </section>
+
+        {/* ---------------- Real-Time Cost Estimator (Bangalore 2026/2027) ---------------- */}
+        {enrichment.costEstimate && (
+          <section aria-label="Real-time cost estimator" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+              <div>
+                <h2 className="text-base font-semibold flex items-center gap-2">
+                  <LineChart className="size-4 text-brand-teal" /> Real-Time Cost Estimator
+                  <span className="rounded-md bg-brand-teal/10 px-2 py-0.5 text-[10px] font-bold text-brand-teal">Bangalore</span>
+                </h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Live market model · updated <span className="font-semibold text-foreground">{enrichment.costEstimate.asOf}</span> · {enrichment.costEstimate.confidence === 'HIGH' ? 'high' : 'low'}-confidence area match
+                </p>
+              </div>
+              {/* Year selector — badges show % change vs TODAY */}
+              <div className="flex gap-1" role="tablist" aria-label="Estimate year">
+                {([
+                  { key: 'now' as const, label: `Now (${enrichment.costEstimate.current.year})` },
+                  { key: '2026' as const, label: '2026', badge: enrichment.costEstimate.y2026.cumulativePct },
+                  { key: '2027' as const, label: '2027', badge: enrichment.costEstimate.y2027.cumulativePct },
+                ]).map((t) => (
+                  <button
+                    key={t.key}
+                    role="tab"
+                    aria-selected={estimateYear === t.key}
+                    onClick={() => setEstimateYear(t.key)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      estimateYear === t.key
+                        ? 'border-brand-teal bg-brand-teal text-white'
+                        : 'border-border/60 text-muted-foreground hover:border-brand-teal/50'
+                    }`}
+                  >
+                    {t.label}
+                    {t.badge !== undefined && t.badge >= 0.5 && estimateYear !== t.key ? (
+                      <span className="ml-1 text-[9px] font-bold text-amber-600">+{t.badge}%</span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {(() => {
+              const ce = enrichment.costEstimate;
+              const active = estimateYear === 'now'
+                ? { year: ce.current.year, points: ce.current.points, esc: 0, cum: 0 }
+                : estimateYear === '2026'
+                  ? { year: ce.y2026.year, points: ce.y2026.points, esc: ce.y2026.escalationPct, cum: ce.y2026.cumulativePct }
+                  : { year: ce.y2027.year, points: ce.y2027.points, esc: ce.y2027.escalationPct, cum: ce.y2027.cumulativePct };
+              const maxHigh = Math.max(...active.points.map((p) => p.high), 1);
+              return (
+                <>
+                  {/* Escalation banner for projections */}
+                  {estimateYear !== 'now' && (
+                    <div className="mb-3 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
+                      <TrendingUp className="size-3.5 shrink-0 text-amber-600" />
+                      <p className="text-[11px] text-amber-900">
+                        {active.cum >= 0.5 ? (
+                          <><span className="font-bold">{active.year} projection:</span> +{active.cum}% vs today — Bangalore PG-market escalation (8%/yr 2026, 8.5%/yr 2027) compounding from the 2025 baseline</>
+                        ) : (
+                          <><span className="font-bold">{active.year} view:</span> in line with today&apos;s live market — {active.year} is the current baseline year</>
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Per-sharing ranges */}
+                  <div className="space-y-2.5" role="list" aria-label={`Estimated rents for ${active.year}`}>
+                    {active.points.map((p) => (
+                      <div key={p.sharing} role="listitem" className="rounded-xl border border-border/50 bg-background p-3">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-xs font-semibold">{p.label}</span>
+                          <span className="text-sm font-bold text-foreground">
+                            ₹{p.typical.toLocaleString('en-IN')}
+                            <span className="text-[10px] font-normal text-muted-foreground">/mo typical</span>
+                          </span>
+                        </div>
+                        {/* Range bar */}
+                        <div className="relative h-2 rounded-full bg-muted overflow-hidden" aria-hidden="true">
+                          <div
+                            className="absolute h-full rounded-full bg-gradient-to-r from-brand-teal/60 to-brand-teal"
+                            style={{ left: `${(p.low / maxHigh) * 100}%`, width: `${((p.high - p.low) / maxHigh) * 100}%` }}
+                          />
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[10px] text-muted-foreground">
+                          <span>₹{p.low.toLocaleString('en-IN')} (budget)</span>
+                          <span>₹{p.high.toLocaleString('en-IN')} (premium)</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Move-in & extras grid */}
+                  <div className="mt-4 grid grid-cols-2 @2xl:grid-cols-4 gap-3">
+                    <div className="rounded-xl border border-border/50 p-3">
+                      <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground mb-1"><Shield className="size-3" /> Deposit</p>
+                      <p className="text-sm font-semibold">{ce.deposit.typicalAmount > 0 ? `₹${ce.deposit.typicalAmount.toLocaleString('en-IN')}` : 'None'}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{ce.deposit.note}</p>
+                    </div>
+                    <div className="rounded-xl border border-border/50 p-3">
+                      <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground mb-1"><PiggyBank className="size-3" /> Move-in total</p>
+                      <p className="text-sm font-semibold">₹{ce.moveIn.total.toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">Deposit ₹{ce.moveIn.deposit.toLocaleString('en-IN')} + 1st month ₹{ce.moveIn.firstRent.toLocaleString('en-IN')} + ₹{ce.moveIn.oneTime} one-time</p>
+                    </div>
+                    <div className="rounded-xl border border-border/50 p-3">
+                      <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground mb-1"><UtensilsCrossed className="size-3" /> Food</p>
+                      <p className="text-sm font-semibold">{ce.monthlyExtras.food.included ? 'Included' : `~₹${ce.monthlyExtras.food.estimate.toLocaleString('en-IN')}/mo`}</p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">{ce.monthlyExtras.food.note}</p>
+                    </div>
+                    <div className="rounded-xl border border-border/50 p-3">
+                      <p className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground mb-1"><TrendingUp className="size-3" /> vs {ce.area} avg</p>
+                      <p className={`text-sm font-semibold ${ce.benchmarks.vsAreaPct > 8 ? 'text-amber-600' : ce.benchmarks.vsAreaPct < -8 ? 'text-emerald-600' : 'text-foreground'}`}>
+                        {ce.benchmarks.vsAreaPct >= 0 ? '+' : ''}{ce.benchmarks.vsAreaPct}%
+                      </p>
+                      <p className="text-[10px] text-muted-foreground mt-0.5">Area starts ~₹{ce.benchmarks.areaAvgFrom.toLocaleString('en-IN')} · city ~₹{ce.benchmarks.cityAvgFrom.toLocaleString('en-IN')}</p>
+                    </div>
+                  </div>
+
+                  {/* Market drivers for the selected year */}
+                  {estimateYear !== 'now' && (
+                    <div className="mt-4 rounded-xl border border-border/50 bg-muted/30 p-3.5">
+                      <p className="text-xs font-semibold mb-2">What moves {active.year} prices in Bangalore</p>
+                      <ul className="space-y-1.5">
+                        {ce.drivers.filter((d) => d.year.toString() === estimateYear).map((d) => (
+                          <li key={d.text} className="flex items-start gap-2 text-[11px] text-foreground/85">
+                            <TrendingUp className="mt-0.5 size-3 shrink-0 text-brand-teal" />
+                            <span className="flex-1">{d.text}</span>
+                            <span className="shrink-0 font-semibold text-muted-foreground">{d.impact}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Disclaimer + methodology */}
+                  <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-3">
+                    <p className="flex items-start gap-2 text-[11px] text-amber-900 leading-relaxed">
+                      <Info className="mt-0.5 size-3.5 shrink-0" />
+                      <span>{ce.disclaimer}</span>
+                    </p>
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-[10px] font-semibold text-amber-800 hover:underline">How we estimate (methodology)</summary>
+                      <p className="mt-1.5 text-[10px] text-amber-800/90 leading-relaxed">{ce.methodology}</p>
+                    </details>
+                  </div>
+                </>
+              );
+            })()}
+          </section>
+        )}
 
         {/* ---------------- Facilities ---------------- */}
         <section aria-label="Facilities" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
@@ -708,7 +872,12 @@ export default function PGDirectoryDetail() {
                   key={s.id}
                   listing={s}
                   index={i}
-                  onOpen={(l) => { setSelectedDirectoryId(l.id); load(); }}
+                  onOpen={(l) => {
+                    setSelectedDirectoryId(l.id);
+                    // The load() effect re-runs automatically when selectedDirectoryId
+                    // changes — do NOT call the stale closure here.
+                    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+                  }}
                 />
               ))}
             </div>
@@ -750,8 +919,16 @@ export default function PGDirectoryDetail() {
       <div className="fixed bottom-14 md:bottom-0 left-0 right-0 z-30 border-t border-border/60 bg-background/95 backdrop-blur-md px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] text-muted-foreground">Starting from</p>
-            <p className="text-base font-bold truncate">₹{enrichment.priceFrom.toLocaleString('en-IN')}<span className="text-[10px] font-normal text-muted-foreground">/month</span></p>
+            <p className="text-[10px] text-muted-foreground">Starting from (est.)</p>
+            <p className="text-base font-bold truncate">
+              ₹{enrichment.priceFrom.toLocaleString('en-IN')}<span className="text-[10px] font-normal text-muted-foreground">/month</span>
+            </p>
+            {priceFrom2026Estimate !== null && (
+              <p className="flex items-center gap-0.5 text-[10px] text-amber-700">
+                <TrendingUp className="size-2.5" />
+                2026 est. ₹{priceFrom2026Estimate.toLocaleString('en-IN')}
+              </p>
+            )}
           </div>
           {listing.phone && (
             <Button asChild variant="outline" size="sm" className="gap-1.5 shrink-0">
