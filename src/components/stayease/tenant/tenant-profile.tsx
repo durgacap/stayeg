@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import {
   User as UserIcon, Mail, Phone, MapPin, Briefcase, ShieldCheck,
   ShieldX, Clock, Camera, ChevronRight, LogOut, Bell, CreditCard,
-  Building2, Star, FileText, Info, KeyRound, Lock, Eye, EyeOff,
-  Wallet, Calendar, Home, HelpCircle, Share2, Heart, BadgeCheck,
+  Star, FileText, Info, KeyRound, Lock,
+  HelpCircle, Share2, BadgeCheck,
+  Loader2, Upload, BadgeCheck as BadgeVerified, AlertCircle, CheckCircle2, X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   Avatar, AvatarFallback, AvatarImage,
 } from '@/components/ui/avatar';
@@ -26,23 +26,69 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  InputOTP, InputOTPGroup, InputOTPSlot,
+} from '@/components/ui/input-otp';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/store/use-app-store';
 import { isDemoMode } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
-import { staggerContainer, staggerItem, fadeIn, slideUp } from '@/lib/animations';
+import { fadeIn } from '@/lib/animations';
 import type { AppView } from '@/lib/types';
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+interface KycInfo {
+  kycStatus: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  fullName?: string | null;
+  aadhaarNumber?: string | null;
+  panNumber?: string | null;
+  hasDocuments?: boolean;
+  submittedAt?: string | null;
+  rejectionReason?: string | null;
+  verification?: {
+    emailVerified: boolean;
+    phoneVerified: boolean;
+    phoneOnRecord: string | null;
+  };
+}
+
+interface KycFormState {
+  fullName: string;
+  dateOfBirth: string;
+  address: string;
+  city: string;
+  occupation: string;
+  aadhaarNumber: string;
+  panNumber: string;
+  termsAccepted: boolean;
+}
+
+const KYC_FORM_DEFAULT: KycFormState = {
+  fullName: '',
+  dateOfBirth: '',
+  address: '',
+  city: '',
+  occupation: '',
+  aadhaarNumber: '',
+  panNumber: '',
+  termsAccepted: false,
+};
 
 // ---------------------------------------------------------------------------
 // Profile Section Item
 // ---------------------------------------------------------------------------
 function ProfileItem({
-  icon: Icon, label, value, action, iconColor = 'text-brand-teal',
+  icon: Icon, label, value, action, iconColor = 'text-brand-teal', trailing,
 }: {
   icon: typeof UserIcon;
   label: string;
   value?: string;
   action?: () => void;
   iconColor?: string;
+  trailing?: React.ReactNode;
 }) {
   return (
     <button
@@ -56,8 +102,42 @@ function ProfileItem({
         <p className="text-[11px] text-muted-foreground">{label}</p>
         <p className="text-xs font-medium text-foreground truncate">{value || '—'}</p>
       </div>
-      {action && <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />}
+      {trailing}
+      {action && !trailing && <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />}
     </button>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// KYC Document Upload Row
+// ---------------------------------------------------------------------------
+function DocUploadButton({
+  label, value, onClick, onClear,
+}: {
+  label: string;
+  value: string | null;
+  onClick: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+      <div className="flex items-center gap-2 min-w-0">
+        <Upload className={`size-4 shrink-0 ${value ? 'text-green-600' : 'text-muted-foreground'}`} />
+        <span className="text-xs font-medium text-foreground truncate">{label}</span>
+      </div>
+      {value ? (
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Badge className="bg-green-100 text-green-700 text-[10px] border-0">Attached</Badge>
+          <button onClick={onClear} aria-label="Remove file" className="text-muted-foreground hover:text-red-500">
+            <X className="size-3.5" />
+          </button>
+        </div>
+      ) : (
+        <Button type="button" variant="outline" size="sm" className="h-7 text-[11px] rounded-lg" onClick={onClick}>
+          Upload
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -73,17 +153,279 @@ export default function TenantProfile() {
   const demo = isDemoMode();
 
   const user = currentUser;
-  const kycStatus = (user as any)?.kycStatus || (user as any)?.kyc_status || 'NOT_STARTED';
 
-  // Edit form state
+  /* ── KYC state ── */
+  const [kycInfo, setKycInfo] = useState<KycInfo | null>(null);
+  const [kycFetching, setKycFetching] = useState(!demo && !!user);
+  const [kycDialogOpen, setKycDialogOpen] = useState(false);
+  const [kycForm, setKycForm] = useState<KycFormState>(KYC_FORM_DEFAULT);
+  const [kycDocs, setKycDocs] = useState<{ aadhaarFront: string | null; aadhaarBack: string | null; panFront: string | null }>({
+    aadhaarFront: null, aadhaarBack: null, panFront: null,
+  });
+  const [kycSubmitting, setKycSubmitting] = useState(false);
+  const [kycError, setKycError] = useState('');
+  const aadhaarFrontRef = useRef<HTMLInputElement>(null);
+  const aadhaarBackRef = useRef<HTMLInputElement>(null);
+  const panFrontRef = useRef<HTMLInputElement>(null);
+
+  /* ── Phone verification state ── */
+  const [phoneDialogOpen, setPhoneDialogOpen] = useState(false);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [phoneStage, setPhoneStage] = useState<'input' | 'otp'>('input');
+  const [phoneDemoOtp, setPhoneDemoOtp] = useState('');
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneError, setPhoneError] = useState('');
+
+  /* ── Edit profile state ── */
   const [editName, setEditName] = useState(user?.name || '');
   const [editPhone, setEditPhone] = useState(user?.phone || '');
   const [editCity, setEditCity] = useState(user?.city || '');
-  const [editOccupation, setEditOccupation] = useState((user as any)?.occupation || '');
+  const [editOccupation, setEditOccupation] = useState(user?.occupation || '');
+  const [editSaving, setEditSaving] = useState(false);
 
-  const handleSaveProfile = () => {
-    toast.success('Profile updated successfully!');
-    setEditDialogOpen(false);
+  const kycStatus = demo
+    ? ((user as Record<string, unknown>)?.kycStatus as string || 'NOT_STARTED')
+    : (kycInfo?.kycStatus || 'NOT_STARTED');
+  const phoneVerified = demo ? !!user?.phone : !!kycInfo?.verification?.phoneVerified;
+
+  /* Load KYC info */
+  useEffect(() => {
+    if (demo || !user) return;
+    let cancelled = false;
+    fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data) setKycInfo(data as KycInfo);
+      })
+      .catch(() => null)
+      .finally(() => { if (!cancelled) setKycFetching(false); });
+    return () => { cancelled = true; };
+  }, [demo, user?.id]);
+
+  /* Refresh KYC info helper */
+  const refreshKycInfo = () => {
+    if (demo || !user) return;
+    fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setKycInfo(d))
+      .catch(() => null);
+  };
+
+  /* Open edit dialog (fields are populated here, not in an effect) */
+  const openEditDialog = () => {
+    setEditName(user?.name || '');
+    setEditPhone(user?.phone || '');
+    setEditCity(user?.city || '');
+    setEditOccupation(user?.occupation || '');
+    setEditDialogOpen(true);
+  };
+
+  /* ── Save profile (real) ── */
+  const handleSaveProfile = async () => {
+    if (demo) {
+      toast.success('Profile updated successfully! (demo)');
+      setEditDialogOpen(false);
+      return;
+    }
+    setEditSaving(true);
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+        },
+        body: JSON.stringify({
+          name: editName.trim(),
+          phone: editPhone.trim() || undefined,
+          city: editCity.trim(),
+          occupation: editOccupation.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const raw = data.user;
+        const updated = {
+          ...user,
+          name: raw.name,
+          phone: raw.phone || '',
+          city: raw.city || '',
+          occupation: raw.occupation || '',
+        };
+        useAppStore.setState({ currentUser: updated });
+        toast.success('Profile updated successfully!');
+        setEditDialogOpen(false);
+      } else {
+        toast.error(data.error || 'Could not update profile');
+      }
+    } catch {
+      toast.error('Network error — please try again');
+    }
+    setEditSaving(false);
+  };
+
+  /* ── Phone verification ── */
+  const openPhoneDialog = () => {
+    setPhoneInput(user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
+    setPhoneOtp('');
+    setPhoneStage('input');
+    setPhoneDemoOtp('');
+    setPhoneError('');
+    setPhoneDialogOpen(true);
+  };
+
+  const handleSendPhoneOTP = async () => {
+    const digits = phoneInput.replace(/\D/g, '');
+    if (digits.length !== 10) {
+      setPhoneError('Enter a valid 10-digit mobile number');
+      return;
+    }
+    setPhoneBusy(true);
+    setPhoneError('');
+    try {
+      const res = await fetch('/api/auth/phone-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send', phone: digits }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setPhoneStage('otp');
+        setPhoneDemoOtp(data.data?.demoOtp || '');
+        toast.success('One of the 10 StayEg OTPs has been assigned to your number');
+      } else {
+        setPhoneError(data.error || 'Could not send OTP');
+      }
+    } catch {
+      setPhoneError('Network error — please try again');
+    }
+    setPhoneBusy(false);
+  };
+
+  const handleVerifyPhoneOTP = async () => {
+    if (phoneOtp.length !== 6) {
+      setPhoneError('Enter the 6-digit code');
+      return;
+    }
+    setPhoneBusy(true);
+    setPhoneError('');
+    try {
+      const res = await fetch('/api/auth/phone-otp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+        },
+        body: JSON.stringify({
+          action: 'verify',
+          phone: phoneInput.replace(/\D/g, ''),
+          otp: phoneOtp,
+          attachToSession: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        if (data.data?.user) {
+          useAppStore.setState({ currentUser: { ...user, ...data.data.user } });
+        } else {
+          useAppStore.setState({ currentUser: { ...user, phone: `+91${phoneInput.replace(/\D/g, '')}` } });
+        }
+        toast.success('Phone number verified successfully!');
+        setPhoneDialogOpen(false);
+        refreshKycInfo();
+      } else {
+        setPhoneError(data.error || 'Verification failed');
+      }
+    } catch {
+      setPhoneError('Network error — please try again');
+    }
+    setPhoneBusy(false);
+  };
+
+  /* ── KYC document upload ── */
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+
+  const handleDocSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    key: 'aadhaarFront' | 'aadhaarBack' | 'panFront'
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Image must be under 2MB');
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setKycDocs((prev) => ({ ...prev, [key]: dataUrl }));
+    } catch {
+      toast.error('Could not read the image');
+    }
+  };
+
+  const openKycDialog = () => {
+    if (demo) {
+      toast.info('KYC is available in the live app');
+      return;
+    }
+    setKycForm({
+      ...KYC_FORM_DEFAULT,
+      fullName: kycInfo?.fullName || user?.name || '',
+      city: user?.city || '',
+      occupation: user?.occupation || '',
+    });
+    setKycDocs({ aadhaarFront: null, aadhaarBack: null, panFront: null });
+    setKycError('');
+    setKycDialogOpen(true);
+  };
+
+  const handleKycSubmit = async () => {
+    setKycError('');
+    const docs = [
+      kycDocs.aadhaarFront && { type: 'aadhaar-front', data: kycDocs.aadhaarFront },
+      kycDocs.aadhaarBack && { type: 'aadhaar-back', data: kycDocs.aadhaarBack },
+      kycDocs.panFront && { type: 'pan-front', data: kycDocs.panFront },
+    ].filter(Boolean) as Array<{ type: string; data: string }>;
+
+    setKycSubmitting(true);
+    try {
+      const res = await fetch('/api/kyc', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+        },
+        body: JSON.stringify({
+          fullName: kycForm.fullName,
+          dateOfBirth: kycForm.dateOfBirth || undefined,
+          address: kycForm.address,
+          city: kycForm.city || undefined,
+          occupation: kycForm.occupation || undefined,
+          aadhaarNumber: kycForm.aadhaarNumber,
+          panNumber: kycForm.panNumber,
+          documents: docs,
+          termsAccepted: kycForm.termsAccepted,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast.success('KYC submitted — verification usually completes within 24-48 hours');
+        setKycDialogOpen(false);
+        setKycInfo((prev) => ({ ...(prev || ({} as KycInfo)), kycStatus: 'PENDING', submittedAt: data.submittedAt }));
+      } else {
+        setKycError(data.error || 'Could not submit KYC');
+      }
+    } catch {
+      setKycError('Network error — please try again');
+    }
+    setKycSubmitting(false);
   };
 
   const handleLogout = () => {
@@ -110,19 +452,25 @@ export default function TenantProfile() {
             </AvatarFallback>
           </Avatar>
           <button
-            onClick={() => setEditDialogOpen(true)}
+            onClick={openEditDialog}
             className="absolute bottom-0 right-0 size-7 rounded-full bg-brand-teal text-white flex items-center justify-center shadow-md border-2 border-background"
+            aria-label="Edit profile"
           >
             <Camera className="size-3" />
           </button>
         </div>
         <h2 className="mt-3 text-base font-bold text-foreground">{user?.name || 'Guest User'}</h2>
         <p className="text-xs text-muted-foreground">{user?.email || 'No email'}</p>
-        <div className="flex items-center gap-2 mt-2">
+        <div className="flex items-center gap-2 mt-2 flex-wrap justify-center">
           <Badge className={`${kycStatus === 'VERIFIED' ? 'bg-green-100 text-green-700' : kycStatus === 'PENDING' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'} text-[10px] px-2 py-0.5 border-0 gap-1`}>
             {kycStatus === 'VERIFIED' ? <BadgeCheck className="size-3" /> : <Clock className="size-3" />}
-            {kycStatus === 'VERIFIED' ? 'KYC Verified' : kycStatus === 'PENDING' ? 'KYC Pending' : 'KYC Not Started'}
+            {kycStatus === 'VERIFIED' ? 'KYC Verified' : kycStatus === 'PENDING' ? 'KYC Under Review' : kycStatus === 'REJECTED' ? 'KYC Rejected' : 'KYC Not Started'}
           </Badge>
+          {phoneVerified && (
+            <Badge className="bg-green-100 text-green-700 text-[10px] px-2 py-0.5 border-0 gap-1">
+              <BadgeVerified className="size-3" /> Phone Verified
+            </Badge>
+          )}
           {demo && (
             <Badge className="bg-brand-teal/10 text-brand-teal text-[10px] px-2 py-0.5 border-0">
               Demo Mode
@@ -132,17 +480,13 @@ export default function TenantProfile() {
       </motion.div>
 
       {/* ---- Personal Information ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
         <Card className="border-border/50 shadow-sm">
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-1">
               <h3 className="text-sm font-bold text-foreground">Personal Info</h3>
               <button
-                onClick={() => setEditDialogOpen(true)}
+                onClick={openEditDialog}
                 className="text-[11px] text-brand-teal font-medium"
               >
                 Edit
@@ -150,27 +494,53 @@ export default function TenantProfile() {
             </div>
             <Separator className="mb-1" />
             <ProfileItem icon={UserIcon} label="Full Name" value={user?.name} />
-            <ProfileItem icon={Mail} label="Email" value={user?.email} />
-            <ProfileItem icon={Phone} label="Phone" value={user?.phone} />
+            <ProfileItem
+              icon={Mail}
+              label="Email (verified at signup)"
+              value={user?.email}
+              trailing={demo ? undefined : (
+                <Badge className="bg-green-100 text-green-700 text-[9px] px-1.5 py-0.5 border-0 shrink-0">
+                  <ShieldCheck className="size-2.5" /> Verified
+                </Badge>
+              )}
+            />
+            <ProfileItem
+              icon={Phone}
+              label="Phone"
+              value={user?.phone}
+              trailing={phoneVerified ? (
+                <Badge className="bg-green-100 text-green-700 text-[9px] px-1.5 py-0.5 border-0 shrink-0">
+                  <ShieldCheck className="size-2.5" /> Verified
+                </Badge>
+              ) : undefined}
+              action={demo ? undefined : openPhoneDialog}
+            />
+            {!phoneVerified && !demo && (
+              <button
+                onClick={openPhoneDialog}
+                className="w-full mt-1 flex items-center justify-center gap-1.5 h-9 rounded-xl bg-brand-teal/10 text-brand-teal text-xs font-semibold hover:bg-brand-teal/15 transition-colors"
+              >
+                <ShieldCheck className="size-3.5" /> Verify your phone number
+              </button>
+            )}
             <ProfileItem icon={MapPin} label="City" value={user?.city || 'Bangalore'} />
-            <ProfileItem icon={Briefcase} label="Occupation" value={(user as any)?.occupation || 'Working Professional'} />
+            <ProfileItem icon={Briefcase} label="Occupation" value={user?.occupation || 'Working Professional'} />
           </CardContent>
         </Card>
       </motion.div>
 
       {/* ---- KYC Section ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15 }}
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
         <Card className="border-border/50 shadow-sm">
           <CardContent className="p-4">
             <div className="flex items-center justify-between mb-1">
-              <h3 className="text-sm font-bold text-foreground">KYC Documents</h3>
+              <h3 className="text-sm font-bold text-foreground">KYC Verification</h3>
               {kycStatus !== 'VERIFIED' && (
-                <button className="text-[11px] text-brand-teal font-medium">
-                  Verify Now
+                <button
+                  onClick={openKycDialog}
+                  className="text-[11px] text-brand-teal font-medium hover:text-brand-deep"
+                >
+                  {kycStatus === 'PENDING' ? 'View / Update' : 'Verify Now'}
                 </button>
               )}
             </div>
@@ -178,19 +548,59 @@ export default function TenantProfile() {
             <ProfileItem
               icon={KeyRound}
               label="Aadhaar Number"
-              value={(user as any)?.aadhaarNumber ? `****-****-${(user as any).aadhaarNumber.slice(-4)}` : 'Not submitted'}
+              value={demo
+                ? ((user as Record<string, unknown>)?.aadhaarNumber ? `**** **** ${String((user as Record<string, unknown>).aadhaarNumber).slice(-4)}` : 'Not submitted')
+                : (kycInfo?.aadhaarNumber || 'Not submitted')}
               iconColor="text-amber-600"
             />
             <ProfileItem
               icon={FileText}
               label="PAN Number"
-              value={(user as any)?.panNumber || 'Not submitted'}
+              value={demo
+                ? ((user as Record<string, unknown>)?.panNumber || 'Not submitted')
+                : (kycInfo?.panNumber || 'Not submitted')}
               iconColor="text-amber-600"
             />
+            {kycStatus === 'PENDING' && (
+              <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
+                <Clock className="size-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[11px] text-amber-800 font-medium">KYC under review</p>
+                  <p className="text-[10px] text-amber-700/80 mt-0.5">
+                    The StayEg team verifies documents within 24–48 hours. You&apos;ll be notified once done.
+                  </p>
+                </div>
+              </div>
+            )}
             {kycStatus === 'VERIFIED' && (
               <div className="mt-2 p-2.5 rounded-xl bg-green-50 border border-green-200/30 flex items-center gap-2">
                 <ShieldCheck className="size-4 text-green-600 shrink-0" />
                 <span className="text-[11px] text-green-700 font-medium">All documents verified</span>
+              </div>
+            )}
+            {kycStatus === 'REJECTED' && (
+              <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-200/40 flex items-start gap-2">
+                <ShieldX className="size-4 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[11px] text-red-700 font-medium">KYC rejected</p>
+                  {kycInfo?.rejectionReason && (
+                    <p className="text-[10px] text-red-600/80 mt-0.5">{kycInfo.rejectionReason}</p>
+                  )}
+                  <button onClick={openKycDialog} className="text-[11px] font-semibold text-brand-teal mt-1">
+                    Resubmit documents →
+                  </button>
+                </div>
+              </div>
+            )}
+            {kycStatus === 'NOT_STARTED' && !demo && (
+              <div className="mt-2 p-2.5 rounded-xl bg-muted/50 border border-border/50 flex items-start gap-2">
+                <Info className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[11px] text-foreground font-medium">Complete your KYC</p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    Verified tenants get priority for booking beds in verified PGs.
+                  </p>
+                </div>
               </div>
             )}
           </CardContent>
@@ -198,11 +608,7 @@ export default function TenantProfile() {
       </motion.div>
 
       {/* ---- App Settings ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
         <Card className="border-border/50 shadow-sm">
           <CardContent className="p-4">
             <h3 className="text-sm font-bold text-foreground mb-1">Settings</h3>
@@ -236,11 +642,7 @@ export default function TenantProfile() {
       </motion.div>
 
       {/* ---- Quick Links ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25 }}
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
         <Card className="border-border/50 shadow-sm">
           <CardContent className="p-4">
             <h3 className="text-sm font-bold text-foreground mb-1">More</h3>
@@ -269,11 +671,7 @@ export default function TenantProfile() {
       </motion.div>
 
       {/* ---- Logout ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-      >
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
         <Button
           variant="outline"
           className="w-full h-11 rounded-xl text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 text-sm font-medium"
@@ -302,7 +700,17 @@ export default function TenantProfile() {
             </div>
             <div>
               <Label className="text-xs font-medium mb-1.5 block">Phone</Label>
-              <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="h-9 text-sm rounded-lg" />
+              <Input
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                placeholder="+91 98765 43210"
+                className="h-9 text-sm rounded-lg"
+              />
+              {phoneVerified && (
+                <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+                  <ShieldCheck className="size-3 text-green-600" /> This number is verified. Changing it will require re-verification.
+                </p>
+              )}
             </div>
             <div>
               <Label className="text-xs font-medium mb-1.5 block">City</Label>
@@ -315,8 +723,194 @@ export default function TenantProfile() {
           </div>
           <DialogFooter className="mt-2">
             <Button variant="outline" onClick={() => setEditDialogOpen(false)} className="h-9 text-xs rounded-lg">Cancel</Button>
-            <Button onClick={handleSaveProfile} className="h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg">Save Changes</Button>
+            <Button onClick={handleSaveProfile} disabled={editSaving} className="h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg">
+              {editSaving ? <Loader2 className="size-3.5 animate-spin" /> : 'Save Changes'}
+            </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ---- Phone Verification Dialog ---- */}
+      <Dialog open={phoneDialogOpen} onOpenChange={(v) => { if (!phoneBusy) setPhoneDialogOpen(v); }}>
+        <DialogContent className="max-w-[90vw] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-base flex items-center gap-2">
+              <Phone className="size-4 text-brand-teal" /> Verify your phone
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {phoneStage === 'input'
+                ? 'We use your number only for stay-related updates and owner contact.'
+                : `One of the 10 StayEg OTPs has been assigned to +91 ${phoneInput}.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {phoneStage === 'input' ? (
+            <div className="space-y-3.5 mt-1">
+              <div className="flex items-center gap-0 rounded-xl border border-border overflow-hidden h-11">
+                <div className="flex items-center justify-center px-3 h-full bg-muted/60 border-r border-border">
+                  <span className="text-sm font-semibold text-muted-foreground">+91</span>
+                </div>
+                <Input
+                  type="tel"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  placeholder="98765 43210"
+                  className="border-0 focus:ring-0 h-full rounded-none px-3"
+                />
+              </div>
+              {phoneError && (
+                <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                  <AlertCircle className="size-3.5 shrink-0" /> {phoneError}
+                </p>
+              )}
+              <Button
+                onClick={handleSendPhoneOTP}
+                disabled={phoneBusy || phoneInput.length !== 10}
+                className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold"
+              >
+                {phoneBusy ? <Loader2 className="size-4 animate-spin" /> : 'Send OTP'}
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3.5 mt-1">
+              {phoneDemoOtp && (
+                <div className="p-3 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border-2 border-brand-teal/30 rounded-2xl text-center">
+                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-1">StayEg OTP (demo delivery)</p>
+                  <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">{phoneDemoOtp}</p>
+                </div>
+              )}
+              <div className="flex justify-center">
+                <InputOTP maxLength={6} value={phoneOtp} onChange={setPhoneOtp}>
+                  <InputOTPGroup>
+                    <InputOTPSlot index={0} className="rounded-lg" />
+                    <InputOTPSlot index={1} className="rounded-lg" />
+                    <InputOTPSlot index={2} className="rounded-lg" />
+                    <InputOTPSlot index={3} className="rounded-lg" />
+                    <InputOTPSlot index={4} className="rounded-lg" />
+                    <InputOTPSlot index={5} className="rounded-lg" />
+                  </InputOTPGroup>
+                </InputOTP>
+              </div>
+              {phoneError && (
+                <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                  <AlertCircle className="size-3.5 shrink-0" /> {phoneError}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => { setPhoneStage('input'); setPhoneOtp(''); setPhoneError(''); }} disabled={phoneBusy} className="flex-1 h-11 rounded-xl text-xs">
+                  Change number
+                </Button>
+                <Button
+                  onClick={handleVerifyPhoneOTP}
+                  disabled={phoneBusy || phoneOtp.length !== 6}
+                  className="flex-1 h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal text-white font-semibold"
+                >
+                  {phoneBusy ? <Loader2 className="size-4 animate-spin" /> : 'Verify'}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ---- KYC Dialog ---- */}
+      <Dialog open={kycDialogOpen} onOpenChange={(v) => { if (!kycSubmitting) setKycDialogOpen(v); }}>
+        <DialogContent className="max-w-[92vw] sm:max-w-md max-h-[88vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base flex items-center gap-2">
+              <CreditCard className="size-4 text-brand-teal" /> KYC verification
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Your details are stored securely in Supabase and used only for identity verification.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3.5 mt-1">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Full name (as per Aadhaar) *</Label>
+              <Input value={kycForm.fullName} onChange={(e) => setKycForm((f) => ({ ...f, fullName: e.target.value }))} className="h-10 rounded-xl" placeholder="Your full legal name" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Date of birth *</Label>
+                <Input type="date" value={kycForm.dateOfBirth} onChange={(e) => setKycForm((f) => ({ ...f, dateOfBirth: e.target.value }))} className="h-10 rounded-xl" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">City</Label>
+                <Input value={kycForm.city} onChange={(e) => setKycForm((f) => ({ ...f, city: e.target.value }))} className="h-10 rounded-xl" placeholder="Bangalore" />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Current address *</Label>
+              <Textarea value={kycForm.address} onChange={(e) => setKycForm((f) => ({ ...f, address: e.target.value }))} className="min-h-[64px] rounded-xl resize-none" placeholder="House / street / area / pincode" rows={2} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs font-medium">Occupation</Label>
+              <Input value={kycForm.occupation} onChange={(e) => setKycForm((f) => ({ ...f, occupation: e.target.value }))} className="h-10 rounded-xl" placeholder="Student / Software Engineer..." />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">Aadhaar number *</Label>
+                <Input
+                  value={kycForm.aadhaarNumber}
+                  onChange={(e) => setKycForm((f) => ({ ...f, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) }))}
+                  className="h-10 rounded-xl tracking-wider"
+                  placeholder="12 digits"
+                  inputMode="numeric"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium">PAN number *</Label>
+                <Input
+                  value={kycForm.panNumber}
+                  onChange={(e) => setKycForm((f) => ({ ...f, panNumber: e.target.value.toUpperCase().slice(0, 10) }))}
+                  className="h-10 rounded-xl tracking-wider"
+                  placeholder="ABCDE1234F"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs font-medium">Documents (at least one required)</Label>
+              <DocUploadButton label="Aadhaar front" value={kycDocs.aadhaarFront} onClick={() => aadhaarFrontRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, aadhaarFront: null }))} />
+              <DocUploadButton label="Aadhaar back" value={kycDocs.aadhaarBack} onClick={() => aadhaarBackRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, aadhaarBack: null }))} />
+              <DocUploadButton label="PAN card" value={kycDocs.panFront} onClick={() => panFrontRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, panFront: null }))} />
+              <input ref={aadhaarFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarFront')} />
+              <input ref={aadhaarBackRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarBack')} />
+              <input ref={panFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'panFront')} />
+              <p className="text-[10px] text-muted-foreground">JPG/PNG up to 2MB each. Documents are reviewed by the StayEg team, never shared with PG owners.</p>
+            </div>
+
+            <div className="flex items-start gap-2.5 bg-muted/50 rounded-xl p-3">
+              <Checkbox
+                id="kyc-terms"
+                checked={kycForm.termsAccepted}
+                onCheckedChange={(checked) => setKycForm((f) => ({ ...f, termsAccepted: !!checked }))}
+                className="mt-0.5"
+              />
+              <label htmlFor="kyc-terms" className="text-[11px] text-muted-foreground leading-relaxed cursor-pointer">
+                I confirm the information provided is accurate and consent to StayEg verifying it for PG booking purposes.
+              </label>
+            </div>
+
+            {kycError && (
+              <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+                <AlertCircle className="size-3.5 shrink-0" /> {kycError}
+              </p>
+            )}
+
+            <Button
+              onClick={handleKycSubmit}
+              disabled={kycSubmitting}
+              className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold"
+            >
+              {kycSubmitting ? (
+                <><Loader2 className="size-4 animate-spin mr-1.5" /> Submitting...</>
+              ) : (
+                <><CheckCircle2 className="size-4 mr-1.5" /> Submit KYC</>
+              )}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -326,7 +920,7 @@ export default function TenantProfile() {
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base">Logout?</AlertDialogTitle>
             <AlertDialogDescription className="text-xs">
-              You&apos;ll be signed out of your account. Demo data will be cleared.
+              You&apos;ll be signed out of your account. Your saved listings will be cleared.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

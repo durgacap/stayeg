@@ -123,3 +123,59 @@ export async function verifyToken(token: string): Promise<TokenPayload | null> {
   // Fallback to client-safe decode if server module unavailable
   return verifyTokenClient(token);
 }
+
+// ---------------------------------------------------------------------------
+// Purpose-scoped short-lived tokens (e.g. "verified email" signup receipts)
+// ---------------------------------------------------------------------------
+
+let _jwtRaw: ((payload: Record<string, unknown>, secret: string, opts: Record<string, unknown>) => string) | null = null;
+let _jwtVerify: ((token: string, secret: string) => Record<string, unknown> | null) | null = null;
+
+async function ensureRawJWT() {
+  await ensureServerJWT(); // loads jsonwebtoken module
+  if (_jwtRaw) return;
+  if (typeof window !== 'undefined') return;
+  try {
+    const jwtModule = await import('jsonwebtoken');
+    const jwt = (jwtModule.default || jwtModule) as unknown as {
+      sign: (p: Record<string, unknown>, s: string, o: Record<string, unknown>) => string;
+      verify: (t: string, s: string) => Record<string, unknown>;
+    };
+    const secret = process.env.JWT_SECRET;
+    if (!jwt || !secret) return;
+    _jwtRaw = (payload, _secret, opts) => jwt.sign(payload, _secret, opts);
+    _jwtVerify = (token, _secret) => {
+      try {
+        return jwt.verify(token, _secret) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    };
+  } catch {
+    // ignore
+  }
+}
+
+/** Server-only: sign a short-lived token with an arbitrary purpose payload. */
+export async function signPurposeToken(
+  payload: Record<string, unknown> & { purpose: string },
+  expiresIn: string = '15m'
+): Promise<string> {
+  await ensureRawJWT();
+  const secret = process.env.JWT_SECRET;
+  if (!_jwtRaw || !secret) throw new Error('JWT signing not available. Ensure JWT_SECRET is set.');
+  return _jwtRaw(payload, secret, { expiresIn });
+}
+
+/** Server-only: verify a purpose-scoped token; returns payload or null. */
+export async function verifyPurposeToken<T extends Record<string, unknown>>(
+  token: string,
+  purpose: string
+): Promise<(T & { purpose: string }) | null> {
+  await ensureRawJWT();
+  const secret = process.env.JWT_SECRET;
+  if (!_jwtVerify || !secret) return null;
+  const payload = _jwtVerify(token, secret);
+  if (!payload || payload.purpose !== purpose) return null;
+  return payload as T & { purpose: string };
+}

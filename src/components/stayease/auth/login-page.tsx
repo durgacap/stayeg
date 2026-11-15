@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Building2, Phone, User as UserIcon, ArrowRight,
-  Shield, Users, LogIn, ArrowLeft, Mail, AlertCircle,
+  Shield, ArrowLeft, Mail, AlertCircle,
   Wrench, ChevronRight, Timer, RefreshCw, Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -136,49 +136,8 @@ export default function LoginPage() {
   }, [resendCountdown]);
 
   /* ────────────────────────────────────────
-     Email login — POST /api/auth/login
-     ──────────────────────────────────────── */
-  const handleEmailLogin = async () => {
-    if (!email || !email.includes('@')) {
-      showToast('Please enter a valid email address');
-      return;
-    }
-    setIsSubmitting(true);
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      const data = await res.json();
-
-      if (res.ok && data.user && data.token) {
-        if (data.user.role === 'OWNER' && !data.user.is_approved) {
-          showToast('Your PG Owner account is pending approval. Please wait for admin verification.');
-          setIsSubmitting(false);
-          return;
-        }
-        login(data.user, data.token);
-        showToast('Welcome back, ' + data.user.name + '!');
-        setIsSubmitting(false);
-        return;
-      }
-      if (data.code === 'USER_NOT_FOUND') {
-        showToast('No account found with this email. Please sign up.');
-        setIsSubmitting(false);
-        return;
-      }
-      if (data.error) {
-        showToast(data.error);
-      }
-    } catch {
-      showToast('Network error. Please check your connection.');
-    }
-    setIsSubmitting(false);
-  };
-
-  /* ────────────────────────────────────────
      Email OTP — Step 1: Send OTP
+     POST /api/auth/email-otp (StayEg mail OTP)
      ──────────────────────────────────────── */
   const handleSendEmailOTP = async () => {
     if (!email || !email.includes('@')) {
@@ -188,20 +147,20 @@ export default function LoginPage() {
     setIsSubmitting(true);
     setDemoOTPCode('');
     try {
-      const res = await fetch('/api/auth/otp', {
+      const res = await fetch('/api/auth/email-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'send', email, role: selectedRole }),
+        body: JSON.stringify({ action: 'send', email }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setShowOTP(true);
         setResendCountdown(30);
-        if (data.data?.demoOTP) {
-          setDemoOTPCode(data.data.demoOTP);
-          showToast('OTP sent! Demo code: ' + data.data.demoOTP);
+        if (data.data?.demoOtp) {
+          setDemoOTPCode(data.data.demoOtp);
+          showToast('Verification code: ' + data.data.demoOtp);
         } else {
-          showToast('OTP sent to ' + email);
+          showToast('Verification code sent to ' + email);
         }
       } else {
         showToast(data.error || 'Failed to send OTP');
@@ -214,6 +173,7 @@ export default function LoginPage() {
 
   /* ────────────────────────────────────────
      Phone OTP — Step 1: Send OTP
+     POST /api/auth/phone-otp (pool of 10 StayEg OTPs)
      ──────────────────────────────────────── */
   const handleSendOTP = async () => {
     if (phone.length < 10) {
@@ -223,18 +183,18 @@ export default function LoginPage() {
     setIsSubmitting(true);
     setDemoOTPCode('');
     try {
-      const res = await fetch('/api/auth/otp', {
+      const res = await fetch('/api/auth/phone-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'send', phone, role: selectedRole }),
+        body: JSON.stringify({ action: 'send', phone }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setShowOTP(true);
         setResendCountdown(30);
-        if (data.data?.demoOTP) {
-          setDemoOTPCode(data.data.demoOTP);
-          showToast('OTP sent! Demo code: ' + data.data.demoOTP);
+        if (data.data?.demoOtp) {
+          setDemoOTPCode(data.data.demoOtp);
+          showToast('OTP assigned from StayEg pool: ' + data.data.demoOtp);
         } else {
           showToast('OTP sent to ' + phone);
         }
@@ -248,7 +208,7 @@ export default function LoginPage() {
   };
 
   /* ────────────────────────────────────────
-     OTP — Step 2: Verify
+     OTP — Step 2: Verify (per-method endpoint)
      ──────────────────────────────────────── */
   const handleVerifyOTP = async () => {
     if (otp.length !== 6) {
@@ -257,15 +217,12 @@ export default function LoginPage() {
     }
     setIsSubmitting(true);
     try {
-      const payload: Record<string, string> = {
-        action: 'verify',
-        otp,
-        role: selectedRole,
-      };
+      const endpoint = loginMethod === 'phone' ? '/api/auth/phone-otp' : '/api/auth/email-otp';
+      const payload: Record<string, string> = { action: 'verify', otp };
       if (loginMethod === 'phone') payload.phone = phone;
       else payload.email = email;
 
-      const res = await fetch('/api/auth/otp', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -286,12 +243,30 @@ export default function LoginPage() {
         setIsSubmitting(false);
         return;
       }
-      if (data.data?.phoneVerified || data.data?.emailVerified) {
-        showToast('Verified! Please complete your registration.');
-        setCurrentView('SIGNUP');
+
+      // Verified but new — guide to signup with the verified identity pre-filled
+      if (res.ok && data.success && data.data?.isNewUser) {
+        if (loginMethod === 'email' && data.data?.signupToken) {
+          try {
+            sessionStorage.setItem('stayeg-signup-token', data.data.signupToken);
+            sessionStorage.setItem('stayeg-signup-verified-email', data.data.email || email);
+          } catch { /* storage unavailable */ }
+          showToast('Email verified! Create your account to finish signing up.');
+          setCurrentView('SIGNUP');
+        } else if (loginMethod === 'phone') {
+          try {
+            sessionStorage.setItem('stayeg-signup-verified-phone', phone);
+          } catch { /* storage unavailable */ }
+          showToast('Phone verified! Sign up with your email to finish creating your account.');
+          setCurrentView('SIGNUP');
+        }
+        setShowOTP(false);
+        setOtp('');
+        setDemoOTPCode('');
         setIsSubmitting(false);
         return;
       }
+
       if (data.error) {
         showToast(data.error);
       }
@@ -309,6 +284,9 @@ export default function LoginPage() {
     if (loginMethod === 'phone') handleSendOTP();
     else handleSendEmailOTP();
   };
+
+  /* keep selectedRole referenced (role picker drives demo + signup default) */
+  void selectedRole;
 
   /* ────────────────────────────────────────
      Quick Demo Login — creates demo user directly
@@ -571,20 +549,20 @@ export default function LoginPage() {
                                 />
                               </div>
                               <p className="text-[11px] text-muted-foreground">
-                                Enter your registered email to sign in
+                                We&apos;ll send a one-time code to this email — no password needed
                               </p>
                             </div>
 
                             <GradientButton
-                              onClick={handleEmailLogin}
+                              onClick={handleSendEmailOTP}
                               disabled={isSubmitting || !email.includes('@')}
                             >
                               {isSubmitting ? (
                                 <Spinner />
                               ) : (
                                 <>
-                                  <LogIn className="size-4" />
-                                  Login
+                                  <Mail className="size-4" />
+                                  Send OTP
                                 </>
                               )}
                             </GradientButton>
@@ -769,9 +747,9 @@ export default function LoginPage() {
                       <div className="flex items-center gap-2 mt-4 px-1">
                         <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
                         <p className="text-[11px] text-muted-foreground">
-                          Enter the OTP sent to your{' '}
-                          {loginMethod === 'phone' ? 'phone' : 'email'} to
-                          verify.
+                          {loginMethod === 'phone'
+                            ? 'One of the 10 StayEg OTPs has been assigned to your number. Enter it to verify.'
+                            : 'Enter the 6-digit code sent to your email to verify.'}
                         </p>
                       </div>
                     </motion.div>
