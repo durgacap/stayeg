@@ -25,7 +25,6 @@ import DirectoryCard, { type DirectoryListingLite } from './directory-card';
 
 interface ApiListing extends DirectoryListingLite {
   category: string;
-  claimCode?: string | null;
 }
 
 interface Facets { areas: string[]; categories: string[]; total: number }
@@ -88,19 +87,23 @@ export default function TenantExplore() {
       if (area) sp.set('area', area);
       if (category) sp.set('category', category);
       if (minRating > 0) sp.set('minRating', String(minRating));
+      if (verifiedOnly) sp.set('verifiedOnly', 'true');
       if (page === 1) sp.set('facets', 'true');
 
       const res = await fetch(`/api/pg-directory?${sp.toString()}`);
       if (!res.ok) throw new Error('Failed to load PGs');
       const data = await res.json();
-      let rows = (data.listings || []) as ApiListing[];
+      const rows = (data.listings || []) as ApiListing[];
 
-      // Client-side gender + price + verified filters (derived fields)
-      if (gender !== 'ALL') rows = rows.filter((l) => l.genderPolicy === gender);
-      if (maxPrice < 20000) rows = rows.filter((l) => (l.priceFrom || 0) <= maxPrice);
-      if (verifiedOnly) rows = rows.filter((l) => l.isVerified || l.verificationRequested);
+      // Gender + price are derived fields — filtered client-side on the page;
+      // verified filter is applied server-side (correct totals + pagination)
+      const filtered = rows.filter((l) => {
+        if (gender !== 'ALL' && l.genderPolicy !== gender) return false;
+        if (maxPrice < 20000 && (l.priceFrom || 0) > maxPrice) return false;
+        return true;
+      });
 
-      setListings(rows);
+      setListings(filtered);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       if (data.facets) setFacets(data.facets);
@@ -350,13 +353,20 @@ export default function TenantExplore() {
       </div>
 
       {/* Unverified notice */}
-      <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 flex items-start gap-3">
-        <ShieldCheck className="mt-0.5 size-5 text-brand-teal shrink-0" />
-        <div>
-          <p className="text-sm font-medium">About verification</p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            These listings come from StayEg&apos;s public directory of real Bangalore PGs. Owners are being onboarded to verify their properties — interested tenants are contacted in order of request. PG owner? Claim your listing with your unique owner code.
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
+        <ShieldCheck className="mt-0.5 size-5 text-amber-600 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-amber-900">PGs shown are not verified yet</p>
+          <p className="text-xs text-amber-800/90 mt-0.5">
+            These listings come from StayEg&apos;s public directory of real Bangalore PGs — costs and details are
+            indicative, so confirm the real info directly with the PG. Owners are being onboarded right now,
+            and verified PGs will appear here soon. Interested tenants are contacted in order of request.
           </p>
+          <div className="mt-2.5">
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 border-amber-300 text-amber-900 hover:bg-amber-100" onClick={() => setCurrentView('OWNER_CLAIM')}>
+              <Building2 className="size-3.5" /> PG owner? Take control of your listing
+            </Button>
+          </div>
         </div>
       </div>
 

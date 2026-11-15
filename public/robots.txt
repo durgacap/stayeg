@@ -1,48 +1,31 @@
-# StayEg Robots.txt
-# https://stayeg.in
+# StayEg Robots.txt — https://stayeg.in
 
-# Sitemap
 Sitemap: https://stayeg.in/sitemap.xml
 
-# Crawl-delay (respectful crawling)
-Crawl-delay: 1
-
-# Allow all crawlers on all content
+# All crawlers: allow the site, block private APIs and build assets.
 User-agent: *
+Disallow: /api/
+Allow: /_next/static/
 Allow: /
 
-# Major search engine crawlers — full access
+# Major search engines — full access
 User-agent: Googlebot
+Disallow: /api/
 Allow: /
 
 User-agent: Bingbot
-Allow: /
-
-User-agent: Slurp
-Allow: /
-
-User-agent: DuckDuckBot
-Allow: /
-
-User-agent: Baiduspider
-Allow: /
-
-User-agent: YandexBot
+Disallow: /api/
 Allow: /
 
 # Social media preview crawlers
 User-agent: Twitterbot
+Disallow: /api/
 Allow: /
 
 User-agent: facebookexternalhit
+Disallow: /api/
 Allow: /
 
 User-agent: LinkedInBot
-Allow: /
-
-# Disallow admin/internal paths (future-proofing)
 Disallow: /api/
-Disallow: /_next/
-
-# Allow static assets from _next for social crawlers
-Allow: /_next/static/
+Allow: /

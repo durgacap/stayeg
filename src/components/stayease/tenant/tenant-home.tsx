@@ -398,10 +398,14 @@ export default function TenantHome() {
                       {pg.coverImage && (
                         <img src={pg.coverImage} alt={pg.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                       )}
-                      {pg.isVerified && (
+                      {pg.isVerified ? (
                         <div className="absolute top-1.5 left-1.5 bg-brand-teal rounded-full p-0.5">
                           <ShieldCheck className="size-2.5 text-white" />
                         </div>
+                      ) : (
+                        <span className="absolute top-1.5 left-1.5 rounded bg-white/95 px-1.5 py-0.5 text-[8px] font-bold text-slate-500 shadow-sm">
+                          Not verified
+                        </span>
                       )}
                     </div>
                     <CardContent className="flex-1 p-3 flex flex-col justify-between min-w-0">
@@ -427,6 +431,9 @@ export default function TenantHome() {
                           )}
                           {pg.availableBeds !== undefined && pg.availableBeds > 0 && (
                             <span className="rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-700">{pg.availableBeds} beds open</span>
+                          )}
+                          {!pg.isVerified && (
+                            <span className="rounded-md bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-500">Info indicative</span>
                           )}
                         </div>
                       </div>

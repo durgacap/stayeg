@@ -37,17 +37,15 @@ StayEg reserves the right to suspend or terminate accounts that violate these Te
   },
   {
     number: '3',
-    title: 'PG Listings',
-    content: `PG owners are solely responsible for the accuracy and completeness of all information provided in their property listings, including but not limited to:
+    title: 'PG Listings & Verification',
+    content: `StayEg displays two kinds of listings, and we label them clearly:
 
-• Property descriptions, amenities, and high-quality photographs that represent the current condition
-• Pricing, real-time availability, and detailed room configurations
-• Safety features and compliance with applicable local and state regulations
-• Rules regarding gender preference, lifestyle, visitor policy, and house rules
+• Directory Listings (marked "Not verified yet"): sourced from public directories so tenants can discover real PGs early. Costs, availability, photos and details on these listings are indicative estimates derived from market data — not owner-confirmed. Tenants must confirm the real cost and information directly with the PG before making any decision.
+• Verified Listings (marked "Verified"): the PG owner has claimed the listing, StayEg has verified their ownership through our confirmation process, and the owner confirms the rent, availability, photos and house rules. Only these listings carry the StayEg Verified badge.
 
-StayEg conducts a physical verification of listed properties through its field team; however, StayEg acts as an intermediary platform and does not assume responsibility for the condition, safety, or legality of any individual PG. Listings found to contain materially misleading information will be removed, and the PG owner's account may be suspended or terminated.
+StayEg is a technology intermediary and does not own or operate any PG. The owner is solely responsible for the accuracy and legality of their listing. Listings found to contain materially misleading information will be removed, and the owner's access may be suspended or terminated.
 
-PG owners must update their listings within 48 hours of any material change (price revision, amenity removal, rule change, etc.).`,
+Owners are onboarded continuously; a directory listing becomes eligible for the Verified badge only after successful ownership verification.`,
   },
   {
     number: '4',
@@ -80,25 +78,25 @@ Users must not circumvent the Platform's payment system by making direct cash or
     title: 'Refund Policy',
     content: `StayEg is committed to fair and transparent refund processes:
 
-• Booking advance refunds: Full refund if cancelled within 24 hours of booking, 75% refund if cancelled 7+ days before check-in, no refund within 7 days of check-in
+• Booking advance refunds: 100% refund if cancelled 7+ days before check-in (minus a ₹99 processing fee), 50% refund if cancelled 3–7 days before check-in, and no refund for cancellations within 3 days of check-in
+• Listing-discrepancy protection: if the property materially differs from its listing, report it within 48 hours of check-in for a full refund review
 • Security deposit refunds: Processed within 7 business days of checkout, subject to deductions for damages or outstanding dues
-• Subscription refunds: Available within 15 days of purchase with the money-back guarantee
-• Processing time: Refunds take 5-10 business days to reflect in the original payment method
+• Subscription refunds (PG owners): Available within 15 days of purchase with the money-back guarantee
+• Processing time: Refunds take 5–10 business days to reflect in the original payment method
 
-Refund requests can be submitted through the Platform or by contacting customer support.`,
+Refund requests can be submitted through the Platform or by contacting customer support. The detailed, binding policy is published on the Refund Policy page.`,
   },
   {
     number: '7',
     title: 'Cancellation Policy',
     content: `For Tenants:
-• Free cancellation within 24 hours of booking confirmation
-• 75% refund if cancelled 7+ days before check-in date
-• 50% refund if cancelled 3-7 days before check-in date
+• 100% refund if cancelled 7+ days before check-in date (minus ₹99 processing fee)
+• 50% refund if cancelled 3–7 days before check-in date
 • No refund for cancellations within 3 days of check-in
-• No-shows are charged the full advance amount
+• No-shows are charged the full advance amount (medical emergencies considered with valid documentation)
 
 For PG Owners:
-• Must honor confirmed bookings unless valid reason is provided
+• Must honor confirmed bookings unless a valid reason is provided
 • Cancellation by owner after confirmation results in compensation to the tenant
 • Repeated cancellations may result in listing removal and account penalties`,
   },
@@ -166,6 +164,23 @@ Phone: +91 80-4567-8900
 Business Hours: Monday to Saturday, 9:00 AM – 6:00 PM IST
 Response Time: We acknowledge all legal inquiries within 48 hours and provide a substantive response within 10 business days.`,
   },
+  {
+    number: '13',
+    title: 'Grievance Officer (India)',
+    content: `In accordance with the Information Technology Act, 2000, the Intermediary Guidelines and Digital Media Ethics Code Rules, 2021, and the Digital Personal Data Protection Act, 2023, StayEg has appointed a Grievance Officer to address user complaints and grievances:
+
+Grievance Officer: Nodal Compliance Desk, StayEg Technologies Private Limited
+Email: grievance@stayeg.in
+Phone: +91 80-4567-8900
+Postal Address: 3rd Floor, Innovation Hub, Koramangala, Bangalore 560034, Karnataka, India
+
+How we handle grievances:
+• Acknowledgement: every complaint is acknowledged within 24–48 hours of receipt
+• Resolution: we resolve complaints within 30 days (15 days for data-protection requests) from the date of receipt
+• Escalation: unresolved grievances can be escalated to the self-regulatory mechanism or the Grievance Appellate Committee constituted under the IT Rules, 2021
+
+Please include your registered email/phone, a description of the issue, and any supporting evidence (screenshots, booking IDs, transaction references) so we can act quickly.`,
+  },
 ];
 
 export default function TermsPage() {
@@ -204,7 +219,7 @@ export default function TermsPage() {
           </div>
 
           <Badge variant="outline" className="mt-2 text-xs text-muted-foreground">
-            Last Updated: April 2026
+            Last Updated: November 2026
           </Badge>
         </div>
       </section>

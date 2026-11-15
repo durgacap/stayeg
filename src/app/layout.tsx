@@ -18,8 +18,7 @@ const geistMono = Geist_Mono({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  // Accessibility (WCAG 1.4.4): pinch-zoom must stay available — no maximumScale/userScalable lock
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#0E7490" },
@@ -119,9 +118,6 @@ export const metadata: Metadata = {
     email: true,
     address: true,
   },
-  verification: {
-    google: "",
-  },
   alternates: {
     canonical: SITE_URL,
   },
@@ -188,14 +184,6 @@ const jsonLd = {
       publisher: {
         "@id": `${SITE_URL}/#organization`,
       },
-      potentialAction: {
-        "@type": "SearchAction",
-        target: {
-          "@type": "EntryPoint",
-          urlTemplate: `${SITE_URL}/?search={search_term_string}`,
-        },
-        "query-input": "required name=search_term_string",
-      },
     },
   ],
 };
@@ -221,6 +209,12 @@ export default function RootLayout({
             <Toaster />
           </Providers>
         </ThemeProvider>
+        {/* PWA service worker registration (network-first — safe for dynamic content) */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `if ('serviceWorker' in navigator) { window.addEventListener('load', function() { navigator.serviceWorker.register('/sw.js').catch(function() {}); }); }`,
+          }}
+        />
       </body>
     </html>
   );

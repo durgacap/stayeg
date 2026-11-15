@@ -116,18 +116,11 @@ export async function createVerificationRequest(data: {
 
   if (error) throw new Error(`Failed to create verification request: ${error.message}`);
 
-  // Flag the directory listing (best-effort; non-fatal)
-  if (data.pgDirectoryId) {
-    try {
-      await supabase
-        .from('pg_directory_imports')
-        .update({ directory_status: 'VERIFY_REQUESTED', reviewed_at: null })
-        .eq('id', data.pgDirectoryId)
-        .eq('directory_status', 'UNVERIFIED');
-    } catch {
-      // ignore
-    }
-  }
+  // NOTE: pg_directory_imports.directory_status has a DB CHECK constraint that
+  // only permits UNVERIFIED / VERIFIED / CLAIMED — there is no "requested"
+  // state. The "verification in progress" signal is derived from the pending
+  // PG_CLAIM ledger rows (see /api/pg-directory routes), so no column update
+  // is needed here.
 
   return {
     id,

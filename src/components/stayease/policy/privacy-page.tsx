@@ -75,6 +75,11 @@ With Other Users:
 • A tenant may view PG details, owner name, and contact information from the listing page
 • Reviews and ratings are publicly visible to all platform users
 
+Public Directory Data (important disclosure):
+• Part of StayEg is a public directory of PGs compiled from publicly available sources. Business-level contact details already published for a PG (such as the PG's public phone number) may be displayed on its directory listing.
+• Each directory listing is assigned a unique owner claim code. This code is the owner's proof-of-ownership: it is stored privately, is never shown to tenants or the public, and is accepted only when an owner submits a claim. Owners never need to share it with anyone.
+• Owner claim submissions (name, phone, email) are used solely for ownership verification and are visible only to the StayEg verification team.
+
 With Service Partners:
 • Razorpay — for payment processing under PCI-DSS compliance; only tokenised transaction data is shared
 • KYC verification partner — encrypted ID documents are shared solely for identity verification and purged after processing
@@ -230,7 +235,7 @@ If you disagree with any changes, you may:
   },
   {
     number: '10',
-    title: 'Contact Us',
+    title: 'Contact Us & Grievance Officer',
     icon: Shield,
     content: `For privacy-related questions, data access requests, or concerns, please contact:
 
@@ -240,6 +245,13 @@ StayEg Technologies Private Limited
 Bangalore 560034, Karnataka, India
 Email: privacy@stayeg.in
 Phone: +91 80-4567-8900
+
+Grievance Officer (under the IT Act, 2000, the Intermediary Guidelines Rules, 2021 and the DPDP Act, 2023):
+Email: grievance@stayeg.in
+Phone: +91 80-4567-8900
+Postal Address: 3rd Floor, Innovation Hub, Koramangala, Bangalore 560034, Karnataka, India
+
+Grievances are acknowledged within 24–48 hours and resolved within 30 days (15 days for data-protection requests). If you are not satisfied with the resolution, you may escalate to the Grievance Appellate Committee as provided under the IT Rules, 2021.
 
 For general support:
 Email: support@stayeg.in
@@ -286,7 +298,7 @@ export default function PrivacyPage() {
           </div>
 
           <Badge variant="outline" className="mt-2 text-xs text-muted-foreground">
-            Last Updated: April 2026
+            Last Updated: November 2026
           </Badge>
         </div>
       </section>

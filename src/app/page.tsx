@@ -74,6 +74,7 @@ const HelpPage = dynamic(() => import('@/components/stayease/policy/help-page').
 const HowItWorksPage = dynamic(() => import('@/components/stayease/policy/how-it-works-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ContactPage = dynamic(() => import('@/components/stayease/policy/contact-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const RefundPolicyPage = dynamic(() => import('@/components/stayease/policy/refund-policy-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const OwnerClaimPage = dynamic(() => import('@/components/stayease/owner/owner-claim-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerGuide = dynamic(() => import('@/components/stayease/owner/owner-guide').catch(() => () => null), { ssr: false });
 const NotificationsPanel = dynamic(() => import('@/components/stayease/notifications-panel').catch(() => () => null), { ssr: false });
 const TenantOnboarding = dynamic(() => import('@/components/stayease/guidance/tenant-onboarding').catch(() => () => null), { ssr: false });
@@ -130,8 +131,8 @@ const OWNER_MOBILE_NAV = [
 
 const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
-const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
+const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
   const { currentView, setCurrentView } = useAppStore();
@@ -296,6 +297,7 @@ function MainContent() {
     }
 
     if (currentView === 'PRICING') return <PricingPage />;
+    if (currentView === 'OWNER_CLAIM') return <OwnerClaimPage />;
     if (currentView === 'TERMS') return <TermsPage />;
     if (currentView === 'PRIVACY') return <PrivacyPage />;
     if (currentView === 'SAFE_USE') return <SafeUsePage />;
@@ -378,7 +380,7 @@ function MainContent() {
 }
 
 export default function StayeGApp() {
-  const { currentView, currentRole, isLoggedIn, logout } = useAppStore();
+  const { currentView, currentRole, isLoggedIn, logout, setCurrentView } = useAppStore();
   const [showOwnerGuide, setShowOwnerGuide] = useState(false);
   const [showSetupWizard, setShowSetupWizard] = useState(false);
 
@@ -393,6 +395,25 @@ export default function StayeGApp() {
     window.addEventListener('stayeg:auth-expired', handleAuthExpired);
     return () => window.removeEventListener('stayeg:auth-expired', handleAuthExpired);
   }, [logout]);
+
+  // Deep-link support: /?view=TENANT_EXPLORE (used by PWA shortcuts & shared links)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('view');
+    if (!requested) return;
+    const DEEPLINK_VIEWS = new Set([
+      'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
+      'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
+      'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
+      'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
+    ]);
+    if (DEEPLINK_VIEWS.has(requested)) {
+      setCurrentView(requested as AppView);
+      // Clean the URL so refresh/back behaviour stays predictable
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [setCurrentView]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
   // (Skip for demo mode where no JWT token is stored)

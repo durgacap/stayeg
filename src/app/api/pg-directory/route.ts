@@ -22,6 +22,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { enrichListingLite } from '@/lib/pg-enrichment';
+import { fetchListingsWithPendingClaims } from '@/lib/directory-ledger';
 
 interface DirectoryRow {
   id: string;
@@ -51,7 +52,8 @@ export interface DirectoryListing {
   directoryStatus: string;
   isVerified: boolean;
   verificationRequested: boolean;
-  claimCode: string | null;
+  // NOTE: claim_code is intentionally NEVER exposed publicly — it is the
+  // owner's proof-of-ownership and is only accepted as claim input.
   // Enrichment (deterministic, derived from real listing properties)
   coverImage: string;
   priceFrom: number;
@@ -115,6 +117,7 @@ export async function GET(request: NextRequest) {
     const area = (sp.get('area') || '').trim();
     const category = (sp.get('category') || '').trim();
     const minRating = parseFloat(sp.get('minRating') || '');
+    const verifiedOnly = sp.get('verifiedOnly') === 'true';
     const sortBy = sp.get('sortBy') || 'rating';
     const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
     const limit = Math.min(48, Math.max(1, parseInt(sp.get('limit') || '12', 10) || 12));
@@ -122,7 +125,7 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('pg_directory_imports')
-      .select('id,pg_name,area,address,category,phone,rating_numeric,reviews_numeric,maps_link,directory_status,claim_code,is_pg_candidate', { count: 'exact' })
+      .select('id,pg_name,area,address,category,phone,rating_numeric,reviews_numeric,maps_link,directory_status,is_pg_candidate', { count: 'exact' })
       .eq('is_pg_candidate', true);
 
     if (q) {
@@ -135,6 +138,9 @@ export async function GET(request: NextRequest) {
     if (category) query = query.eq('category', category);
     if (!Number.isNaN(minRating) && minRating > 0) {
       query = query.gte('rating_numeric', minRating);
+    }
+    if (verifiedOnly) {
+      query = query.in('directory_status', ['VERIFIED', 'CLAIMED', 'VERIFY_REQUESTED']);
     }
 
     switch (sortBy) {
@@ -163,6 +169,9 @@ export async function GET(request: NextRequest) {
     const rows = (data as DirectoryRow[]) ?? [];
     const total = count ?? 0;
 
+    // Listings with a pending owner claim show as "verification requested"
+    const pendingClaims = await fetchListingsWithPendingClaims(rows.map((r) => r.id));
+
     const listings: DirectoryListing[] = rows.map((r) => {
       const base: DirectoryRow = {
         id: r.id,
@@ -178,6 +187,7 @@ export async function GET(request: NextRequest) {
         claim_code: r.claim_code,
         is_pg_candidate: r.is_pg_candidate,
       };
+      // claim_code stays server-side only — never serialized to the client
       const lite = enrichListingLite(base);
       return {
         id: r.id,
@@ -191,8 +201,10 @@ export async function GET(request: NextRequest) {
         mapsLink: r.maps_link || null,
         directoryStatus: r.directory_status || 'UNVERIFIED',
         isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
-        verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
-        claimCode: r.claim_code || null,
+        verificationRequested:
+          r.directory_status !== 'VERIFIED' &&
+          r.directory_status !== 'CLAIMED' &&
+          pendingClaims.has(r.id),
         coverImage: lite.coverImage,
         priceFrom: lite.priceFrom,
         genderPolicy: lite.genderPolicy,

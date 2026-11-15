@@ -17,19 +17,24 @@ export async function GET(request: NextRequest) {
     const effectiveOwnerId = requestedOwnerId && authResult.user.role === 'ADMIN' ? requestedOwnerId : ownerId;
 
     // ----------------------------------------------------------------
-    // 1. PGs & Rooms & Beds
+    // 1. PGs & Rooms & Beds (sequential dependency: pgs → rooms → beds)
     // ----------------------------------------------------------------
-    const [pgsRes, roomsRes, bedsRes] = await Promise.all([
-      supabase.from('pgs').select('id').eq('owner_id', effectiveOwnerId),
-      supabase.from('rooms').select('id, pg_id').in('pg_id',
-        (await supabase.from('pgs').select('id').eq('owner_id', effectiveOwnerId)).data?.map(p => p.id) || ['__none__']
-      ),
-      supabase.from('beds').select('id, status, room_id').in('room_id',
-        (await supabase.from('rooms').select('id').in('pg_id',
-          (await supabase.from('pgs').select('id').eq('owner_id', effectiveOwnerId)).data?.map(p => p.id) || ['__none__']
-        )).data?.map(r => r.id) || ['__none__']
-      ),
-    ]);
+    const pgsRes = await supabase.from('pgs').select('id').eq('owner_id', effectiveOwnerId);
+    const pgIds = (pgsRes.data ?? []).map((p: { id: string }) => p.id);
+
+    let roomsRes = { data: null as { id: string; pg_id: string }[] | null };
+    let bedsRes = { data: null as { id: string; status: string; room_id: string }[] | null };
+
+    if (pgIds.length > 0) {
+      const r = await supabase.from('rooms').select('id, pg_id').in('pg_id', pgIds);
+      roomsRes = { data: (r.data as { id: string; pg_id: string }[] | null) ?? null };
+
+      const roomIds = (roomsRes.data ?? []).map((rm) => rm.id);
+      if (roomIds.length > 0) {
+        const b = await supabase.from('beds').select('id, status, room_id').in('room_id', roomIds);
+        bedsRes = { data: (b.data as { id: string; status: string; room_id: string }[] | null) ?? null };
+      }
+    }
 
     const totalPGs = pgsRes.data?.length ?? 0;
     const totalRooms = roomsRes.data?.length ?? 0;
@@ -42,7 +47,6 @@ export async function GET(request: NextRequest) {
     // ----------------------------------------------------------------
     // 2. Tenants (users with active bookings in this owner's PGs)
     // ----------------------------------------------------------------
-    const pgIds = pgsRes.data?.map((p: { id: string }) => p.id) || [];
     let totalTenants = 0;
     let activeTenants = 0;
 

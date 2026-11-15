@@ -7,7 +7,7 @@ import {
   Shield, Banknote, Smartphone, UsersRound, Lock, Headphones,
   ArrowRight, CheckCircle2, Sparkles, Wifi, Snowflake,
   UtensilsCrossed, TrainFront, BedDouble, Quote,
-  ChevronLeft,
+  ChevronLeft, BadgeCheck, IndianRupee,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -153,7 +153,7 @@ export default function HeroSection() {
           >
             <span className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-primary/10 text-primary rounded-full text-xs font-semibold">
               <span className="size-1.5 rounded-full bg-primary" />
-              Trusted by 50,000+ Tenants &bull; 10,000+ Verified PGs
+              Trusted by Tenants &bull; 2,400+ Real PGs Listed &bull; Owner Verification Underway
             </span>
           </motion.div>
 
@@ -169,7 +169,8 @@ export default function HeroSection() {
               <span className="text-primary">One Search Away</span>
             </h1>
             <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed">
-              10,000+ verified PGs across 20+ cities. Zero brokerage, real photos, instant booking. Join 50,000+ tenants who found their home through StayEg.
+              2,400+ real PGs across Bangalore, live now. Zero brokerage, real photos, direct owner contact.
+              We're onboarding owners to verify listings — verified PGs are coming soon.
             </p>
           </motion.div>
 
@@ -276,7 +277,7 @@ export default function HeroSection() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 max-w-4xl mx-auto">
             {[
-              { step: '01', icon: Search, title: 'Search & Discover', desc: 'Filter by city, locality, budget, amenities, and gender preference. Every listing has real photos and verified reviews.' },
+              { step: '01', icon: Search, title: 'Search & Discover', desc: 'Filter by area, budget, amenities, and gender preference. Every listing shows real photos, location, and contact details.' },
               { step: '02', icon: CheckCircle2, title: 'Book Instantly', desc: 'Select your bed, confirm details, and pay securely. Get instant booking confirmation — no broker involved.' },
               { step: '03', icon: Building2, title: 'Move In Stress-Free', desc: 'Complete digital KYC, track your booking, and move in with confidence. Raise complaints in-app anytime.' },
             ].map((item, idx) => (
@@ -311,7 +312,7 @@ export default function HeroSection() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
-              { icon: Shield, title: 'Physically Verified PGs', desc: 'Our field team inspects every property. Real photos, genuine reviews, and accurate pricing — always.', color: 'bg-brand-lime/15 text-brand-lime' },
+              { icon: Shield, title: 'Honest, Clearly-Labelled Listings', desc: 'Directory listings are clearly marked and show indicative info. The Verified badge appears only after our team confirms the owner.', color: 'bg-brand-lime/15 text-brand-lime' },
               { icon: Banknote, title: 'Zero Brokerage, Ever', desc: 'No middlemen, no booking fees, no convenience charges. The price you see is the price you pay.', color: 'bg-primary/10 text-primary' },
               { icon: Smartphone, title: 'Complete PG Management', desc: 'PG Owners: Automate rent collection, track occupancy, manage staff, and monitor complaints — all from your phone.', color: 'bg-brand-teal/10 text-brand-teal' },
               { icon: UsersRound, title: 'Built-In Community', desc: 'Connect with fellow tenants, find roommates, join local events, and never feel alone in a new city.', color: 'bg-chart-3/10 text-chart-3' },
@@ -420,14 +421,14 @@ export default function HeroSection() {
                     Grow Your Service Business with StayEg
                   </h2>
                   <p className="text-white text-sm">
-                    Get verified leads from 10,000+ PGs. No marketing spend needed.
+                    Take control of your PG listing, get verified, and receive direct tenant leads. No marketing spend needed.
                   </p>
                 </div>
 
                 <div className="p-8 md:p-10">
                   <ul className="space-y-4 mb-6">
                     {[
-                      { icon: UsersRound, title: 'Pre-Qualified Leads', desc: 'Receive genuine service requests only from verified PG owners in your area — no cold calling.' },
+                      { icon: UsersRound, title: 'Direct Tenant Enquiries', desc: 'Receive genuine service requests from tenants and PG owners in your area — no cold calling.' },
                       { icon: Building2, title: 'Smart Scheduling', desc: 'Set your availability, accept jobs on your terms, and manage your calendar from the app.' },
                       { icon: Star, title: 'Build Your Reputation', desc: 'Every completed job earns you ratings and reviews. Higher ratings mean more visibility and bookings.' },
                     ].map((item) => (
@@ -466,10 +467,10 @@ export default function HeroSection() {
           <FadeInSection>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-5">
               {[
-                { icon: Building2, value: '10,000+', label: 'Verified PGs', color: 'bg-primary/10 text-primary' },
-                { icon: Users, value: '50,000+', label: 'Happy Tenants', color: 'bg-brand-lime/15 text-brand-lime' },
-                { icon: MapPin, value: '20+', label: 'Cities', color: 'bg-brand-teal/10 text-brand-teal' },
-                { icon: Star, value: '4.5+', label: 'Avg Rating', color: 'bg-brand-sage/10 text-brand-sage' },
+                { icon: Building2, value: '2,400+', label: 'Real PGs Listed', color: 'bg-primary/10 text-primary' },
+                { icon: BadgeCheck, value: '100%', label: 'Free for Tenants', color: 'bg-brand-lime/15 text-brand-lime' },
+                { icon: MapPin, value: '24+', label: 'Bangalore Areas', color: 'bg-brand-teal/10 text-brand-teal' },
+                { icon: IndianRupee, value: '₹0', label: 'Brokerage Charges', color: 'bg-brand-sage/10 text-brand-sage' },
               ].map((stat, index) => (
                 <motion.div
                   key={stat.label}
@@ -501,7 +502,8 @@ export default function HeroSection() {
           <FadeInSection>
             <div className="flex flex-wrap justify-center gap-6 md:gap-12">
               {[
-                { icon: Shield, label: 'Verified Properties', desc: 'Personally inspected', color: 'bg-brand-lime/15 text-brand-lime' },
+                { icon: Shield, label: 'Real Directory Listings', desc: 'Clearly labelled, honestly priced', color: 'bg-brand-lime/15 text-brand-lime' },
+                { icon: BadgeCheck, label: 'Owner Verification', desc: 'Rolling out now', color: 'bg-primary/10 text-primary' },
                 { icon: Banknote, label: 'Zero Brokerage', desc: 'No hidden charges', color: 'bg-primary/10 text-primary' },
                 { icon: Lock, label: 'Secure Payments', desc: '256-bit encrypted', color: 'bg-brand-teal/10 text-brand-teal' },
               ].map((item) => (
@@ -521,22 +523,22 @@ export default function HeroSection() {
       </section>
 
       {/* ===================== */}
-      {/* 8. TESTIMONIALS       */}
+      {/* 8. THE STAYEG PROMISE */}
       {/* ===================== */}
       <section className="py-12 md:py-16 bg-background">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <SectionHeading
-            badge="Testimonials"
-            title="What Our Users"
-            highlight="Say"
-            description="Don't take our word for it — hear from tenants and PG owners who've experienced StayEg firsthand."
+            badge="Our Promise"
+            title="Why Tenants"
+            highlight="Trust StayEg"
+            description="We are building India's most transparent PG platform — here is what you can count on from day one."
           />
 
           <FadeInSection>
             <div className="relative">
               <div className="hidden md:grid md:grid-cols-3 gap-4">
-                {testimonials.map((t, idx) => (
-                  <TestimonialCard key={idx} testimonial={t} />
+                {promiseCards.map((t, idx) => (
+                  <PromiseCard key={idx} card={t} />
                 ))}
               </div>
 
@@ -547,9 +549,9 @@ export default function HeroSection() {
                     animate={{ x: `-${testimonialIdx * 100}%` }}
                     transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                   >
-                    {testimonials.map((t, idx) => (
+                    {promiseCards.map((t, idx) => (
                       <div key={idx} className="w-full shrink-0 px-1">
-                        <TestimonialCard testimonial={t} />
+                        <PromiseCard card={t} />
                       </div>
                     ))}
                   </motion.div>
@@ -561,12 +563,12 @@ export default function HeroSection() {
                     <ChevronLeft className="size-4" />
                   </button>
                   <div className="flex gap-1.5">
-                    {testimonials.map((_, idx) => (
+                    {promiseCards.map((_, idx) => (
                       <button key={idx} onClick={() => setTestimonialIdx(idx)}
                         className={`h-1.5 rounded-full transition-all ${idx === testimonialIdx ? 'w-6 bg-primary' : 'w-1.5 bg-border'}`} />
                     ))}
                   </div>
-                  <button onClick={() => setTestimonialIdx((prev) => Math.min(testimonials.length - 1, prev + 1))} disabled={testimonialIdx === testimonials.length - 1}
+                  <button onClick={() => setTestimonialIdx((prev) => Math.min(promiseCards.length - 1, prev + 1))} disabled={testimonialIdx === promiseCards.length - 1}
                     className="size-8 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-50 hover:bg-primary/10 hover:text-primary transition-colors">
                     <ChevronRight className="size-4" />
                   </button>
@@ -587,7 +589,7 @@ export default function HeroSection() {
               Stop Searching. Start Living.
             </h2>
             <p className="text-white text-sm mb-6 max-w-lg mx-auto">
-              50,000+ tenants have already found their home on StayEg. Zero brokerage, verified listings, and instant booking. Why wait?
+              2,400+ real PGs are live on StayEg today. Zero brokerage, honest info, and direct owner contact. Why wait?
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4">
@@ -596,11 +598,11 @@ export default function HeroSection() {
                 <Search className="size-4 mr-1.5" />
                 Find PG Now
               </Button>
-              <Button onClick={() => setCurrentView('PRICING')}
+              <Button onClick={() => setCurrentView('OWNER_CLAIM')}
                 variant="outline"
                 className="border-2 border-white/70 text-white hover:bg-white/15 rounded-lg px-6 h-10 text-sm font-semibold bg-transparent">
                 <Building2 className="size-4 mr-1.5" />
-                List Your PG
+                Take Control of Your PG
               </Button>
             </div>
 
@@ -621,7 +623,7 @@ export default function HeroSection() {
             badge="Our Presence"
             title="Find a PG in"
             highlight="Your City"
-            description="StayEg is live in 20+ cities with 10,000+ verified properties. Tap your city to start exploring."
+            description="StayEg is live in Bangalore with 2,400+ real PGs — more cities launching soon. Tap your city to start exploring."
           />
 
           <FadeInSection>
@@ -651,33 +653,43 @@ export default function HeroSection() {
 }
 
 // ============================
-// Testimonials
+// The StayEg Promise (honest launch-phase messaging)
 // ============================
-const testimonials = [
-  { name: 'Priya Sharma', role: 'SDE at Infosys, Bangalore', avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Priya', quote: 'I relocated from Jaipur to Bangalore and had just 3 days to find a PG. StayEg showed me verified options near Electronic City with real photos. I booked a single room with AC and meals in under 10 minutes. No broker, no surprise charges.', rating: 5 },
-  { name: 'Arjun Patel', role: 'MBA Student, Delhi University', avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Arjun', quote: 'As a student, saving on brokerage was a big deal. StayEg helped me find a boys PG in Vijay Nagar for ₹8,000/month with WiFi and meals. The complaint feature is genuinely useful — my geyser was fixed within 24 hours.', rating: 5 },
-  { name: 'Sneha Iyer', role: 'PG Owner, Pune (12 properties)', avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Sneha', quote: 'Before StayEg, managing rent collection for 12 PGs was a nightmare. Now I track occupancy, send automated reminders, and onboard tenants digitally. My vacancy rate dropped from 18% to 4% in just 6 months.', rating: 5 },
+const promiseCards = [
+  {
+    icon: Building2,
+    title: '2,400+ Real PGs, Live Now',
+    tag: 'Bangalore directory',
+    quote: 'Every listing is a real PG with real photos, location and contact details — browsable today. Free for tenants, zero brokerage, always.',
+  },
+  {
+    icon: BadgeCheck,
+    title: 'Owner Verification Underway',
+    tag: 'Launch phase',
+    quote: 'PG owners are claiming their listings and getting verified right now. Owner-confirmed rent, photos and availability start appearing soon.',
+  },
+  {
+    icon: Shield,
+    title: 'Honest Info, Always',
+    tag: 'Our commitment',
+    quote: 'Where details are indicative we say so clearly. No fake badges, no inflated claims, no hidden charges — and your data stays protected.',
+  },
 ];
 
-function TestimonialCard({ testimonial: { name, role, avatar, quote, rating } }: {
-  testimonial: typeof testimonials[0];
+function PromiseCard({ card: { icon: Icon, title, tag, quote } }: {
+  card: (typeof promiseCards)[0];
 }) {
   return (
     <Card className="border border-gold/20 shadow-gold-sm bg-card">
       <CardContent className="p-5">
-        <div className="flex gap-0.5 mb-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Star key={i} className={`size-3.5 ${i < rating ? 'text-amber-400 fill-amber-400' : 'text-muted-foreground'}`} />
-          ))}
+        <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center mb-3">
+          <Icon className="size-5 text-primary" />
         </div>
-        <p className="text-muted-foreground text-sm leading-relaxed mb-4">&ldquo;{quote}&rdquo;</p>
-        <div className="flex items-center gap-2.5 pt-3 border-t border-border">
-          <img src={avatar} alt={name} className="size-8 rounded-full bg-muted" />
-          <div>
-            <div className="font-semibold text-foreground text-xs">{name}</div>
-            <div className="text-muted-foreground text-[11px]">{role}</div>
-          </div>
+        <div className="flex items-center gap-2 mb-2">
+          <h3 className="text-sm font-bold text-foreground">{title}</h3>
         </div>
+        <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground mb-2">{tag}</span>
+        <p className="text-muted-foreground text-sm leading-relaxed">{quote}</p>
       </CardContent>
     </Card>
   );

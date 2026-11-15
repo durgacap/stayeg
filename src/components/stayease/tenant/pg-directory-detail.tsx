@@ -16,6 +16,7 @@ import {
   Users, Wallet, CalendarClock, UtensilsCrossed, Wifi, Shield, Sparkles,
   Droplets, Navigation, MessageSquareQuote, Home, ChevronDown, Copy, Check,
   FileText, Send, X, Landmark, Train, Hospital, ShoppingBag, GraduationCap, Trees,
+  KeyRound, Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -57,7 +58,7 @@ interface Review {
 
 interface DetailPayload {
   listing: DirectoryListingLite & {
-    website?: string | null; claimCode?: string | null;
+    website?: string | null;
     enrichment: Enrichment;
   };
   reviews: Review[];
@@ -113,10 +114,11 @@ export default function PGDirectoryDetail() {
   const [iMsg, setIMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // claim form
+  // claim form — simple: name + phone; owner code is an optional fast-track
   const [cCode, setCCode] = useState('');
   const [cName, setCName] = useState('');
   const [cPhone, setCPhone] = useState('');
+  const [cRole, setCRole] = useState<'OWNER' | 'MANAGER' | 'RELATIVE'>('OWNER');
   const [claimResult, setClaimResult] = useState<string | null>(null);
 
   // review form
@@ -235,16 +237,18 @@ export default function PGDirectoryDetail() {
 
   const submitClaim = async () => {
     if (!listing) return;
+    if (cName.trim().length < 2) { toast.error('Please enter your full name'); return; }
+    if (/\d{10}/.test(cPhone.replace(/\D/g, '').slice(-10)) === false || cPhone.replace(/\D/g, '').length < 10) { toast.error('Enter a valid 10-digit mobile number'); return; }
     setSubmitting(true);
     try {
       const res = await fetch('/api/pg-directory/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ directoryId: listing.id, claimCode: cCode, ownerName: cName, phone: cPhone, message: `Claim submitted from listing page (${listing.name})` }),
+        body: JSON.stringify({ directoryId: listing.id, claimCode: cCode.trim() || undefined, ownerName: cName, phone: cPhone, role: cRole, message: `Owner claim from listing page (${listing.name})` }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Failed to submit claim');
-      setClaimResult(payload.message || 'Claim submitted. StayEg will verify ownership and contact you.');
+      setClaimResult(payload.message || 'Claim submitted. StayEg will verify ownership and contact you within 2–3 working days.');
       toast.success('Claim submitted!');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to submit claim');
@@ -395,6 +399,29 @@ export default function PGDirectoryDetail() {
             </div>
           </div>
         </section>
+
+        {/* ---------------- Not-verified notice (owner verification in progress) ---------------- */}
+        {!listing.isVerified && (
+          <div
+            role="status"
+            aria-label="Listing verification status"
+            className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-amber-900">
+                {listing.verificationRequested
+                  ? 'Owner verification in progress for this PG'
+                  : 'This PG is not verified yet'}
+              </p>
+              <p className="mt-0.5 text-xs text-amber-800/90 leading-relaxed">
+                Costs, availability and details shown are indicative market estimates —
+                confirm the real cost and info directly with the PG. We are onboarding owners
+                right now and verified PGs will start appearing soon.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* ---------------- Quick facts ---------------- */}
         <section aria-label="Quick facts" className="grid grid-cols-2 @2xl:grid-cols-4 gap-3">
@@ -688,12 +715,35 @@ export default function PGDirectoryDetail() {
           </section>
         )}
 
-        {/* ---------------- Owner claim ---------------- */}
-        <section aria-label="Own this PG" className="rounded-2xl border border-dashed border-brand-teal/40 bg-brand-teal/5 p-4 md:p-6 text-center">
-          <p className="text-sm font-semibold">Do you own this PG?</p>
-          <p className="mt-1 text-xs text-muted-foreground">Every StayEg listing has a unique owner code. Enter your code (format STG-XXXXXXXXXXXX) to claim this property, get it verified and manage it on StayEg.</p>
-          <Button size="sm" className="mt-3" onClick={() => { setClaimResult(null); setClaimOpen(true); }}>Claim this listing</Button>
-        </section>
+        {/* ---------------- Owner claim: Take Control / Verify ---------------- */}
+        {listing.isVerified ? (
+          <section aria-label="Owner of this PG" className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 md:p-6 flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
+            <BadgeCheck className="size-8 text-emerald-600 shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">This listing is owner-verified</p>
+              <p className="text-xs text-muted-foreground">The PG owner manages this listing on StayEg. Rent, availability and rules shown here are owner-confirmed.</p>
+            </div>
+          </section>
+        ) : (
+          <section aria-label="Own this PG" className="rounded-2xl border border-dashed border-brand-teal/40 bg-brand-teal/5 p-4 md:p-6 text-center">
+            <p className="text-sm font-semibold">Do you own this PG? Take control of it.</p>
+            <p className="mt-1 text-xs text-muted-foreground max-w-xl mx-auto">
+              Claim this listing to get the Verified badge, publish real rent, photos and availability,
+              and receive tenant enquiries directly — no brokerage. Our team verifies your ownership within 2–3 working days.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <Button size="sm" onClick={() => { setClaimResult(null); setClaimOpen(true); }}>
+                <KeyRound className="size-3.5 mr-1.5" /> Take Control of this PG
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setClaimResult(null); setClaimOpen(true); }}>
+                Verify your listing
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setCurrentView('OWNER_CLAIM')} className="text-xs">
+                Own a different PG? Find it here →
+              </Button>
+            </div>
+          </section>
+        )}
       </div>
 
       {/* ---------------- Sticky CTA bar ---------------- */}
@@ -787,12 +837,15 @@ export default function PGDirectoryDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* ---------------- Claim dialog ---------------- */}
+      {/* ---------------- Claim dialog: simple owner form ---------------- */}
       <Dialog open={claimOpen} onOpenChange={setClaimOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Claim this listing</DialogTitle>
-            <DialogDescription>Enter the unique StayEg owner code for this property (from your onboarding SMS/letter), plus your contact details. Our team verifies ownership within 2–3 working days.</DialogDescription>
+            <DialogTitle>Take Control of this PG</DialogTitle>
+            <DialogDescription>
+              Simple one-step claim — just your name and phone. The StayEg team verifies ownership
+              (quick confirmation call) and flips this listing to Verified within 2–3 working days. No account needed.
+            </DialogDescription>
           </DialogHeader>
           {claimResult ? (
             <div className="space-y-3 text-center py-2">
@@ -802,13 +855,33 @@ export default function PGDirectoryDetail() {
             </div>
           ) : (
             <div className="space-y-3.5">
-              <div className="space-y-1.5"><Label htmlFor="c-code">StayEg owner code</Label><Input id="c-code" value={cCode} onChange={(e) => setCCode(e.target.value.toUpperCase())} placeholder="STG-XXXXXXXXXXXX" className="font-mono" /></div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5"><Label htmlFor="c-name">Owner name</Label><Input id="c-name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Full name" /></div>
-                <div className="space-y-1.5"><Label htmlFor="c-phone">Phone</Label><Input id="c-phone" value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" /></div>
+              <div className="rounded-xl bg-muted/50 border border-border/60 px-3 py-2.5 text-xs">
+                <p className="font-semibold">{listing.name}</p>
+                <p className="text-muted-foreground">{listing.area}</p>
               </div>
-              <Button className="w-full" onClick={submitClaim} disabled={submitting}>{submitting ? 'Submitting…' : 'Submit claim'}</Button>
-              <p className="text-[11px] text-muted-foreground text-center">Not the owner? Know one? Share this page — owners can claim with their code even without an account.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label htmlFor="c-name">Owner name *</Label><Input id="c-name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Full name" /></div>
+                <div className="space-y-1.5"><Label htmlFor="c-phone">Phone *</Label><Input id="c-phone" value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" /></div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Your relation to this PG</Label>
+                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Relation to this PG">
+                  {([['OWNER', 'Owner'], ['MANAGER', 'Manager'], ['RELATIVE', 'Family']] as const).map(([v, label]) => (
+                    <button key={v} type="button" role="radio" aria-checked={cRole === v}
+                      onClick={() => setCRole(v)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${cRole === v ? 'border-brand-teal bg-brand-teal/10 text-brand-teal' : 'border-border/60 text-muted-foreground hover:border-brand-teal/40'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="c-code">Owner code (optional — faster verification)</Label>
+                <Input id="c-code" value={cCode} onChange={(e) => setCCode(e.target.value.toUpperCase())} placeholder="STG-XXXXXXXXXXXX" className="font-mono" />
+                <p className="text-[11px] text-muted-foreground">Received via onboarding SMS/letter. Everyone else is verified with a quick phone call.</p>
+              </div>
+              <Button className="w-full" onClick={submitClaim} disabled={submitting}>{submitting ? 'Submitting…' : 'Take Control — submit claim'}</Button>
+              <p className="text-[11px] text-muted-foreground text-center">Not the owner? Know one? Share this page — owners can claim even without an account, or open the <button onClick={() => { setClaimOpen(false); setCurrentView('OWNER_CLAIM'); }} className="text-brand-teal font-semibold hover:underline">Take Control page</button>.</p>
             </div>
           )}
         </DialogContent>

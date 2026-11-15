@@ -23,6 +23,7 @@ export type AppView =
   | 'PG_DETAIL'
   | 'PG_DIRECTORY_DETAIL'
   | 'PRICING'
+  | 'OWNER_CLAIM'
   | 'LOGIN'
   | 'SIGNUP'
   | 'FORGOT_PASSWORD'
