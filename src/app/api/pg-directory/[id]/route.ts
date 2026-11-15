@@ -13,7 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { enrichListing, type DirectoryBase } from '@/lib/pg-enrichment';
-import { fetchDirectoryReviews, countInterests, ledgerFetch } from '@/lib/directory-ledger';
+import { fetchDirectoryReviews, countInterests, ledgerFetch, fetchListingsWithPendingClaims } from '@/lib/directory-ledger';
 import { requireSession } from '@/lib/api-auth';
 
 interface DirectoryRow {
@@ -48,7 +48,7 @@ export interface DirectoryListing {
   directoryStatus: string;
   isVerified: boolean;
   verificationRequested: boolean;
-  claimCode: string | null;
+  // NOTE: claim_code is intentionally NEVER exposed publicly — owner-only proof.
   source: 'DIRECTORY';
 }
 
@@ -65,8 +65,8 @@ function toListing(r: Partial<DirectoryRow>): DirectoryListing {
     mapsLink: r.maps_link || null,
     directoryStatus: r.directory_status || 'UNVERIFIED',
     isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
-    verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
-    claimCode: r.claim_code || null,
+    // Patched by the caller when a pending-claim lookup has been done
+    verificationRequested: false,
     source: 'DIRECTORY',
   };
 }
@@ -88,6 +88,10 @@ export async function GET(
     if (error) throw new Error(`Directory detail failed: ${error.message}`);
     const row = (data as DirectoryRow[] | null)?.[0];
     if (!row) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
+
+    // "Verification requested" = pending owner claim in the ledger
+    // (directory_status CHECK constraint only allows UNVERIFIED/VERIFIED/CLAIMED)
+    const hasPendingClaim = await fetchListingsWithPendingClaims([row.id]);
 
     const base: DirectoryBase = {
       id: row.id,
@@ -158,6 +162,7 @@ export async function GET(
     return NextResponse.json({
       listing: {
         ...toListing(row),
+        verificationRequested: !toListing(row).isVerified && hasPendingClaim.has(row.id),
         website: row.website || null,
         ratingRaw: row.rating_raw || null,
         reviewsRaw: row.reviews_raw || null,

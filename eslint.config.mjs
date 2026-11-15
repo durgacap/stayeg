@@ -44,7 +44,27 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "no-useless-escape": "off",
   },
 }, {
-  ignores: ["node_modules/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "examples/**", "skills", "watcher.js"]
+  ignores: [
+    "node_modules/**",
+    ".next/**",
+    "out/**",
+    "build/**",
+    "next-env.d.ts",
+    "examples/**",
+    "skills",
+    "watcher.js",
+    // Root ops/deployment scripts (not part of the Next.js app bundle)
+    "generate-doc.js",
+    "server-manager.js",
+    "start-prod.js",
+    "*.cjs",
+    "*.sh",
+    "scripts/**",
+    "supabase/**",
+    "download/**",
+    "upload/**",
+    "tool-results/**",
+  ]
 }];
 
 export default eslintConfig;

@@ -90,7 +90,8 @@ export async function verifyPayment(params: {
 export function verifyWebhookSignature(rawBody: string, signature: string): boolean {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keySecret) return true; // Simulated mode
-  const crypto = require('crypto');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- sync hmac in webhook path
+  const crypto = require('crypto') as typeof import('crypto');
   const expectedSignature = crypto
     .createHmac('sha256', keySecret)
     .update(rawBody)

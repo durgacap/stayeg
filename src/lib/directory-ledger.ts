@@ -28,7 +28,8 @@ export type LedgerEntityType =
   | 'PG_CLAIM'
   | 'APP_FEEDBACK'
   | 'FEATURE_POLL'
-  | 'POLL_RESPONSE';
+  | 'POLL_RESPONSE'
+  | 'CONTACT_MESSAGE';
 
 let cachedActorId: string | null = null;
 
@@ -192,4 +193,36 @@ export async function countInterests(directoryIds: string[]): Promise<Record<str
     }
   }
   return counts;
+}
+
+// ============================================================================
+// Owner-claim status helpers
+// ============================================================================
+
+/**
+ * Directory rows with a pending (SUBMITTED) owner claim are treated as
+ * "verification requested" — the DB CHECK constraint on directory_status
+ * only allows UNVERIFIED / VERIFIED / CLAIMED, so the in-progress state
+ * lives in the ledger instead.
+ */
+export async function fetchListingsWithPendingClaims(directoryIds: string[]): Promise<Set<string>> {
+  const pending = new Set<string>();
+  if (directoryIds.length === 0) return pending;
+  const { data, error } = await supabase
+    .from('activity_log')
+    .select('entity_id,details')
+    .eq('entity_type', 'PG_CLAIM')
+    .in('entity_id', directoryIds.slice(0, 60))
+    .limit(200);
+  if (error || !data) return pending;
+  for (const r of data as { entity_id: string; details: unknown }[]) {
+    let details: Record<string, unknown> = {};
+    try {
+      details = typeof r.details === 'string' ? JSON.parse(r.details) : (r.details as Record<string, unknown>) || {};
+    } catch {
+      details = {};
+    }
+    if (details.status === 'SUBMITTED') pending.add(r.entity_id);
+  }
+  return pending;
 }

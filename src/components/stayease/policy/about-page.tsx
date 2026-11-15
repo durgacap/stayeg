@@ -13,9 +13,8 @@ import {
   Users,
   ShieldCheck,
   Star,
-  Award,
-  Trophy,
   ThumbsUp,
+  BadgeCheck,
   Globe,
   Clock,
   Mail,
@@ -190,7 +189,7 @@ const TEAM = [
   {
     name: 'Arjun Reddy',
     role: 'VP, Operations',
-    bio: 'Previously a senior ops lead at Swiggy, where he scaled city operations to 30+ markets. Arjun oversees StayEg\'s on-ground verification team, vendor supply chain, and field support operations across India.',
+    bio: 'Previously a senior ops lead at Swiggy, where he scaled city operations to 30+ markets. Arjun oversees StayEg\'s owner verification and onboarding programme, vendor supply chain, and field support operations.',
     seed: 'arjun-reddy',
   },
   {
@@ -226,9 +225,9 @@ const CHANGELOG = [
 ];
 
 const AWARDS = [
-  { title: 'Top 10 PropTech Startup 2025', subtitle: 'YourStory India', icon: Trophy },
-  { title: 'Most Trusted PG Platform 2025', subtitle: 'Consumer Choice Awards', icon: Award },
-  { title: '10,000+ Verified PG Partners', subtitle: 'Active & Growing', icon: ThumbsUp },
+  { title: '2,400+ Real PGs Listed', subtitle: 'Bangalore Directory, Growing Daily', icon: ThumbsUp },
+  { title: '100% Free for Tenants', subtitle: 'Zero Brokerage, Always', icon: Shield },
+  { title: 'Owner Verification Program', subtitle: 'Live Now — Claim & Verify Your PG', icon: BadgeCheck },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -287,10 +286,10 @@ export default function AboutPage() {
               In 2024, over 40 million Indians relocated to a new city for work or education. Nearly 70% of them reported encountering fraud, hidden charges, or significantly misrepresented living conditions during their PG search. Our co-founder Rahul Sharma experienced this first-hand when he moved to Bangalore from Delhi — weeks of unverified broker listings, doctored photographs, and lease agreements filled with fine print.
             </p>
             <p>
-              That frustration became StayEg. We started with a straightforward premise: every PG listing should reflect reality, every price should be transparent, and every tenant should have a reliable channel to raise concerns. What began as a curated directory of 50 verified properties in Bangalore has grown into a full-stack platform covering 20+ Indian cities, with over 10,000 physically verified PGs and 50,000 active tenants.
+              That frustration became StayEg. We started with a straightforward premise: every PG listing should reflect reality, every price should be transparent, and every tenant should have a reliable channel to raise concerns. Today StayEg is live in Bangalore with a public directory of 2,400+ real PGs that tenants can explore for free, and our owner verification programme is onboarding PG owners to bring owner-confirmed rent, photos and availability to every listing.
             </p>
             <p>
-              StayEg is not just a marketplace — it is an operating system for the PG economy. We connect tenants, PG owners, and local service vendors through a single interface. Our AI-powered matching engine considers commute proximity, lifestyle fit, and budget. Our on-ground verification team inspects every listed property. And our in-app payment system, complaint workflow, and community tools ensure that the living experience extends far beyond move-in day.
+              StayEg is not just a marketplace — it is an operating system for the PG economy. We connect tenants, PG owners, and local service vendors through a single interface. Our verification team confirms owner identity before any listing earns the Verified badge, and every directory listing is clearly labelled so tenants always know what is owner-confirmed and what is indicative. Our in-app payment system, complaint workflow, and community tools ensure that the living experience extends far beyond move-in day.
             </p>
           </div>
         </FadeIn>
@@ -490,11 +489,11 @@ export default function AboutPage() {
       <Separator className="max-w-5xl mx-auto" />
 
       {/* ============================================================ */}
-      {/*  8. Awards & Recognition                                      */}
+      {/*  8. StayEg at a Glance                                        */}
       {/* ============================================================ */}
       <section className="max-w-5xl mx-auto px-4 py-10">
         <FadeIn>
-          <h2 className="text-xl sm:text-2xl font-bold text-foreground mb-6 text-center">Awards &amp; Recognition</h2>
+          <h2 className="text-xl sm:text-2xl font-bold text-foreground mb-6 text-center">StayEg at a Glance</h2>
         </FadeIn>
 
         <StaggerContainer className="flex flex-wrap justify-center gap-4">

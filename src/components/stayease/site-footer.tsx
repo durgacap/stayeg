@@ -22,10 +22,10 @@ const FOOTER_SECTIONS = [
   {
     title: 'For PG Owners',
     links: [
-      { label: 'List Your PG', view: 'PRICING' as AppView },
+      { label: 'Take Control of Your PG', view: 'OWNER_CLAIM' as AppView },
+      { label: 'Verify Your Listing', view: 'OWNER_CLAIM' as AppView },
       { label: 'Pricing Plans', view: 'PRICING' as AppView },
       { label: 'Owner Dashboard', view: 'OWNER_DASHBOARD' as AppView, authRequired: true as const, roleRequired: 'OWNER' as const },
-      { label: 'Free 1 Year Offer', view: 'PRICING' as AppView },
     ],
   },
   {

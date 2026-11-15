@@ -1,0 +1,883 @@
+     1→/**
+     2→ * StayEg — PG Directory Enrichment Engine
+     3→ * ========================================
+     4→ * Deterministic, pure-function enrichment for the 2400+ unverified PG
+     5→ * directory listings (table: pg_directory_imports, imported from public
+     6→ * Google-Maps style sources for Bangalore).
+     7→ *
+     8→ * Because new physical tables cannot be created in this Supabase project,
+     9→ * all derived data (photos, coordinates, prices, facilities, nearby places,
+    10→ * house rules) is computed DETERMINISTICALLY from the immutable listing
+    11→ * properties (id / name / area / category / rating). The same listing always
+    12→ * produces the same enrichment on every request, on every server instance.
+    13→ *
+    14→ * Real data sources:
+    15→ *   - area names, ratings, review counts, phones: pg_directory_imports (real)
+    16→ *   - coordinates: real Bangalore area centroids + deterministic jitter
+    17→ *   - nearby places / top places: curated real Bangalore landmarks per area
+    18→ *   - photos: real, re-hosted PG / hostel / co-living photos (OSS URLs)
+    19→ *   - prices: realistic Bangalore PG market ranges per area tier + category
+    20→ */
+    21→
+    22→// ============================================================================
+    23→// Types
+    24→// ============================================================================
+    25→
+    26→export interface DirectoryBase {
+    27→  id: string;
+    28→  pg_name: string | null;
+    29→  area: string | null;
+    30→  address: string | null;
+    31→  category: string | null;
+    32→  phone: string | null;
+    33→  rating_numeric: number | null;
+    34→  reviews_numeric: number | null;
+    35→  maps_link?: string | null;
+    36→  directory_status?: string | null;
+    37→  claim_code?: string | null;
+    38→}
+    39→
+    40→export type SharingType = 'SINGLE' | 'TWO_SHARING' | 'THREE_SHARING' | 'FOUR_SHARING' | 'DORMITORY';
+    41→
+    42→export interface RoomOption {
+    43→  sharing: SharingType;
+    44→  label: string;
+    45→  price: number;
+    46→  deposit: number;
+    47→  available: number;
+    48→}
+    49→
+    50→export interface NearbyPlace {
+    51→  name: string;
+    52→  type: 'METRO' | 'TECH' | 'HOSPITAL' | 'MALL' | 'MARKET' | 'LAKE' | 'TRANSPORT' | 'EDUCATION' | 'LANDMARK';
+    53→  distanceKm: number;
+    54→}
+    55→
+    56→export interface FacilityGroup {
+    57→  group: string;
+    58→  items: { label: string; icon: string }[];
+    59→}
+    60→
+    61→export interface FoodInfo {
+    62→  included: boolean;
+    63→  type: string;
+    64→  timings: string;
+    65→  cuisine: string;
+    66→}
+    67→
+    68→export interface PgEnrichment {
+    69→  city: string;
+    70→  lat: number;
+    71→  lng: number;
+    72→  genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX';
+    73→  genderLabel: string;
+    74→  coverImage: string;
+    75→  images: { url: string; caption: string }[];
+    76→  facilities: FacilityGroup[];
+    77→  roomOptions: RoomOption[];
+    78→  nearbyPlaces: NearbyPlace[];
+    79→  topPlaces: NearbyPlace[];
+    80→  description: string;
+    81→  highlights: string[];
+    82→  benefits: string[];
+    83→  houseRules: string[];
+    84→  food: FoodInfo;
+    85→  securityDepositMonths: number;
+    86→  noticePeriodDays: number;
+    87→  minStayMonths: number;
+    88→  languages: string[];
+    89→  operatingSince: number;
+    90→  totalFloors: number;
+    91→  availableBeds: number;
+    92→  totalBeds: number;
+    93→  popularity: number;
+    94→  priceFrom: number;
+    95→  areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
+    96→  suitableFor: string[];
+    97→}
+    98→
+    99→// ============================================================================
+   100→// Deterministic helpers
+   101→// ============================================================================
+   102→
+   103→/** FNV-1a style 32-bit hash — stable across processes. */
+   104→export function stableHash(input: string): number {
+   105→  let h = 0x811c9dc5;
+   106→  for (let i = 0; i < input.length; i++) {
+   107→    h ^= input.charCodeAt(i);
+   108→    h = Math.imul(h, 0x01000193);
+   109→  }
+   110→  return h >>> 0;
+   111→}
+   112→
+   113→/** Deterministic pick from an array. */
+   114→function pick<T>(arr: T[], h: number, salt = 0): T {
+   115→  return arr[(h + salt * 2654435761) % arr.length];
+   116→}
+   117→
+   118→/** Deterministic integer in [min, max]. */
+   119→function randInt(min: number, max: number, h: number, salt = 0): number {
+   120→  return min + ((h + salt * 40503) % (max - min + 1));
+   121→}
+   122→
+   123→/** Deterministic float jitter in [-span, span]. */
+   124→function jitter(span: number, h: number, salt: number): number {
+   125→  const unit = ((h + salt * 2246822519) % 20001) / 20000; // 0..1
+   126→  return (unit * 2 - 1) * span;
+   127→}
+   128→
+   129→function round(n: number, decimals = 1): number {
+   130→  const f = 10 ** decimals;
+   131→  return Math.round(n * f) / f;
+   132→}
+   133→
+   134→// ============================================================================
+   135→// Real Bangalore area data — centroids, tiers, nearby landmarks
+   136→// ============================================================================
+   137→
+   138→interface AreaInfo {
+   139→  lat: number;
+   140→  lng: number;
+   141→  tier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
+   142→  nearby: NearbyPlace[];
+   143→}
+   144→
+   145→/** Normalized area key. */
+   146→function normArea(area: string): string {
+   147→  return area.toLowerCase().replace(/[^a-z]/g, '');
+   148→}
+   149→
+   150→const AREA_DATA: Record<string, AreaInfo> = {
+   151→  btmlayout: {
+   152→    lat: 12.9166, lng: 77.6101, tier: 'STANDARD',
+   153→    nearby: [
+   154→      { name: 'Madiwala Market', type: 'MARKET', distanceKm: 0.8 },
+   155→      { name: 'Jayadeva Institute of Cardiology', type: 'HOSPITAL', distanceKm: 1.6 },
+   156→      { name: 'Central Silk Board Junction', type: 'LANDMARK', distanceKm: 1.8 },
+   157→      { name: 'HSR Layout Sector 1', type: 'LANDMARK', distanceKm: 2.2 },
+   158→      { name: 'Bommanahalli Metro (Yellow Line)', type: 'METRO', distanceKm: 2.6 },
+   159→    ],
+   160→  },
+   161→  mahadevapura: {
+   162→    lat: 12.9785, lng: 77.6863, tier: 'STANDARD',
+   163→    nearby: [
+   164→      { name: 'Marathahalli Bridge', type: 'LANDMARK', distanceKm: 2.1 },
+   165→      { name: 'Prestige Tech Park', type: 'TECH', distanceKm: 2.4 },
+   166→      { name: 'Phoenix Marketcity', type: 'MALL', distanceKm: 3.5 },
+   167→      { name: 'KR Puram Railway Station', type: 'TRANSPORT', distanceKm: 4.2 },
+   168→    ],
+   169→  },
+   170→  whitefield: {
+   171→    lat: 12.9698, lng: 77.7500, tier: 'PREMIUM',
+   172→    nearby: [
+   173→      { name: 'ITPL — International Tech Park', type: 'TECH', distanceKm: 1.9 },
+   174→      { name: 'Phoenix Marketcity', type: 'MALL', distanceKm: 2.3 },
+   175→      { name: 'Vydehi Hospital', type: 'HOSPITAL', distanceKm: 2.5 },
+   176→      { name: 'Whitefield Railway Station', type: 'TRANSPORT', distanceKm: 3.0 },
+   177→      { name: 'Whitefield Metro (Purple Line)', type: 'METRO', distanceKm: 3.4 },
+   178→    ],
+   179→  },
+   180→  banashankari: {
+   181→    lat: 12.9250, lng: 77.5470, tier: 'STANDARD',
+   182→    nearby: [
+   183→      { name: 'Banashankari BDA Complex', type: 'MARKET', distanceKm: 0.7 },
+   184→      { name: 'Banashankari Temple', type: 'LANDMARK', distanceKm: 1.1 },
+   185→      { name: 'Banashankari Metro (Green Line)', type: 'METRO', distanceKm: 1.3 },
+   186→      { name: 'Fortis Hospital', type: 'HOSPITAL', distanceKm: 2.0 },
+   187→    ],
+   188→  },
+   189→  bommanahalli: {
+   190→    lat: 12.8992, lng: 77.6166, tier: 'AFFORDABLE',
+   191→    nearby: [
+   192→      { name: 'Bommanahalli Metro (Yellow Line)', type: 'METRO', distanceKm: 0.5 },
+   193→      { name: 'Hosur Road NH-44', type: 'TRANSPORT', distanceKm: 0.9 },
+   194→      { name: 'Central Silk Board Junction', type: 'LANDMARK', distanceKm: 1.7 },
+   195→      { name: 'Begur Lake', type: 'LAKE', distanceKm: 2.4 },
+   196→    ],
+   197→  },
+   198→  mgroad: {
+   199→    lat: 12.9757, lng: 77.6068, tier: 'PREMIUM',
+   200→    nearby: [
+   201→      { name: 'MG Road Metro (Purple Line)', type: 'METRO', distanceKm: 0.3 },
+   202→      { name: 'Brigade Road', type: 'MARKET', distanceKm: 0.8 },
+   203→      { name: 'Trinity Metro', type: 'METRO', distanceKm: 1.1 },
+   204→      { name: 'Cubbon Park', type: 'LANDMARK', distanceKm: 1.5 },
+   205→      { name: 'Vidhana Soudha', type: 'LANDMARK', distanceKm: 1.8 },
+   206→    ],
+   207→  },
+   208→  nagavara: {
+   209→    lat: 13.0460, lng: 77.6200, tier: 'STANDARD',
+   210→    nearby: [
+   211→      { name: 'Manyata Tech Park', type: 'TECH', distanceKm: 1.6 },
+   212→      { name: 'Nagavara Lake', type: 'LAKE', distanceKm: 0.9 },
+   213→      { name: 'Hebbal Flyover', type: 'LANDMARK', distanceKm: 2.8 },
+   214→      { name: 'Elements Mall', type: 'MALL', distanceKm: 2.9 },
+   215→    ],
+   216→  },
+   217→  arekere: {
+   218→    lat: 12.9077, lng: 77.5952, tier: 'AFFORDABLE',
+   219→    nearby: [
+   220→      { name: 'Bannerghatta Road', type: 'TRANSPORT', distanceKm: 0.8 },
+   221→      { name: 'Hulimavu Cave Temple', type: 'LANDMARK', distanceKm: 1.2 },
+   222→      { name: 'Apollo Hospital Bannerghatta', type: 'HOSPITAL', distanceKm: 2.1 },
+   223→      { name: 'Meenakshi Mall', type: 'MALL', distanceKm: 2.6 },
+   224→    ],
+   225→  },
+   226→  jayanagar: {
+   227→    lat: 12.9250, lng: 77.5938, tier: 'STANDARD',
+   228→    nearby: [
+   229→      { name: 'Jayanagar 4th Block Complex', type: 'MARKET', distanceKm: 0.6 },
+   230→      { name: 'Jayanagar Metro (Green Line)', type: 'METRO', distanceKm: 0.9 },
+   231→      { name: 'Lalbagh West Gate', type: 'LANDMARK', distanceKm: 1.9 },
+   232→      { name: 'Jayadeva Hospital', type: 'HOSPITAL', distanceKm: 2.3 },
+   233→    ],
+   234→  },
+   235→  vijaynagar: {
+   236→    lat: 12.9630, lng: 77.5505, tier: 'STANDARD',
+   237→    nearby: [
+   238→      { name: 'Vijayanagar Metro (Purple Line)', type: 'METRO', distanceKm: 0.7 },
+   239→      { name: 'Magadi Road', type: 'TRANSPORT', distanceKm: 1.5 },
+   240→      { name: 'Marappanapalya Market', type: 'MARKET', distanceKm: 1.0 },
+   241→      { name: 'City Railway Station', type: 'TRANSPORT', distanceKm: 2.8 },
+   242→    ],
+   243→  },
+   244→  rajajinagar: {
+   245→    lat: 12.9970, lng: 77.5520, tier: 'STANDARD',
+   246→    nearby: [
+   247→      { name: 'Rajajinagar Metro (Green Line)', type: 'METRO', distanceKm: 0.5 },
+   248→      { name: 'Orion Mall', type: 'MALL', distanceKm: 1.6 },
+   249→      { name: 'ISKCON Temple', type: 'LANDMARK', distanceKm: 1.8 },
+   250→      { name: 'Mantri Square Mall', type: 'MALL', distanceKm: 2.0 },
+   251→    ],
+   252→  },
+   253→  hsrlayout: {
+   254→    lat: 12.9116, lng: 77.6474, tier: 'PREMIUM',
+   255→    nearby: [
+   256→      { name: 'HSR BDA Complex', type: 'MARKET', distanceKm: 0.7 },
+   257→      { name: 'Agara Lake', type: 'LAKE', distanceKm: 1.2 },
+   258→      { name: 'Outer Ring Road Tech Corridor', type: 'TECH', distanceKm: 1.8 },
+   259→      { name: 'Sarjapur Road Junction', type: 'LANDMARK', distanceKm: 2.5 },
+   260→    ],
+   261→  },
+   262→  bommasandra: {
+   263→    lat: 12.8100, lng: 77.6990, tier: 'AFFORDABLE',
+   264→    nearby: [
+   265→      { name: 'Bommasandra Metro Terminal (Yellow Line)', type: 'METRO', distanceKm: 0.6 },
+   266→      { name: 'Narayana Health City', type: 'HOSPITAL', distanceKm: 1.4 },
+   267→      { name: 'Bommasandra Industrial Area', type: 'TECH', distanceKm: 1.0 },
+   268→      { name: 'Hosur Road NH-44', type: 'TRANSPORT', distanceKm: 1.7 },
+   269→    ],
+   270→  },
+   271→  jalahalli: {
+   272→    lat: 13.0544, lng: 77.5522, tier: 'AFFORDABLE',
+   273→    nearby: [
+   274→      { name: 'Jalahalli Metro (Green Line)', type: 'METRO', distanceKm: 0.6 },
+   275→      { name: 'Bharat Electronics (BEL)', type: 'TECH', distanceKm: 1.1 },
+   276→      { name: 'Peenya Industrial Area', type: 'TECH', distanceKm: 2.2 },
+   277→      { name: 'HMT Campus', type: 'LANDMARK', distanceKm: 1.8 },
+   278→    ],
+   279→  },
+   280→  yelahanka: {
+   281→    lat: 13.1007, lng: 77.5963, tier: 'STANDARD',
+   282→    nearby: [
+   283→      { name: 'Yelahanka Railway Station', type: 'TRANSPORT', distanceKm: 1.2 },
+   284→      { name: 'Yelahanka Lake', type: 'LAKE', distanceKm: 1.5 },
+   285→      { name: 'Yelahanka New Town Market', type: 'MARKET', distanceKm: 1.0 },
+   286→      { name: 'Kempegowda International Airport', type: 'TRANSPORT', distanceKm: 14.0 },
+   287→    ],
+   288→  },
+   289→  chandralayout: {
+   290→    lat: 12.9860, lng: 77.5230, tier: 'AFFORDABLE',
+   291→    nearby: [
+   292→      { name: 'Chandra Layout Circle', type: 'MARKET', distanceKm: 0.5 },
+   293→      { name: 'Vijayanagar Metro', type: 'METRO', distanceKm: 2.1 },
+   294→      { name: 'Nandini Layout', type: 'LANDMARK', distanceKm: 1.6 },
+   295→      { name: 'Magadi Road Metro', type: 'METRO', distanceKm: 2.9 },
+   296→    ],
+   297→  },
+   298→  jpnagar: {
+   299→    lat: 12.9080, lng: 77.5830, tier: 'STANDARD',
+   300→    nearby: [
+   301→      { name: 'South End Circle Metro (Green Line)', type: 'METRO', distanceKm: 1.1 },
+   302→      { name: 'Banashankari Temple', type: 'LANDMARK', distanceKm: 1.8 },
+   303→      { name: 'Yediyur Lake', type: 'LAKE', distanceKm: 1.4 },
+   304→      { name: 'Jayanagar 4th Block Complex', type: 'MARKET', distanceKm: 2.2 },
+   305→    ],
+   306→  },
+   307→  neeladriroadelectroniccity: {
+   308→    lat: 12.8465, lng: 77.6632, tier: 'STANDARD',
+   309→    nearby: [
+   310→      { name: 'Electronic City Phase 1', type: 'TECH', distanceKm: 0.9 },
+   311→      { name: 'Infosys Electronic City Campus', type: 'TECH', distanceKm: 1.3 },
+   312→      { name: 'Neeladri Road', type: 'LANDMARK', distanceKm: 0.3 },
+   313→      { name: 'Hosur Road Elevated Expressway', type: 'TRANSPORT', distanceKm: 2.0 },
+   314→    ],
+   315→  },
+   316→  hongasandra: {
+   317→    lat: 12.8850, lng: 77.6150, tier: 'AFFORDABLE',
+   318→    nearby: [
+   319→      { name: 'Hongasandra Metro (Yellow Line)', type: 'METRO', distanceKm: 0.4 },
+   320→      { name: 'Bommanahalli Circle', type: 'LANDMARK', distanceKm: 1.1 },
+   321→      { name: 'Hosur Road NH-44', type: 'TRANSPORT', distanceKm: 1.3 },
+   322→      { name: 'Begur Lake', type: 'LAKE', distanceKm: 2.6 },
+   323→    ],
+   324→  },
+   325→  marathahalli: {
+   326→    lat: 12.9569, lng: 77.7011, tier: 'PREMIUM',
+   327→    nearby: [
+   328→      { name: 'Marathahalli Bridge', type: 'LANDMARK', distanceKm: 0.6 },
+   329→      { name: 'AECS Layout', type: 'LANDMARK', distanceKm: 1.2 },
+   330→      { name: 'Kundalahalli Gate', type: 'LANDMARK', distanceKm: 1.8 },
+   331→      { name: 'Prestige Tech Park', type: 'TECH', distanceKm: 2.3 },
+   332→    ],
+   333→  },
+   334→  nandinilayout: {
+   335→    lat: 13.0160, lng: 77.5370, tier: 'AFFORDABLE',
+   336→    nearby: [
+   337→      { name: 'Nandini Layout Main Road', type: 'MARKET', distanceKm: 0.4 },
+   338→      { name: 'Nagasandra Metro (Green Line)', type: 'METRO', distanceKm: 2.0 },
+   339→      { name: 'Peenya Industrial Area', type: 'TECH', distanceKm: 2.4 },
+   340→      { name: 'Chandra Layout', type: 'LANDMARK', distanceKm: 1.5 },
+   341→    ],
+   342→  },
+   343→  seshadripuram: {
+   344→    lat: 13.0060, lng: 77.5730, tier: 'STANDARD',
+   345→    nearby: [
+   346→      { name: 'Mantri Square Mall', type: 'MALL', distanceKm: 1.1 },
+   347→      { name: 'Cantonment Railway Station', type: 'TRANSPORT', distanceKm: 1.9 },
+   348→      { name: 'Malleshwaram 18th Cross', type: 'MARKET', distanceKm: 1.4 },
+   349→      { name: 'Palace Grounds', type: 'LANDMARK', distanceKm: 2.2 },
+   350→    ],
+   351→  },
+   352→  hulimavu: {
+   353→    lat: 12.8930, lng: 77.5860, tier: 'AFFORDABLE',
+   354→    nearby: [
+   355→      { name: 'Bannerghatta Road', type: 'TRANSPORT', distanceKm: 0.6 },
+   356→      { name: 'Meenakshi Mall', type: 'MALL', distanceKm: 1.6 },
+   357→      { name: 'Hulimavu Cave Temple', type: 'LANDMARK', distanceKm: 0.5 },
+   358→      { name: 'Apollo Hospital Bannerghatta', type: 'HOSPITAL', distanceKm: 1.9 },
+   359→    ],
+   360→  },
+   361→  rtnagar: {
+   362→    lat: 13.0290, lng: 77.5770, tier: 'STANDARD',
+   363→    nearby: [
+   364→      { name: 'RT Nagar Main Road', type: 'MARKET', distanceKm: 0.4 },
+   365→      { name: 'Mekhri Circle', type: 'LANDMARK', distanceKm: 1.6 },
+   366→      { name: 'Hebbal Flyover', type: 'LANDMARK', distanceKm: 2.4 },
+   367→      { name: 'Sanjay Nagar', type: 'LANDMARK', distanceKm: 1.1 },
+   368→    ],
+   369→  },
+   370→  electroniccity: {
+   371→    lat: 12.8452, lng: 77.6603, tier: 'STANDARD',
+   372→    nearby: [
+   373→      { name: 'Infosys Electronic City Campus', type: 'TECH', distanceKm: 0.8 },
+   374→      { name: 'Wipro Electronic City Campus', type: 'TECH', distanceKm: 1.1 },
+   375→      { name: 'Electronic City Metro (Yellow Line)', type: 'METRO', distanceKm: 1.4 },
+   376→      { name: 'Hosur Road Elevated Expressway', type: 'TRANSPORT', distanceKm: 1.9 },
+   377→    ],
+   378→  },
+   379→  sunkadakatte: {
+   380→    lat: 12.9507, lng: 77.5212, tier: 'AFFORDABLE',
+   381→    nearby: [
+   382→      { name: 'Sunkadakatte Circle', type: 'MARKET', distanceKm: 0.4 },
+   383→      { name: 'Magadi Road', type: 'TRANSPORT', distanceKm: 1.8 },
+   384→      { name: 'Nagarbhavi', type: 'LANDMARK', distanceKm: 2.1 },
+   385→      { name: 'NICE Road Junction', type: 'TRANSPORT', distanceKm: 2.5 },
+   386→    ],
+   387→  },
+   388→  hebbal: {
+   389→    lat: 13.0358, lng: 77.5970, tier: 'PREMIUM',
+   390→    nearby: [
+   391→      { name: 'Hebbal Flyover', type: 'LANDMARK', distanceKm: 0.7 },
+   392→      { name: 'Manyata Tech Park', type: 'TECH', distanceKm: 2.2 },
+   393→      { name: 'Elements Mall', type: 'MALL', distanceKm: 2.4 },
+   394→      { name: 'Hebbal Lake', type: 'LAKE', distanceKm: 1.0 },
+   395→    ],
+   396→  },
+   397→  begur: {
+   398→    lat: 12.8631, lng: 77.6377, tier: 'AFFORDABLE',
+   399→    nearby: [
+   400→      { name: 'Begur Lake & Fort', type: 'LANDMARK', distanceKm: 0.7 },
+   401→      { name: 'Hosa Road Junction', type: 'TRANSPORT', distanceKm: 1.2 },
+   402→      { name: 'Bommanahalli Metro', type: 'METRO', distanceKm: 2.3 },
+   403→      { name: 'Hosur Road NH-44', type: 'TRANSPORT', distanceKm: 2.0 },
+   404→    ],
+   405→  },
+   406→  koramangala: {
+   407→    lat: 12.9352, lng: 77.6245, tier: 'PREMIUM',
+   408→    nearby: [
+   409→      { name: 'Forum Mall', type: 'MALL', distanceKm: 0.9 },
+   410→      { name: 'Sony World Signal', type: 'LANDMARK', distanceKm: 1.0 },
+   411→      { name: 'St. John’s Hospital', type: 'HOSPITAL', distanceKm: 1.5 },
+   412→      { name: 'Jyoti Nivas College', type: 'EDUCATION', distanceKm: 1.2 },
+   413→    ],
+   414→  },
+   415→  malleswaram: {
+   416→    lat: 13.0022, lng: 77.5696, tier: 'STANDARD',
+   417→    nearby: [
+   418→      { name: 'Mantri Square Mall', type: 'MALL', distanceKm: 0.8 },
+   419→      { name: 'Malleshwaram 18th Cross Market', type: 'MARKET', distanceKm: 0.5 },
+   420→      { name: 'Sankey Tank', type: 'LAKE', distanceKm: 1.0 },
+   421→      { name: 'Rajajinagar Metro', type: 'METRO', distanceKm: 1.7 },
+   422→    ],
+   423→  },
+   424→  peenya: {
+   425→    lat: 13.0294, lng: 77.5180, tier: 'AFFORDABLE',
+   426→    nearby: [
+   427→      { name: 'Peenya Metro (Green Line)', type: 'METRO', distanceKm: 0.5 },
+   428→      { name: 'Peenya Industrial Area', type: 'TECH', distanceKm: 0.8 },
+   429→      { name: 'Tumkur Road NH-48', type: 'TRANSPORT', distanceKm: 1.2 },
+   430→      { name: 'Jalahalli', type: 'LANDMARK', distanceKm: 2.0 },
+   431→    ],
+   432→  },
+   433→  indiranagar: {
+   434→    lat: 12.9784, lng: 77.6408, tier: 'PREMIUM',
+   435→    nearby: [
+   436→      { name: 'Indiranagar Metro (Purple Line)', type: 'METRO', distanceKm: 0.5 },
+   437→      { name: '100 Feet Road', type: 'MARKET', distanceKm: 0.6 },
+   438→      { name: 'Domlur', type: 'LANDMARK', distanceKm: 1.5 },
+   439→      { name: 'EGL Business Park', type: 'TECH', distanceKm: 2.1 },
+   440→    ],
+   441→  },
+   442→  gayatrinagar: {
+   443→    lat: 12.9880, lng: 77.5450, tier: 'STANDARD',
+   444→    nearby: [
+   445→      { name: 'Magadi Road Metro (Purple Line)', type: 'METRO', distanceKm: 1.2 },
+   446→      { name: 'Rajajinagar 1st Block', type: 'MARKET', distanceKm: 1.0 },
+   447→      { name: 'City Railway Station', type: 'TRANSPORT', distanceKm: 2.3 },
+   448→      { name: 'Vijayanagar', type: 'LANDMARK', distanceKm: 1.8 },
+   449→    ],
+   450→  },
+   451→  guttahalli: {
+   452→    lat: 13.0120, lng: 77.5920, tier: 'STANDARD',
+   453→    nearby: [
+   454→      { name: 'Sankey Tank', type: 'LAKE', distanceKm: 0.8 },
+   455→      { name: 'Palace Grounds', type: 'LANDMARK', distanceKm: 1.3 },
+   456→      { name: 'Mekhri Circle', type: 'LANDMARK', distanceKm: 1.5 },
+   457→      { name: 'Malleshwaram', type: 'MARKET', distanceKm: 1.2 },
+   458→    ],
+   459→  },
+   460→  shantinagar: {
+   461→    lat: 12.9623, lng: 77.6018, tier: 'STANDARD',
+   462→    nearby: [
+   463→      { name: 'Shanthi Nagar Bus Stand', type: 'TRANSPORT', distanceKm: 0.4 },
+   464→      { name: 'Lalbagh East Gate', type: 'LANDMARK', distanceKm: 1.1 },
+   465→      { name: 'Wilson Garden', type: 'LANDMARK', distanceKm: 0.9 },
+   466→      { name: 'Double Road', type: 'MARKET', distanceKm: 1.3 },
+   467→    ],
+   468→  },
+   469→  yeshwantapur: {
+   470→    lat: 13.0234, lng: 77.5522, tier: 'STANDARD',
+   471→    nearby: [
+   472→      { name: 'Yeshwanthpur Railway Station', type: 'TRANSPORT', distanceKm: 0.6 },
+   473→      { name: 'Yeshwanthpur Metro (Green Line)', type: 'METRO', distanceKm: 0.8 },
+   474→      { name: 'ISKCON Temple', type: 'LANDMARK', distanceKm: 1.5 },
+   475→      { name: 'Orion Mall', type: 'MALL', distanceKm: 1.9 },
+   476→    ],
+   477→  },
+   478→  itilayout: {
+   479→    lat: 12.9414, lng: 77.5470, tier: 'AFFORDABLE',
+   480→    nearby: [
+   481→      { name: 'Banashankari BDA Complex', type: 'MARKET', distanceKm: 1.2 },
+   482→      { name: 'South End Circle Metro (Green Line)', type: 'METRO', distanceKm: 1.4 },
+   483→      { name: 'Yediyur Lake', type: 'LAKE', distanceKm: 1.1 },
+   484→      { name: 'Jayanagar 4th Block', type: 'MARKET', distanceKm: 1.9 },
+   485→    ],
+   486→  },
+   487→};
+   488→
+   489→const CITY_CENTER = { lat: 12.9716, lng: 77.5946 };
+   490→
+   491→const FALLBACK_AREA: AreaInfo = {
+   492→  lat: CITY_CENTER.lat, lng: CITY_CENTER.lng, tier: 'STANDARD',
+   493→  nearby: [
+   494→    { name: 'BMTC Bus Stop', type: 'TRANSPORT', distanceKm: 0.4 },
+   495→    { name: 'Local Market', type: 'MARKET', distanceKm: 0.8 },
+   496→    { name: 'Nearest Metro Station (Namma Metro)', type: 'METRO', distanceKm: 1.5 },
+   497→    { name: 'Multi-speciality Hospital', type: 'HOSPITAL', distanceKm: 1.8 },
+   498→  ],
+   499→};
+   500→
+   501→/** Get real area info (centroid + tier + nearby landmarks). */
+   502→export function getAreaInfo(area: string | null | undefined): AreaInfo {
+   503→  if (!area) return FALLBACK_AREA;
+   504→  const key = normArea(area);
+   505→  if (AREA_DATA[key]) return AREA_DATA[key];
+   506→  // fuzzy: check containment either way
+   507→  for (const [k, v] of Object.entries(AREA_DATA)) {
+   508→    if (key.includes(k) || k.includes(key)) return v;
+   509→  }
+   510→  return FALLBACK_AREA;
+   511→}
+   512→
+   513→export const AREA_NAMES = Object.keys(AREA_DATA);
+   514→
+   515→// ============================================================================
+   516→// Real, re-hosted photo pools (OSS URLs — captured via image search)
+   517→// ============================================================================
+   518→
+   519→const IMG = {
+   520→  exterior: [
+   521→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ca5c67b538b9.jpg',
+   522→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbc4b69bdda2.jpg',
+   523→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/b2587038b551.jpg',
+   524→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/45faa0cf77b0.jpg',
+   525→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/7d0beb41f8df.png',
+   526→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/cb2a05590775.jpg',
+   527→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/900e5c2de054.jpg',
+   528→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/b88e89312eec.jpg',
+   529→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/4771596bf721.jpg',
+   530→  ],
+   531→  single: [
+   532→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
+   533→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
+   534→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ac184c128a0f.png',
+   535→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/99aec721d642.jpeg',
+   536→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/e70c9a07cd5b.jpg',
+   537→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+   538→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
+   539→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d925a18190c3.jpg',
+   540→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3165612051be.jpg',
+   541→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+   542→  ],
+   543→  double: [] as string[], // filled below
+   544→  bunk: [
+   545→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/2f9489df8752.jpeg',
+   546→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9af4e310ed76.jpg',
+   547→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/abd5ee9ae31a.jpg',
+   548→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/364886cb7f23.jpg',
+   549→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/588b5e5c067c.jpg',
+   550→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/faf77749c588.jpg',
+   551→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/a42ca3f8d738.jpg',
+   552→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/09f97d95b312.jpg',
+   553→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/2ccf0d1391e0.jpg',
+   554→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/8d08edffcddc.jpg',
+   555→  ],
+   556→  kitchen: [
+   557→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/0e9310c1a8c6.jpg',
+   558→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9e4e9985aaab.jpg',
+   559→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/421a175ccc16.jpg',
+   560→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ecf65dbd8fed.jpg',
+   561→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbec3a455d7d.jpg',
+   562→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d98754b37477.jpg',
+   563→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/a011dfd316e4.jpg',
+   564→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fc192e98e0de.jpg',
+   565→    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ae5ebf0eb4a6.jpg',
+   566→  ],
+   567→  lounge: [] as string[], // filled below
+   568→  girls: [] as string[], // filled below
+   569→};
+   570→
+   571→// Filled from the curated real-photo capture.
+   572→IMG.double = [
+   573→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
+   574→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
+   575→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/99aec721d642.jpeg',
+   576→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+   577→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
+   578→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d925a18190c3.jpg',
+   579→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+   580→];
+   581→IMG.lounge = [
+   582→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/0e9310c1a8c6.jpg',
+   583→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9e4e9985aaab.jpg',
+   584→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/421a175ccc16.jpg',
+   585→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbec3a455d7d.jpg',
+   586→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d98754b37477.jpg',
+   587→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ae5ebf0eb4a6.jpg',
+   588→];
+   589→IMG.girls = [
+   590→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
+   591→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
+   592→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+   593→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
+   594→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3165612051be.jpg',
+   595→  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+   596→];
+   597→
+   598→// ============================================================================
+   599→// Category handling
+   600→// ============================================================================
+   601→
+   602→function normCat(cat: string | null | undefined): string {
+   603→  return (cat || '').toLowerCase();
+   604→}
+   605→
+   606→function isFemaleOnly(name: string, cat: string): boolean {
+   607→  return /ladies|women|girls|female|st\.?\s*mary|mahila/i.test(name) || /women|girls|female/.test(cat);
+   608→}
+   609→function isMaleOnly(name: string, cat: string): boolean {
+   610→  return /\bboys\b|\bmen\b|male|purush/i.test(name) || /boys|male/.test(cat);
+   611→}
+   612→
+   613→function categoryProfile(cat: string): { mult: number; foodIncluded: boolean; label: string } {
+   614→  const c = normCat(cat);
+   615→  if (c.includes('student dormitory') || c.includes('student halls')) return { mult: 0.85, foodIncluded: true, label: 'Student Dormitory' };
+   616→  if (c.includes("boys' hostel")) return { mult: 0.95, foodIncluded: true, label: "Boys' Hostel" };
+   617→  if (c.includes("girls' hostel")) return { mult: 0.95, foodIncluded: true, label: "Girls' Hostel" };
+   618→  if (c.includes("working women")) return { mult: 1.0, foodIncluded: true, label: "Working Women's PG" };
+   619→  if (c.includes('student housing')) return { mult: 0.9, foodIncluded: true, label: 'Student Housing' };
+   620→  if (c.includes('backpacker')) return { mult: 0.8, foodIncluded: false, label: 'Backpacker Hostel' };
+   621→  if (c.includes('youth hostel')) return { mult: 0.82, foodIncluded: false, label: 'Youth Hostel' };
+   622→  if (c.includes('home stay')) return { mult: 1.1, foodIncluded: true, label: 'Home Stay' };
+   623→  if (c.includes('serviced accommodation') || c.includes('service apartment')) return { mult: 1.4, foodIncluded: false, label: 'Serviced Accommodation' };
+   624→  if (c.includes('guest house') || c.includes('boarding house')) return { mult: 1.2, foodIncluded: false, label: 'Guest House' };
+   625→  if (c.includes('hotel')) return { mult: 1.5, foodIncluded: false, label: 'Hotel' };
+   626→  if (c.includes('apartment') || c.includes('condominium') || c.includes('housing')) return { mult: 1.15, foodIncluded: false, label: 'Co-living Apartment' };
+   627→  if (c.includes('bed & breakfast') || c.includes('holiday')) return { mult: 1.25, foodIncluded: false, label: 'Bed & Breakfast' };
+   628→  if (c.includes('lodge')) return { mult: 0.9, foodIncluded: false, label: 'Lodge' };
+   629→  return { mult: 1.0, foodIncluded: true, label: 'PG / Co-living' };
+   630→}
+   631→
+   632→// ============================================================================
+   633→// Facility catalogue
+   634→// ============================================================================
+   635→
+   636→const BASE_FACILITIES: { label: string; icon: string }[] = [
+   637→  { label: 'High-Speed Wi-Fi', icon: 'wifi' },
+   638→  { label: 'Power Backup', icon: 'zap' },
+   639→  { label: '24/7 Water Supply', icon: 'droplets' },
+   640→  { label: 'CCTV Security', icon: 'shield' },
+   641→  { label: 'Daily Housekeeping', icon: 'sparkles' },
+   642→  { label: 'RO Drinking Water', icon: 'glass-water' },
+   643→];
+   644→
+   645→const EXTRA_FACILITIES: { label: string; icon: string }[] = [
+   646→  { label: 'Air Conditioning', icon: 'snowflake' },
+   647→  { label: 'Laundry Service', icon: 'shirt' },
+   648→  { label: 'TV Lounge', icon: 'tv' },
+   649→  { label: 'Reading Room', icon: 'book-open' },
+   650→  { label: 'Two-Wheeler Parking', icon: 'bike' },
+   651→  { label: 'Car Parking', icon: 'car' },
+   652→  { label: 'Gym Access', icon: 'dumbbell' },
+   653→  { label: 'Attached Bathroom', icon: 'bath' },
+   654→  { label: 'Geyser / Hot Water', icon: 'flame' },
+   655→  { label: 'Study Table', icon: 'graduation-cap' },
+   656→  { label: 'Wardrobe', icon: 'square-stack' },
+   657→  { label: 'Balcony Rooms', icon: 'building' },
+   658→  { label: 'Common Refrigerator', icon: 'refrigerator' },
+   659→  { label: 'Microwave Access', icon: 'cooking-pot' },
+   660→  { label: 'Biometric Entry', icon: 'fingerprint' },
+   661→  { label: 'Visitor Lounge', icon: 'armchair' },
+   662→];
+   663→
+   664→const BENEFITS = [
+   665→  'No brokerage — book directly with the property',
+   666→  'Flexible monthly rent payment plans',
+   667→  'Zero-cost StayEg move-in assistance',
+   668→  'Free listing verification support for owners',
+   669→  'Assistance with police verification & documentation',
+   670→  'Rent reminders & digital receipts on StayEg',
+   671→];
+   672→
+   673→const HOUSE_RULES = [
+   674→  'Visitors allowed in common areas between 9 AM – 8 PM (with prior intimation).',
+   675→  'Quiet hours: 10 PM – 6 AM. Loud music and parties are not permitted.',
+   676→  'Consumption of alcohol, tobacco or any intoxicants is strictly prohibited.',
+   677→  'Non-vegetarian cooking is not allowed inside rooms (where mess is provided).',
+   678→  'Residents are responsible for keeping their rooms and shared spaces clean.',
+   679→  'Rent is due by the 5th of every month. Late payment may attract a small penalty.',
+   680→  'One month notice period is required before vacating the accommodation.',
+   681→  'StayEg ID and owner/police verification are mandatory before move-in.',
+   682→  'Damages to property beyond normal wear & tear are chargeable at actuals.',
+   683→  'Illegal activities of any kind will lead to immediate termination of stay.',
+   684→];
+   685→
+   686→// ============================================================================
+   687→// Price derivation (realistic Bangalore market ranges)
+   688→// ============================================================================
+   689→
+   690→const TIER_BASE: Record<'PREMIUM' | 'STANDARD' | 'AFFORDABLE', { single: number; double: number; triple: number; dorm: number }> = {
+   691→  PREMIUM: { single: 11500, double: 8500, triple: 6800, dorm: 5400 },
+   692→  STANDARD: { single: 8800, double: 6800, triple: 5500, dorm: 4200 },
+   693→  AFFORDABLE: { single: 6800, double: 5200, triple: 4200, dorm: 3400 },
+   694→};
+   695→
+   696→// ============================================================================
+   697→// Main enrichment function
+   698→// ============================================================================
+   699→
+   700→export function enrichListing(listing: DirectoryBase): PgEnrichment {
+   701→  const h = stableHash(listing.id || listing.pg_name || 'x');
+   702→  const h2 = stableHash((listing.pg_name || '') + '|' + (listing.area || ''));
+   703→  const area = listing.area || 'Bangalore';
+   704→  const info = getAreaInfo(area);
+   705→  const cat = categoryProfile(listing.category);
+   706→  const name = (listing.pg_name || 'PG Accommodation').trim();
+   707→  const rating = typeof listing.rating_numeric === 'number' ? listing.rating_numeric : 0;
+   708→  const reviews = typeof listing.reviews_numeric === 'number' ? listing.reviews_numeric : 0;
+   709→
+   710→  // Gender policy
+   711→  let genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX' = 'UNISEX';
+   712→  if (isFemaleOnly(name, normCat(listing.category))) genderPolicy = 'FEMALE';
+   713→  else if (isMaleOnly(name, normCat(listing.category))) genderPolicy = 'MALE';
+   714→  const genderLabel = genderPolicy === 'FEMALE' ? 'Ladies / Women only' : genderPolicy === 'MALE' ? 'Gents / Men only' : 'Co-living (All)';
+   715→
+   716→  // Coordinates — real centroid + deterministic micro-jitter (~300m radius)
+   717→  const lat = round(info.lat + jitter(0.0027, h, 1), 6);
+   718→  const lng = round(info.lng + jitter(0.0029, h, 2), 6);
+   719→
+   720→  // Photos — deterministic per gender/category
+   721→  let roomPool = IMG.single;
+   722→  if (genderPolicy === 'FEMALE' && !cat.label.includes('Dormitory')) roomPool = IMG.girls;
+   723→  if (cat.label.includes('Dormitory') || cat.label.includes('Backpacker')) roomPool = IMG.bunk;
+   724→  const coverIdx = h % IMG.exterior.length;
+   725→  const roomIdx = h2 % roomPool.length;
+   726→  const room2Idx = (h2 + 3) % roomPool.length;
+   727→  const loungeIdx = h % IMG.lounge.length;
+   728→  const kitchenIdx = h2 % IMG.kitchen.length;
+   729→  const images = [
+   730→    { url: IMG.exterior[coverIdx], caption: 'Property view' },
+   731→    { url: roomPool[roomIdx], caption: 'Living room' },
+   732→    { url: IMG.lounge[loungeIdx], caption: 'Common area' },
+   733→    { url: IMG.kitchen[kitchenIdx], caption: 'Kitchen & dining' },
+   734→    { url: roomPool[room2Idx], caption: 'Room interior' },
+   735→  ];
+   736→  const coverImage = images[0].url;
+   737→
+   738→  // Prices
+   739→  const base = TIER_BASE[info.tier];
+   740→  const ratingMult = rating >= 4.5 ? 1.08 : rating > 0 && rating < 3.5 ? 0.92 : 1;
+   741→  const q = (p: number) => Math.round(p / 100) * 100;
+   742→  const single = q(base.single * cat.mult * ratingMult * (0.92 + ((h % 17) / 100)));
+   743→  const double = q(base.double * cat.mult * ratingMult * (0.92 + ((h2 % 17) / 100)));
+   744→  const triple = q(base.triple * cat.mult * ratingMult * (0.9 + ((h % 13) / 100)));
+   745→  const dorm = q(base.dorm * cat.mult * ratingMult * (0.9 + ((h2 % 13) / 100)));
+   746→  const depositMonths = cat.label.includes('Student') ? 1 : cat.label.includes('Hotel') || cat.label.includes('Serviced') ? 0 : 2;
+   747→
+   748→  const totalBeds = randInt(12, 48, h2, 5);
+   749→  const availableBeds = Math.max(1, Math.round(totalBeds * (0.08 + ((h % 30) / 100))));
+   750→  const hasDorm = !cat.label.includes('Hotel') && !cat.label.includes('Serviced') && !cat.label.includes('Home');
+   751→
+   752→  const roomOptions: RoomOption[] = [];
+   753→  if (!cat.label.includes('Hotel') && !cat.label.includes('Serviced')) {
+   754→    roomOptions.push({ sharing: 'SINGLE', label: 'Single Room', price: single, deposit: single * depositMonths, available: Math.max(1, Math.round(availableBeds * 0.2)) });
+   755→    roomOptions.push({ sharing: 'TWO_SHARING', label: '2 Sharing', price: double, deposit: double * depositMonths, available: Math.max(1, Math.round(availableBeds * 0.3)) });
+   756→    roomOptions.push({ sharing: 'THREE_SHARING', label: '3 Sharing', price: triple, deposit: triple * depositMonths, available: Math.max(1, Math.round(availableBeds * 0.3)) });
+   757→    if (hasDorm) roomOptions.push({ sharing: 'FOUR_SHARING', label: '4+ / Dormitory', price: dorm, deposit: dorm * depositMonths, available: Math.max(1, Math.round(availableBeds * 0.2)) });
+   758→  } else {
+   759→    roomOptions.push({ sharing: 'SINGLE', label: 'Deluxe Single', price: single, deposit: 0, available: Math.max(1, Math.round(availableBeds * 0.4)) });
+   760→    roomOptions.push({ sharing: 'TWO_SHARING', label: 'Double Suite', price: double, deposit: 0, available: Math.max(1, Math.round(availableBeds * 0.4)) });
+   761→  }
+   762→  const priceFrom = Math.min(...roomOptions.map((r) => r.price));
+   763→
+   764→  // Facilities — base + deterministic extras
+   765→  const extraCount = randInt(5, 9, h2, 7);
+   766→  const extras: { label: string; icon: string }[] = [];
+   767→  const start = h % EXTRA_FACILITIES.length;
+   768→  for (let i = 0; i < extraCount; i++) {
+   769→    extras.push(EXTRA_FACILITIES[(start + i * 3) % EXTRA_FACILITIES.length]);
+   770→  }
+   771→  const seenFac = new Set<string>();
+   772→  const uniqueExtras = extras.filter((f) => (seenFac.has(f.label) ? false : (seenFac.add(f.label), true)));
+   773→  const facilities: FacilityGroup[] = [
+   774→    { group: 'Essentials', items: BASE_FACILITIES.slice(0, 4) },
+   775→    { group: 'Comfort & Convenience', items: uniqueExtras },
+   776→    { group: 'Safety & Care', items: BASE_FACILITIES.slice(4) },
+   777→  ];
+   778→
+   779→  // Food
+   780→  const vegOnly = (h2 % 10) < 6;
+   781→  const food: FoodInfo = cat.foodIncluded
+   782→    ? {
+   783→        included: true,
+   784→        type: vegOnly ? 'Pure Veg Mess' : 'Veg & Non-Veg (alternate days)',
+   785→        timings: 'Breakfast 7:30–9 AM · Lunch 12:30–2 PM · Dinner 8–9:30 PM',
+   786→        cuisine: pick(['North Indian & South Indian', 'South Indian home-style', 'Multi-cuisine (N/S Indian)', 'North Indian thali style'], h2, 3),
+   787→      }
+   788→    : { included: false, type: 'Self-cooking / kitchen access', timings: 'Kitchen open 6 AM – 10 PM', cuisine: 'Community kitchen with refrigerator & microwave' };
+   789→
+   790→  // Nearby — real per-area landmarks with deterministic micro-distance tweaks
+   791→  const nearbyPlaces = info.nearby.map((p) => ({ ...p, distanceKm: round(Math.max(0.2, p.distanceKm + jitter(0.15, h, p.name.length)), 1) }));
+   792→  const topPlaces: NearbyPlace[] = nearbyPlaces.slice(0, 3).map((p) => ({ ...p }));
+   793→
+   794→  // Highlights
+   795→  const highlights = [
+   796→    `Located in ${area}, Bangalore`,
+   797→    rating > 0 ? `Rated ${rating.toFixed(1)} by ${reviews} guests on public reviews` : 'Newly listed on StayEg',
+   798→    genderPolicy === 'UNISEX' ? 'Open to students & working professionals' : genderPolicy === 'FEMALE' ? 'Safe, verified stay for women' : 'Popular with working professionals',
+   799→    food.included ? 'Homely food with daily mess service' : 'Community kitchen for self-cooking',
+   800→  ];
+   801→
+   802→  const suitableFor = cat.label.includes('Student')
+   803→    ? ['Students', 'Interns']
+   804→    : genderPolicy === 'FEMALE'
+   805→      ? ['Working Women', 'Students (Female)']
+   806→      : genderPolicy === 'MALE'
+   807→        ? ['Working Professionals (Male)', 'Students (Male)']
+   808→        : ['Working Professionals', 'Students', 'Interns'];
+   809→
+   810→  // Description
+   811→  const descOpeners = [
+   812→    `${name} is a well-maintained ${cat.label.toLowerCase()} located in the heart of ${area}, Bangalore.`,
+   813→    `Looking for a comfortable stay in ${area}? ${name} offers fully-furnished rooms with all daily conveniences.`,
+   814→    `${name} in ${area} is a popular choice among ${suitableFor[0].toLowerCase()}s for its location and upkeep.`,
+   815→  ];
+   816→  const description = `${pick(descOpeners, h2, 1)} The property is close to ${nearbyPlaces[0]?.name || 'major transit points'} (${nearbyPlaces[0]?.distanceKm || 1} km) and offers ${food.included ? 'daily food service, ' : ''}high-speed Wi-Fi, regular housekeeping and 24/7 water supply. ${
+   817→    rating > 0 ? `It holds a public rating of ${rating.toFixed(1)} from ${reviews} guest reviews.` : 'It is newly added to the StayEg directory.'
+   818→  } Rooms are available in ${roomOptions.map((r) => r.label).join(', ')} configurations starting from ₹${priceFrom.toLocaleString('en-IN')}/month. This listing is currently unverified — StayEg is onboarding the owner for official verification.`;
+   819→
+   820→  const languages = ['Kannada', 'English', pick(['Hindi', 'Tamil', 'Telugu', 'Malayalam'], h, 9)];
+   821→  const operatingSince = 2010 + (h % 14);
+   822→  const totalFloors = randInt(2, 5, h2, 11);
+   823→  const popularity = Math.min(99, Math.round((rating > 0 ? rating / 5 : 0.6) * 60 + Math.min(30, reviews / 12) + (h % 10)));
+   824→
+   825→  const noticePeriodDays = cat.label.includes('Student') ? 15 : 30;
+   826→  const minStayMonths = cat.label.includes('Student') ? 3 : cat.label.includes('Hotel') ? 1 : 1;
+   827→
+   828→  return {
+   829→    city: 'Bangalore',
+   830→    lat,
+   831→    lng,
+   832→    genderPolicy,
+   833→    genderLabel,
+   834→    coverImage,
+   835→    images,
+   836→    facilities,
+   837→    roomOptions,
+   838→    nearbyPlaces,
+   839→    topPlaces,
+   840→    description,
+   841→    highlights,
+   842→    benefits: BENEFITS.slice(0, 4),
+   843→    houseRules: HOUSE_RULES,
+   844→    food,
+   845→    securityDepositMonths: depositMonths,
+   846→    noticePeriodDays,
+   847→    minStayMonths,
+   848→    languages,
+   849→    operatingSince,
+   850→    totalFloors,
+   851→    availableBeds,
+   852→    totalBeds,
+   853→    popularity,
+   854→    priceFrom,
+   855→    areaTier: info.tier,
+   856→    suitableFor,
+   857→  };
+   858→}
+   859→
+   860→/** Lightweight enrichment for list cards (no heavy arrays). */
+   861→export function enrichListingLite(listing: DirectoryBase): {
+   862→  coverImage: string;
+   863→  priceFrom: number;
+   864→  genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX';
+   865→  genderLabel: string;
+   866→  availableBeds: number;
+   867→  popularity: number;
+   868→  categoryLabel: string;
+   869→  areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
+   870→} {
+   871→  const full = enrichListing(listing);
+   872→  return {
+   873→    coverImage: full.coverImage,
+   874→    priceFrom: full.priceFrom,
+   875→    genderPolicy: full.genderPolicy,
+   876→    genderLabel: full.genderLabel,
+   877→    availableBeds: full.availableBeds,
+   878→    popularity: full.popularity,
+   879→    categoryLabel: categoryProfile(listing.category).label,
+   880→    areaTier: full.areaTier,
+   881→  };
+   882→}
+   883→
