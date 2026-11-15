@@ -6,7 +6,7 @@
  */
 
 import { motion } from 'framer-motion';
-import { Heart, MapPin, Star, Users, BadgeCheck, ShieldAlert } from 'lucide-react';
+import { Heart, MapPin, Star, Users, BadgeCheck, ShieldAlert, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
 
 export interface DirectoryListingLite {
@@ -24,6 +24,9 @@ export interface DirectoryListingLite {
   verificationRequested?: boolean;
   coverImage?: string;
   priceFrom?: number;
+  priceFrom2026?: number;
+  priceFrom2027?: number;
+  escalationPct2026?: number;
   genderPolicy?: 'MALE' | 'FEMALE' | 'UNISEX';
   genderLabel?: string;
   availableBeds?: number;
@@ -151,6 +154,13 @@ export default function DirectoryCard({ listing, index = 0, onOpen, onInterest, 
               ₹{price.toLocaleString('en-IN')}
               <span className="text-[10px] font-normal text-muted-foreground">/month</span>
             </p>
+            {listing.priceFrom2026 !== undefined && !listing.isVerified && (
+              <p className="mt-0.5 flex items-center gap-0.5 text-[10px] text-amber-700/90">
+                <TrendingUp className="size-2.5" />
+                2026 est. ₹{listing.priceFrom2026.toLocaleString('en-IN')}
+                {(listing.escalationPct2026 ?? 0) >= 0.5 ? ` (+${listing.escalationPct2026}%)` : ''}
+              </p>
+            )}
           </div>
           <span className="rounded-lg bg-brand-teal/10 px-2.5 py-1.5 text-[11px] font-semibold text-brand-teal transition-colors group-hover:bg-brand-teal group-hover:text-white">
             View details

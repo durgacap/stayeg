@@ -8,6 +8,38 @@ import type {
   UserRole, CommunityPost, CommunityGroup, KYCStatus
 } from '@/lib/types';
 
+/**
+ * Views that depend on in-memory selection state (selectedPG / selectedDirectoryId /
+ * selectedBooking). These are never restored after a refresh — the merge step maps
+ * them to a safe landing view instead of showing "No listing selected".
+ */
+const TRANSIENT_VIEWS: ReadonlySet<string> = new Set([
+  'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'BOOKING', 'NEW_MESSAGE', 'AI_CHAT',
+]);
+
+/** Build a shareable/refreshable URL for a view. */
+function viewUrl(view: AppView): string {
+  if (typeof window === 'undefined') return '/';
+  const base = window.location.pathname || '/';
+  return `${base}?view=${encodeURIComponent(view)}`;
+}
+
+interface ExploreUiState {
+  query: string;
+  area: string;
+  category: string;
+  gender: 'ALL' | 'MALE' | 'FEMALE' | 'UNISEX';
+  maxPrice: number;
+  verifiedOnly: boolean;
+  minRating: number;
+  sortBy: string;
+}
+
+const DEFAULT_EXPLORE: ExploreUiState = {
+  query: '', area: '', category: '', gender: 'ALL',
+  maxPrice: 20000, verifiedOnly: false, minRating: 0, sortBy: 'rating',
+};
+
 interface AppState {
   // Auth state
   isLoggedIn: boolean;
@@ -28,7 +60,15 @@ interface AppState {
   setCurrentView: (view: AppView) => void;
   viewHistory: AppView[];
   goBack: () => void;
+  /** Apply a browser popstate (hardware/browser back) without pushing new entries. */
+  popToView: (view: AppView) => void;
+  /** Replace current view in place (no history entry) — auth transitions. */
+  replaceView: (view: AppView) => void;
   clearHistory: () => void;
+  /** Persisted Explore filter state so back-nav / refresh restores the user's search. */
+  exploreState: ExploreUiState;
+  setExploreState: (patch: Partial<ExploreUiState>) => void;
+  resetExploreState: () => void;
   newMessageContext: Record<string, unknown> | null;
   setNewMessageContext: (ctx: Record<string, unknown> | null) => void;
   selectedTenantId: string | null;
@@ -113,14 +153,18 @@ export const useAppStore = create<AppState>()(
         if (token) {
           saveAuthToken(token);
         }
+        const view: AppView = user.role === 'OWNER' ? 'OWNER_DASHBOARD' : user.role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'TENANT_HOME';
         set({ 
           isLoggedIn: true, 
           isGuest: false, 
           currentUser: user, 
           currentRole: user.role || 'TENANT',
-          currentView: user.role === 'OWNER' ? 'OWNER_DASHBOARD' : user.role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'TENANT_HOME',
+          currentView: view,
           viewHistory: []
         });
+        if (typeof window !== 'undefined') {
+          try { window.history.replaceState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
+        }
       },
       logout: () => {
         clearAuthToken();
@@ -135,21 +179,41 @@ export const useAppStore = create<AppState>()(
           currentView: 'LANDING',
           viewHistory: []
         });
+        if (typeof window !== 'undefined') {
+          try { window.history.replaceState({ stayegView: 'LANDING' }, '', viewUrl('LANDING')); } catch { /* noop */ }
+        }
       },
-      switchRole: (role) => set({ 
-        currentRole: role,
-        currentView: role === 'OWNER' ? 'OWNER_DASHBOARD' : role === 'ADMIN' ? 'ADMIN_DASHBOARD' : role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'LANDING',
-        viewHistory: []
-      }),
+      switchRole: (role) => {
+        const view: AppView = role === 'OWNER' ? 'OWNER_DASHBOARD' : role === 'ADMIN' ? 'ADMIN_DASHBOARD' : role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'LANDING';
+        set({ 
+          currentRole: role,
+          currentView: view,
+          viewHistory: []
+        });
+        if (typeof window !== 'undefined') {
+          try { window.history.replaceState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
+        }
+      },
       
       // Navigation
       currentView: 'LANDING',
-      setCurrentView: (view) => set((s) => ({ 
-        currentView: view, 
-        viewHistory: [...s.viewHistory.slice(-9), s.currentView] 
-      })),
+      setCurrentView: (view) => {
+        const s = get();
+        if (s.currentView === view) return;
+        set({ currentView: view, viewHistory: [...s.viewHistory.slice(-19), s.currentView] });
+        // Keep the browser/Android back button working inside the SPA
+        if (typeof window !== 'undefined') {
+          try { window.history.pushState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
+        }
+      },
       viewHistory: [],
       goBack: () => {
+        // Prefer the real browser history stack so the hardware/gesture back
+        // and the in-app back buttons stay perfectly in sync.
+        if (typeof window !== 'undefined' && window.history.state?.stayegView && get().viewHistory.length > 0) {
+          window.history.back();
+          return;
+        }
         const history = get().viewHistory;
         if (history.length > 0) {
           const prev = history[history.length - 1];
@@ -158,7 +222,21 @@ export const useAppStore = create<AppState>()(
           set({ currentView: 'LANDING' });
         }
       },
+      popToView: (view) => set((s) => {
+        const idx = s.viewHistory.lastIndexOf(view);
+        const newHistory = idx >= 0 ? s.viewHistory.slice(0, idx) : s.viewHistory.slice(0, -1);
+        return { currentView: view, viewHistory: idx >= 0 || newHistory.length > 0 ? newHistory : [] };
+      }),
+      replaceView: (view) => {
+        set({ currentView: view, viewHistory: [] });
+        if (typeof window !== 'undefined') {
+          try { window.history.replaceState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
+        }
+      },
       clearHistory: () => set({ viewHistory: [] }),
+      exploreState: DEFAULT_EXPLORE,
+      setExploreState: (patch) => set((s) => ({ exploreState: { ...s.exploreState, ...patch } })),
+      resetExploreState: () => set({ exploreState: DEFAULT_EXPLORE }),
       newMessageContext: null,
       setNewMessageContext: (ctx) => set({ newMessageContext: ctx }),
       selectedTenantId: null,
@@ -219,6 +297,10 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'stayeg-auth-storage',
+      // CRITICAL for Next.js SSR: rehydration is deferred (manual
+      // `useAppStore.persist.rehydrate()` after mount in page.tsx) so the first
+      // client render matches the server-rendered HTML — no hydration mismatch.
+      skipHydration: true,
       storage: {
         getItem: (name) => {
           if (typeof window === 'undefined') return null;
@@ -240,17 +322,35 @@ export const useAppStore = create<AppState>()(
         currentUser: state.currentUser,
         currentRole: state.currentRole,
         isGuest: state.isGuest,
+        currentView: state.currentView,
+        viewHistory: state.viewHistory,
+        exploreState: state.exploreState,
       }) as Partial<AppState>,
       // Merge persisted state with defaults on rehydration
       merge: (persisted, current) => {
         const p = persisted as Partial<AppState>;
+        // A transient detail view cannot survive a refresh (its selection state is
+        // in-memory only) — fall back to the nearest safe view for this role.
+        let restoredView: AppView = current.currentView;
+        if (p.currentView) {
+          if (TRANSIENT_VIEWS.has(p.currentView)) {
+            restoredView = p.currentRole === 'OWNER'
+              ? 'OWNER_DASHBOARD'
+              : (p.isLoggedIn ? 'TENANT_EXPLORE' : 'PG_LISTING');
+          } else {
+            restoredView = p.currentView;
+          }
+        }
         return {
           ...current,
-          // Only override auth-related fields from persisted storage
+          // Only override auth + navigation-related fields from persisted storage
           isLoggedIn: p.isLoggedIn ?? current.isLoggedIn,
           isGuest: p.isGuest ?? current.isGuest,
           currentUser: p.currentUser ?? current.currentUser,
           currentRole: p.currentRole ?? current.currentRole,
+          currentView: restoredView,
+          viewHistory: Array.isArray(p.viewHistory) ? (p.viewHistory as AppView[]) : current.viewHistory,
+          exploreState: p.exploreState ? { ...DEFAULT_EXPLORE, ...p.exploreState } : current.exploreState,
         };
       },
     }

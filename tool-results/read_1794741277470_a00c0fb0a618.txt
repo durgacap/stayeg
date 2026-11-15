@@ -1,0 +1,895 @@
+     1→'use client';
+     2→
+     3→/**
+     4→ * PGDirectoryDetail — full professional listing page for the 2400+ unverified
+     5→ * PG directory (OYO / Zolo style).
+     6→ *
+     7→ * Sections: photo gallery, overview + highlights, rooms & prices, facilities,
+     8→ * food, nearby & top places, Google Maps location, reviews (view + write),
+     9→ * house rules & terms, similar PGs, interest/visit/booking CTA, owner claim.
+    10→ */
+    11→
+    12→import { useCallback, useEffect, useMemo, useState } from 'react';
+    13→import { motion, AnimatePresence } from 'framer-motion';
+    14→import {
+    15→  ArrowLeft, Star, MapPin, BadgeCheck, ShieldAlert, Phone, Heart, Building2,
+    16→  Users, Wallet, CalendarClock, UtensilsCrossed, Wifi, Shield, Sparkles,
+    17→  Droplets, Navigation, MessageSquareQuote, Home, ChevronDown, Copy, Check,
+    18→  FileText, Send, X, Landmark, Train, Hospital, ShoppingBag, GraduationCap, Trees,
+    19→  KeyRound, Info,
+    20→} from 'lucide-react';
+    21→import { Button } from '@/components/ui/button';
+    22→import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+    23→import { Input } from '@/components/ui/input';
+    24→import { Textarea } from '@/components/ui/textarea';
+    25→import { Label } from '@/components/ui/label';
+    26→import { Skeleton } from '@/components/ui/skeleton';
+    27→import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+    28→import { useAppStore } from '@/store/use-app-store';
+    29→import { authFetch, isDemoMode } from '@/lib/api-client';
+    30→import { toast } from '@/lib/toast';
+    31→import DirectoryCard, { type DirectoryListingLite } from './directory-card';
+    32→
+    33→// ---------------------------------------------------------------------------
+    34→// Types
+    35→// ---------------------------------------------------------------------------
+    36→
+    37→interface RoomOption { sharing: string; label: string; price: number; deposit: number; available: number }
+    38→interface NearbyPlace { name: string; type: string; distanceKm: number }
+    39→interface FacilityGroup { group: string; items: { label: string; icon: string }[] }
+    40→interface FoodInfo { included: boolean; type: string; timings: string; cuisine: string }
+    41→
+    42→interface Enrichment {
+    43→  city: string; lat: number; lng: number;
+    44→  genderPolicy: 'MALE' | 'FEMALE' | 'UNISEX'; genderLabel: string;
+    45→  coverImage: string; images: { url: string; caption: string }[];
+    46→  facilities: FacilityGroup[]; roomOptions: RoomOption[];
+    47→  nearbyPlaces: NearbyPlace[]; topPlaces: NearbyPlace[];
+    48→  description: string; highlights: string[]; benefits: string[]; houseRules: string[];
+    49→  food: FoodInfo; securityDepositMonths: number; noticePeriodDays: number; minStayMonths: number;
+    50→  languages: string[]; operatingSince: number; totalFloors: number;
+    51→  availableBeds: number; totalBeds: number; popularity: number; priceFrom: number;
+    52→  areaTier: string; suitableFor: string[];
+    53→}
+    54→
+    55→interface Review {
+    56→  id: string; userName: string; rating: number; title: string; body: string; helpfulCount: number; createdAt: string;
+    57→}
+    58→
+    59→interface DetailPayload {
+    60→  listing: DirectoryListingLite & {
+    61→    website?: string | null;
+    62→    enrichment: Enrichment;
+    63→  };
+    64→  reviews: Review[];
+    65→  interestCount: number;
+    66→  myInterest: { id: string; type: string; status: string; moveInDate?: string | null } | null;
+    67→  myReview: { id: string; rating: number; title: string; body: string } | null;
+    68→  similar: (DirectoryListingLite & { coverImage?: string; priceFrom?: number })[];
+    69→}
+    70→
+    71→const PLACE_ICON: Record<string, typeof Train> = {
+    72→  METRO: Train, TECH: Building2, HOSPITAL: Hospital, MALL: ShoppingBag,
+    73→  MARKET: ShoppingBag, LAKE: Trees, TRANSPORT: Navigation, EDUCATION: GraduationCap, LANDMARK: Landmark,
+    74→};
+    75→
+    76→const FACILITY_ICON: Record<string, typeof Wifi> = {
+    77→  wifi: Wifi, zap: Sparkles, droplets: Droplets, shield: Shield, sparkles: Sparkles,
+    78→  'glass-water': Droplets, snowflake: Sparkles, shirt: Sparkles, tv: Sparkles, 'book-open': FileText,
+    79→  bike: Navigation, car: Navigation, dumbbell: Sparkles, bath: Droplets, flame: Sparkles,
+    80→  'graduation-cap': GraduationCap, 'square-stack': Home, building: Building2, 'cooking-pot': UtensilsCrossed,
+    81→  fingerprint: Shield, armchair: Home,
+    82→};
+    83→
+    84→const GENDER_BADGE: Record<string, string> = {
+    85→  FEMALE: 'bg-rose-50 text-rose-700 border-rose-200',
+    86→  MALE: 'bg-sky-50 text-sky-700 border-sky-200',
+    87→  UNISEX: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    88→};
+    89→
+    90→// ---------------------------------------------------------------------------
+    91→// Component
+    92→// ---------------------------------------------------------------------------
+    93→
+    94→export default function PGDirectoryDetail() {
+    95→  const { selectedDirectoryId, setSelectedDirectoryId, goBack, setCurrentView, isLoggedIn, currentUser } = useAppStore();
+    96→  const [data, setData] = useState<DetailPayload | null>(null);
+    97→  const [loading, setLoading] = useState(true);
+    98→  const [error, setError] = useState<string | null>(null);
+    99→  const [activeImage, setActiveImage] = useState(0);
+   100→  const [showAllFacilities, setShowAllFacilities] = useState(false);
+   101→  const [copied, setCopied] = useState(false);
+   102→
+   103→  // dialogs
+   104→  const [interestOpen, setInterestOpen] = useState(false);
+   105→  const [interestType, setInterestType] = useState<'INTEREST' | 'VISIT' | 'BOOKING'>('INTEREST');
+   106→  const [claimOpen, setClaimOpen] = useState(false);
+   107→  const [reviewOpen, setReviewOpen] = useState(false);
+   108→
+   109→  // interest form
+   110→  const [iName, setIName] = useState('');
+   111→  const [iPhone, setIPhone] = useState('');
+   112→  const [iDate, setIDate] = useState('');
+   113→  const [iSharing, setISharing] = useState('');
+   114→  const [iMsg, setIMsg] = useState('');
+   115→  const [submitting, setSubmitting] = useState(false);
+   116→
+   117→  // claim form — simple: name + phone; owner code is an optional fast-track
+   118→  const [cCode, setCCode] = useState('');
+   119→  const [cName, setCName] = useState('');
+   120→  const [cPhone, setCPhone] = useState('');
+   121→  const [cRole, setCRole] = useState<'OWNER' | 'MANAGER' | 'RELATIVE'>('OWNER');
+   122→  const [claimResult, setClaimResult] = useState<string | null>(null);
+   123→
+   124→  // review form
+   125→  const [rRating, setRRating] = useState(5);
+   126→  const [rTitle, setRTitle] = useState('');
+   127→  const [rBody, setRBody] = useState('');
+   128→  const [rSubmitting, setRSubmitting] = useState(false);
+   129→  const [myInterestState, setMyInterestState] = useState<DetailPayload['myInterest']>(null);
+   130→
+   131→  const load = useCallback(async () => {
+   132→    if (!selectedDirectoryId) return;
+   133→    setLoading(true);
+   134→    setError(null);
+   135→    try {
+   136→      const res = await fetch(`/api/pg-directory/${selectedDirectoryId}`);
+   137→      if (!res.ok) throw new Error('Failed to load listing');
+   138→      const payload = (await res.json()) as DetailPayload;
+   139→      setData(payload);
+   140→      setMyInterestState(payload.myInterest);
+   141→      setActiveImage(0);
+   142→    } catch (e) {
+   143→      setError(e instanceof Error ? e.message : 'Failed to load listing');
+   144→    } finally {
+   145→      setLoading(false);
+   146→    }
+   147→  }, [selectedDirectoryId]);
+   148→
+   149→  useEffect(() => {
+   150→    load();
+   151→    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+   152→  }, [load]);
+   153→
+   154→  useEffect(() => {
+   155→    if (currentUser) {
+   156→      setIName(currentUser.name || '');
+   157→      setIPhone(currentUser.phone || '');
+   158→    }
+   159→  }, [currentUser]);
+   160→
+   161→  const enrichment = data?.listing.enrichment;
+   162→  const listing = data?.listing;
+   163→
+   164→  const overallRating = useMemo(() => {
+   165→    if (!data) return { avg: listing?.rating || 0, count: listing?.reviews || 0, appReviews: data?.reviews.length || 0 };
+   166→    const appReviews = data.reviews;
+   167→    if (appReviews.length === 0) return { avg: listing?.rating || 0, count: listing?.reviews || 0, appReviews: 0 };
+   168→    const appAvg = appReviews.reduce((s, r) => s + r.rating, 0) / appReviews.length;
+   169→    const baseRating = listing?.rating || 0;
+   170→    const baseCount = listing?.reviews || 0;
+   171→    const total = baseRating * baseCount + appAvg * appReviews.length;
+   172→    const count = baseCount + appReviews.length;
+   173→    return { avg: count > 0 ? total / count : 0, count, appReviews: appReviews.length };
+   174→  }, [data, listing?.rating, listing?.reviews]);
+   175→
+   176→  const openInterest = (type: 'INTEREST' | 'VISIT' | 'BOOKING') => {
+   177→    if (isDemoMode()) {
+   178→      toast.info('Please sign in with a real account to show interest.');
+   179→      setCurrentView('LOGIN');
+   180→      return;
+   181→    }
+   182→    if (!isLoggedIn) {
+   183→      toast.info('Please login to show interest in this PG');
+   184→      setCurrentView('LOGIN');
+   185→      return;
+   186→    }
+   187→    setInterestType(type);
+   188→    setInterestOpen(true);
+   189→  };
+   190→
+   191→  const submitInterest = async () => {
+   192→    if (!listing) return;
+   193→    setSubmitting(true);
+   194→    try {
+   195→      const res = await authFetch('/api/pg-directory/interest', {
+   196→        method: 'POST',
+   197→        headers: { 'Content-Type': 'application/json' },
+   198→        body: JSON.stringify({ directoryId: listing.id, type: interestType, name: iName, phone: iPhone, moveInDate: iDate || null, sharing: iSharing || null, message: iMsg }),
+   199→      });
+   200→      const payload = await res.json();
+   201→      if (!res.ok) throw new Error(payload.error || 'Failed to submit');
+   202→      toast.success(
+   203→        interestType === 'BOOKING' ? 'Booking request sent!' : interestType === 'VISIT' ? 'Visit request sent!' : 'Interest recorded!'
+   204→      );
+   205→      setMyInterestState({ id: payload.interestId, type: interestType, status: 'NEW' });
+   206→      setInterestOpen(false);
+   207→      setIMsg('');
+   208→    } catch (e) {
+   209→      toast.error(e instanceof Error ? e.message : 'Failed to submit');
+   210→    } finally {
+   211→      setSubmitting(false);
+   212→    }
+   213→  };
+   214→
+   215→  const submitReview = async () => {
+   216→    if (!listing) return;
+   217→    if (!isLoggedIn) { toast.info('Please login to write a review'); setCurrentView('LOGIN'); return; }
+   218→    setRSubmitting(true);
+   219→    try {
+   220→      const res = await authFetch('/api/pg-directory/reviews', {
+   221→        method: 'POST',
+   222→        headers: { 'Content-Type': 'application/json' },
+   223→        body: JSON.stringify({ directoryId: listing.id, rating: rRating, title: rTitle, body: rBody }),
+   224→      });
+   225→      const payload = await res.json();
+   226→      if (!res.ok) throw new Error(payload.error || 'Failed to submit review');
+   227→      toast.success('Review submitted — thank you!');
+   228→      setReviewOpen(false);
+   229→      setRTitle(''); setRBody('');
+   230→      await load();
+   231→    } catch (e) {
+   232→      toast.error(e instanceof Error ? e.message : 'Failed to submit review');
+   233→    } finally {
+   234→      setRSubmitting(false);
+   235→    }
+   236→  };
+   237→
+   238→  const submitClaim = async () => {
+   239→    if (!listing) return;
+   240→    if (cName.trim().length < 2) { toast.error('Please enter your full name'); return; }
+   241→    if (/\d{10}/.test(cPhone.replace(/\D/g, '').slice(-10)) === false || cPhone.replace(/\D/g, '').length < 10) { toast.error('Enter a valid 10-digit mobile number'); return; }
+   242→    setSubmitting(true);
+   243→    try {
+   244→      const res = await fetch('/api/pg-directory/claim', {
+   245→        method: 'POST',
+   246→        headers: { 'Content-Type': 'application/json' },
+   247→        body: JSON.stringify({ directoryId: listing.id, claimCode: cCode.trim() || undefined, ownerName: cName, phone: cPhone, role: cRole, message: `Owner claim from listing page (${listing.name})` }),
+   248→      });
+   249→      const payload = await res.json();
+   250→      if (!res.ok) throw new Error(payload.error || 'Failed to submit claim');
+   251→      setClaimResult(payload.message || 'Claim submitted. StayEg will verify ownership and contact you within 2–3 working days.');
+   252→      toast.success('Claim submitted!');
+   253→    } catch (e) {
+   254→      toast.error(e instanceof Error ? e.message : 'Failed to submit claim');
+   255→    } finally {
+   256→      setSubmitting(false);
+   257→    }
+   258→  };
+   259→
+   260→  const markHelpful = async (reviewId: string) => {
+   261→    try {
+   262→      const res = await fetch('/api/pg-directory/reviews', {
+   263→        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewId }),
+   264→      });
+   265→      if (res.ok) { toast.success('Marked as helpful'); await load(); }
+   266→    } catch { /* non-fatal */ }
+   267→  };
+   268→
+   269→  const copyAddress = async () => {
+   270→    if (!listing) return;
+   271→    try {
+   272→      await navigator.clipboard.writeText(`${listing.address || ''}, ${listing.area}, ${enrichment?.city || 'Bangalore'}`.replace(/^,\s*/, ''));
+   273→      setCopied(true);
+   274→      setTimeout(() => setCopied(false), 1500);
+   275→      toast.success('Address copied');
+   276→    } catch { /* clipboard unavailable */ }
+   277→  };
+   278→
+   279→  if (!selectedDirectoryId) {
+   280→    return (
+   281→      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-8 text-center">
+   282→        <Building2 className="size-10 text-muted-foreground" />
+   283→        <p className="text-sm text-muted-foreground">No listing selected.</p>
+   284→        <Button onClick={() => setCurrentView('PG_LISTING')}>Explore PGs</Button>
+   285→      </div>
+   286→    );
+   287→  }
+   288→
+   289→  if (loading) {
+   290→    return (
+   291→      <div className="max-w-6xl mx-auto p-4 space-y-4" aria-busy="true">
+   292→        <Skeleton className="h-56 w-full rounded-2xl" />
+   293→        <Skeleton className="h-8 w-2/3" />
+   294→        <Skeleton className="h-4 w-1/3" />
+   295→        <div className="grid grid-cols-2 gap-3">{[...Array(4)].map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}</div>
+   296→        <Skeleton className="h-40 w-full rounded-2xl" />
+   297→      </div>
+   298→    );
+   299→  }
+   300→
+   301→  if (error || !data || !listing || !enrichment) {
+   302→    return (
+   303→      <div className="min-h-[60vh] flex flex-col items-center justify-center gap-4 p-8 text-center">
+   304→        <ShieldAlert className="size-10 text-destructive" />
+   305→        <p className="text-sm text-muted-foreground">{error || 'Listing not found'}</p>
+   306→        <Button variant="outline" onClick={goBack}>Go back</Button>
+   307→      </div>
+   308→    );
+   309→  }
+   310→
+   311→  const allFacilities = enrichment.facilities.flatMap((g) => g.items);
+   312→  const visibleFacilities = showAllFacilities ? allFacilities : allFacilities.slice(0, 10);
+   313→  const mapSrc = `https://maps.google.com/maps?q=${enrichment.lat},${enrichment.lng}&z=15&output=embed`;
+   314→  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${enrichment.lat},${enrichment.lng}`;
+   315→
+   316→  return (
+   317→    <div className="@container pb-28 md:pb-10">
+   318→      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 space-y-6">
+   319→        {/* ---------------- Gallery ---------------- */}
+   320→        <section aria-label="Photos">
+   321→          <div className="relative rounded-2xl overflow-hidden bg-muted h-56 md:h-80 shadow-sm">
+   322→            <AnimatePresence mode="wait">
+   323→              <motion.img
+   324→                key={activeImage}
+   325→                src={enrichment.images[activeImage]?.url}
+   326→                alt={enrichment.images[activeImage]?.caption || `${listing.name} photo ${activeImage + 1}`}
+   327→                className="h-full w-full object-cover"
+   328→                initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}
+   329→              />
+   330→            </AnimatePresence>
+   331→            <button
+   332→              onClick={goBack}
+   333→              className="absolute top-3 left-3 rounded-full bg-white/95 p-2 shadow-md hover:bg-white"
+   334→              aria-label="Go back"
+   335→            >
+   336→              <ArrowLeft className="size-4" />
+   337→            </button>
+   338→            <span className="absolute bottom-3 right-3 rounded-lg bg-black/60 px-2 py-1 text-[10px] text-white">
+   339→              {activeImage + 1} / {enrichment.images.length} · {enrichment.images[activeImage]?.caption}
+   340→            </span>
+   341→            {enrichment.popularity >= 75 && (
+   342→              <span className="absolute top-3 right-3 rounded-lg bg-brand-teal px-2.5 py-1 text-[10px] font-bold text-white shadow">
+   343→                ★ Popular choice
+   344→              </span>
+   345→            )}
+   346→          </div>
+   347→          <div className="mt-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]" role="tablist" aria-label="Photo thumbnails">
+   348→            {enrichment.images.map((img, i) => (
+   349→              <button
+   350→                key={img.url + i}
+   351→                onClick={() => setActiveImage(i)}
+   352→                className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition-colors ${activeImage === i ? 'border-brand-teal' : 'border-transparent opacity-70 hover:opacity-100'}`}
+   353→                aria-label={`Photo ${i + 1}: ${img.caption}`}
+   354→                role="tab"
+   355→                aria-selected={activeImage === i}
+   356→              >
+   357→                <img src={img.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+   358→              </button>
+   359→            ))}
+   360→          </div>
+   361→        </section>
+   362→
+   363→        {/* ---------------- Header ---------------- */}
+   364→        <section aria-label="Listing summary">
+   365→          <div className="flex flex-wrap items-start justify-between gap-3">
+   366→            <div className="min-w-0">
+   367→              <div className="flex flex-wrap items-center gap-2">
+   368→                <h1 className="text-xl md:text-2xl font-bold text-foreground">{listing.name}</h1>
+   369→                {listing.isVerified ? (
+   370→                  <span className="flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"><BadgeCheck className="size-3.5" /> Verified</span>
+   371→                ) : listing.verificationRequested ? (
+   372→                  <span className="flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700"><ShieldAlert className="size-3.5" /> Verification requested</span>
+   373→                ) : (
+   374→                  <span className="rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-500">Unverified</span>
+   375→                )}
+   376→              </div>
+   377→              <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+   378→                <MapPin className="size-3.5" /> {listing.address ? `${listing.address}, ` : ''}{listing.area}, {enrichment.city}
+   379→                <button onClick={copyAddress} className="ml-1 inline-flex items-center gap-0.5 text-brand-teal hover:underline" aria-label="Copy address">
+   380→                  {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+   381→                </button>
+   382→              </p>
+   383→              <div className="mt-2 flex flex-wrap items-center gap-2">
+   384→                {overallRating.avg > 0 && (
+   385→                  <span className="flex items-center gap-1 rounded-lg bg-brand-teal px-2 py-1 text-xs font-bold text-white">
+   386→                    <Star className="size-3 fill-white" /> {overallRating.avg.toFixed(1)}
+   387→                    <span className="font-normal opacity-90">({overallRating.count.toLocaleString('en-IN')} reviews)</span>
+   388→                  </span>
+   389→                )}
+   390→                <span className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${GENDER_BADGE[enrichment.genderPolicy]}`}>{enrichment.genderLabel}</span>
+   391→                <span className="rounded-md border bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground">{listing.categoryLabel || listing.category}</span>
+   392→                <span className="rounded-md border bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground">Since {enrichment.operatingSince}</span>
+   393→              </div>
+   394→            </div>
+   395→            <div className="flex gap-2">
+   396→              <Button variant="outline" size="sm" onClick={() => setReviewOpen(true)} className="gap-1.5">
+   397→                <MessageSquareQuote className="size-4" /> Write review
+   398→              </Button>
+   399→            </div>
+   400→          </div>
+   401→        </section>
+   402→
+   403→        {/* ---------------- Not-verified notice (owner verification in progress) ---------------- */}
+   404→        {!listing.isVerified && (
+   405→          <div
+   406→            role="status"
+   407→            aria-label="Listing verification status"
+   408→            className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5"
+   409→          >
+   410→            <Info className="mt-0.5 size-4 shrink-0 text-amber-600" />
+   411→            <div className="min-w-0">
+   412→              <p className="text-xs font-bold text-amber-900">
+   413→                {listing.verificationRequested
+   414→                  ? 'Owner verification in progress for this PG'
+   415→                  : 'This PG is not verified yet'}
+   416→              </p>
+   417→              <p className="mt-0.5 text-xs text-amber-800/90 leading-relaxed">
+   418→                Costs, availability and details shown are indicative market estimates —
+   419→                confirm the real cost and info directly with the PG. We are onboarding owners
+   420→                right now and verified PGs will start appearing soon.
+   421→              </p>
+   422→            </div>
+   423→          </div>
+   424→        )}
+   425→
+   426→        {/* ---------------- Quick facts ---------------- */}
+   427→        <section aria-label="Quick facts" className="grid grid-cols-2 @2xl:grid-cols-4 gap-3">
+   428→          {[
+   429→            { icon: Wallet, label: 'Rent starts', value: `₹${enrichment.priceFrom.toLocaleString('en-IN')}/mo` },
+   430→            { icon: Users, label: 'Beds available', value: `${enrichment.availableBeds} of ${enrichment.totalBeds}` },
+   431→            { icon: CalendarClock, label: 'Notice period', value: `${enrichment.noticePeriodDays} days` },
+   432→            { icon: UtensilsCrossed, label: 'Food', value: enrichment.food.included ? 'Included' : 'Self-cooking' },
+   433→          ].map((f) => (
+   434→            <div key={f.label} className="rounded-xl border border-border/60 bg-card p-3.5 flex items-center gap-3">
+   435→              <div className="rounded-lg bg-brand-teal/10 p-2"><f.icon className="size-4 text-brand-teal" /></div>
+   436→              <div>
+   437→                <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{f.label}</p>
+   438→                <p className="text-sm font-semibold">{f.value}</p>
+   439→              </div>
+   440→            </div>
+   441→          ))}
+   442→        </section>
+   443→
+   444→        {/* ---------------- Overview ---------------- */}
+   445→        <section aria-label="About this PG" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   446→          <h2 className="text-base font-semibold mb-2">About this PG</h2>
+   447→          <p className="text-sm leading-relaxed text-muted-foreground">{enrichment.description}</p>
+   448→          <div className="mt-4 grid gap-2">
+   449→            {enrichment.highlights.map((h) => (
+   450→              <p key={h} className="flex items-start gap-2 text-sm text-foreground/90">
+   451→                <BadgeCheck className="mt-0.5 size-4 shrink-0 text-brand-teal" /> {h}
+   452→              </p>
+   453→            ))}
+   454→          </div>
+   455→          <div className="mt-4 flex flex-wrap gap-2">
+   456→            {enrichment.suitableFor.map((s) => (
+   457→              <span key={s} className="rounded-full bg-brand-teal/10 px-3 py-1 text-xs font-medium text-brand-teal">Ideal for {s}</span>
+   458→            ))}
+   459→          </div>
+   460→        </section>
+   461→
+   462→        {/* ---------------- Rooms & prices ---------------- */}
+   463→        <section aria-label="Rooms and prices" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   464→          <div className="flex items-center justify-between mb-3">
+   465→            <h2 className="text-base font-semibold">Rooms &amp; Prices</h2>
+   466→            <span className="text-[11px] text-muted-foreground">Deposit: {enrichment.securityDepositMonths > 0 ? `${enrichment.securityDepositMonths} month(s) rent` : 'None'} · Min stay {enrichment.minStayMonths} month(s)</span>
+   467→          </div>
+   468→          <div className="overflow-x-auto -mx-1 px-1">
+   469→            <table className="w-full min-w-[520px] text-sm">
+   470→              <thead>
+   471→                <tr className="text-left text-xs text-muted-foreground border-b border-border/60">
+   472→                  <th className="pb-2 font-medium">Room type</th>
+   473→                  <th className="pb-2 font-medium">Monthly rent</th>
+   474→                  <th className="pb-2 font-medium">Security deposit</th>
+   475→                  <th className="pb-2 font-medium">Availability</th>
+   476→                  <th className="pb-2 font-medium"></th>
+   477→                </tr>
+   478→              </thead>
+   479→              <tbody>
+   480→                {enrichment.roomOptions.map((r) => (
+   481→                  <tr key={r.sharing} className="border-b border-border/40 last:border-0">
+   482→                    <td className="py-3 font-medium">{r.label}</td>
+   483→                    <td className="py-3">₹{r.price.toLocaleString('en-IN')}<span className="text-muted-foreground text-xs">/mo</span></td>
+   484→                    <td className="py-3 text-muted-foreground">{r.deposit > 0 ? `₹${r.deposit.toLocaleString('en-IN')}` : 'None'}</td>
+   485→                    <td className="py-3"><span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{r.available} open</span></td>
+   486→                    <td className="py-3 text-right">
+   487→                      <Button size="sm" variant="outline" onClick={() => openInterest('BOOKING')}>Book / Enquire</Button>
+   488→                    </td>
+   489→                  </tr>
+   490→                ))}
+   491→              </tbody>
+   492→            </table>
+   493→          </div>
+   494→          <p className="mt-3 text-[11px] text-muted-foreground">
+   495→            Indicative prices based on the local market in {listing.area}. Final rent is confirmed by the PG owner — StayEg connects you directly after owner verification (no brokerage).
+   496→          </p>
+   497→        </section>
+   498→
+   499→        {/* ---------------- Facilities ---------------- */}
+   500→        <section aria-label="Facilities" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   501→          <h2 className="text-base font-semibold mb-3">Facilities &amp; Amenities</h2>
+   502→          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+   503→            {visibleFacilities.map((f) => {
+   504→              const Icon = FACILITY_ICON[f.icon] || Sparkles;
+   505→              return (
+   506→                <div key={f.label} className="flex items-center gap-2 rounded-xl border border-border/50 bg-background px-3 py-2.5">
+   507→                  <Icon className="size-4 text-brand-teal shrink-0" />
+   508→                  <span className="text-xs font-medium truncate">{f.label}</span>
+   509→                </div>
+   510→              );
+   511→            })}
+   512→          </div>
+   513→          {allFacilities.length > 10 && (
+   514→            <button
+   515→              onClick={() => setShowAllFacilities(!showAllFacilities)}
+   516→              className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-brand-teal hover:underline"
+   517→            >
+   518→              {showAllFacilities ? 'Show less' : `Show all ${allFacilities.length} amenities`}
+   519→              <ChevronDown className={`size-3.5 transition-transform ${showAllFacilities ? 'rotate-180' : ''}`} />
+   520→            </button>
+   521→          )}
+   522→          {/* Benefits */}
+   523→          <div className="mt-4 rounded-xl bg-brand-teal/5 border border-brand-teal/20 p-3.5">
+   524→            <p className="text-xs font-semibold text-brand-teal mb-1.5">StayEg benefits</p>
+   525→            <ul className="space-y-1">
+   526→              {enrichment.benefits.map((b) => (
+   527→                <li key={b} className="flex items-start gap-1.5 text-xs text-foreground/80"><BadgeCheck className="size-3.5 mt-0.5 shrink-0 text-brand-teal" />{b}</li>
+   528→              ))}
+   529→            </ul>
+   530→          </div>
+   531→        </section>
+   532→
+   533→        {/* ---------------- Food ---------------- */}
+   534→        <section aria-label="Food" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   535→          <h2 className="text-base font-semibold mb-3 flex items-center gap-2"><UtensilsCrossed className="size-4 text-brand-teal" /> Food &amp; Dining</h2>
+   536→          <div className="grid @2xl:grid-cols-3 gap-3">
+   537→            <div className="rounded-xl border border-border/50 p-3">
+   538→              <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Type</p>
+   539→              <p className="text-sm font-medium">{enrichment.food.type}</p>
+   540→            </div>
+   541→            <div className="rounded-xl border border-border/50 p-3">
+   542→              <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Timings</p>
+   543→              <p className="text-sm font-medium">{enrichment.food.timings}</p>
+   544→            </div>
+   545→            <div className="rounded-xl border border-border/50 p-3">
+   546→              <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Cuisine</p>
+   547→              <p className="text-sm font-medium">{enrichment.food.cuisine}</p>
+   548→            </div>
+   549→          </div>
+   550→        </section>
+   551→
+   552→        {/* ---------------- Nearby & Location ---------------- */}
+   553→        <section aria-label="Location and nearby" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   554→          <h2 className="text-base font-semibold mb-3">Location &amp; Nearby</h2>
+   555→          <div className="grid @2xl:grid-cols-2 gap-4">
+   556→            {/* Google Maps embed */}
+   557→            <div className="overflow-hidden rounded-xl border border-border/50 min-h-[240px]">
+   558→              <iframe
+   559→                title={`Google Map — ${listing.name}, ${enrichment.area}`}
+   560→                src={mapSrc}
+   561→                width="100%"
+   562→                height="260"
+   563→                style={{ border: 0 }}
+   564→                loading="lazy"
+   565→                allowFullScreen
+   566→                referrerPolicy="no-referrer-when-downgrade"
+   567→              />
+   568→            </div>
+   569→            <div className="space-y-2.5">
+   570→              <div className="flex items-start gap-2 rounded-xl border border-border/50 p-3">
+   571→                <MapPin className="mt-0.5 size-4 shrink-0 text-brand-teal" />
+   572→                <div>
+   573→                  <p className="text-xs font-semibold">Full address</p>
+   574→                  <p className="text-xs text-muted-foreground">{listing.address || '—'}, {listing.area}, {enrichment.city}</p>
+   575→                </div>
+   576→              </div>
+   577→              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Top places nearby</p>
+   578→              <ul className="space-y-2">
+   579→                {enrichment.topPlaces.map((p) => {
+   580→                  const Icon = PLACE_ICON[p.type] || Landmark;
+   581→                  return (
+   582→                    <li key={p.name} className="flex items-center gap-2.5 rounded-xl border border-border/50 p-2.5">
+   583→                      <div className="rounded-lg bg-brand-teal/10 p-1.5"><Icon className="size-3.5 text-brand-teal" /></div>
+   584→                      <div className="min-w-0 flex-1">
+   585→                        <p className="text-xs font-medium truncate">{p.name}</p>
+   586→                        <p className="text-[10px] text-muted-foreground">{p.type.toLowerCase()}</p>
+   587→                      </div>
+   588→                      <span className="text-xs font-semibold text-brand-teal">{p.distanceKm} km</span>
+   589→                    </li>
+   590→                  );
+   591→                })}
+   592→              </ul>
+   593→              <Button asChild variant="outline" size="sm" className="w-full gap-2">
+   594→                <a href={directionsUrl} target="_blank" rel="noopener noreferrer">
+   595→                  <Navigation className="size-3.5" /> Get directions on Google Maps
+   596→                </a>
+   597→              </Button>
+   598→            </div>
+   599→          </div>
+   600→          {/* All nearby */}
+   601→          <div className="mt-4 grid grid-cols-1 @2xl:grid-cols-2 gap-2">
+   602→            {enrichment.nearbyPlaces.map((p) => {
+   603→              const Icon = PLACE_ICON[p.type] || Landmark;
+   604→              return (
+   605→                <div key={p.name} className="flex items-center gap-2 rounded-lg bg-muted/40 px-3 py-2">
+   606→                  <Icon className="size-3.5 text-muted-foreground shrink-0" />
+   607→                  <span className="text-xs flex-1 truncate">{p.name}</span>
+   608→                  <span className="text-[10px] font-semibold text-muted-foreground">{p.distanceKm} km</span>
+   609→                </div>
+   610→              );
+   611→            })}
+   612→          </div>
+   613→        </section>
+   614→
+   615→        {/* ---------------- Reviews ---------------- */}
+   616→        <section aria-label="Reviews" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   617→          <div className="flex items-center justify-between mb-3">
+   618→            <h2 className="text-base font-semibold">Reviews</h2>
+   619→            <Button size="sm" variant="outline" onClick={() => setReviewOpen(true)} className="gap-1.5">
+   620→              <MessageSquareQuote className="size-3.5" /> {data.myReview ? 'Update your review' : 'Write a review'}
+   621→            </Button>
+   622→          </div>
+   623→          {overallRating.avg > 0 && (
+   624→            <div className="mb-4 flex items-center gap-4 rounded-xl bg-muted/40 p-3.5">
+   625→              <div className="text-center">
+   626→                <p className="text-2xl font-bold text-foreground">{overallRating.avg.toFixed(1)}</p>
+   627→                <div className="flex items-center gap-0.5">
+   628→                  {[...Array(5)].map((_, i) => (
+   629→                    <Star key={i} className={`size-3 ${i < Math.round(overallRating.avg) ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40'}`} />
+   630→                  ))}
+   631→                </div>
+   632→                <p className="text-[10px] text-muted-foreground mt-0.5">{overallRating.count.toLocaleString('en-IN')} reviews</p>
+   633→              </div>
+   634→              <div className="flex-1 space-y-1">
+   635→                {[5, 4, 3, 2, 1].map((star) => {
+   636→                  const c = data.reviews.filter((r) => Math.round(r.rating) === star).length;
+   637→                  const pct = data.reviews.length > 0 ? Math.round((c / data.reviews.length) * 100) : star === 5 ? 68 : star === 4 ? 22 : 4;
+   638→                  return (
+   639→                    <div key={star} className="flex items-center gap-2">
+   640→                      <span className="text-[10px] w-3 text-muted-foreground">{star}★</span>
+   641→                      <div className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden"><div className="h-full rounded-full bg-brand-teal" style={{ width: `${pct}%` }} /></div>
+   642→                      <span className="text-[10px] w-6 text-right text-muted-foreground">{c}</span>
+   643→                    </div>
+   644→                  );
+   645→                })}
+   646→              </div>
+   647→            </div>
+   648→          )}
+   649→          {data.reviews.length === 0 ? (
+   650→            <div className="rounded-xl border border-dashed border-border p-6 text-center">
+   651→              <p className="text-sm text-muted-foreground">No StayEg member reviews yet. Public rating: {listing.rating > 0 ? `${listing.rating.toFixed(1)} from ${listing.reviews.toLocaleString('en-IN')} guest reviews` : 'not available'}.</p>
+   652→              <Button size="sm" variant="outline" className="mt-3" onClick={() => setReviewOpen(true)}>Be the first to review</Button>
+   653→            </div>
+   654→          ) : (
+   655→            <ul className="space-y-3">
+   656→              {data.reviews.map((r) => (
+   657→                <li key={r.id} className="rounded-xl border border-border/50 p-3.5">
+   658→                  <div className="flex items-center justify-between gap-2">
+   659→                    <div className="flex items-center gap-2">
+   660→                      <div className="rounded-full bg-brand-teal/10 size-8 flex items-center justify-center text-xs font-bold text-brand-teal">{(r.userName || 'S').slice(0, 1).toUpperCase()}</div>
+   661→                      <div>
+   662→                        <p className="text-xs font-semibold">{r.userName}</p>
+   663→                        <div className="flex gap-0.5">
+   664→                          {[...Array(5)].map((_, i) => <Star key={i} className={`size-2.5 ${i < Math.round(r.rating) ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40'}`} />)}
+   665→                        </div>
+   666→                      </div>
+   667→                    </div>
+   668→                    <span className="text-[10px] text-muted-foreground">{new Date(r.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</span>
+   669→                  </div>
+   670→                  {r.title && <p className="mt-2 text-xs font-semibold">{r.title}</p>}
+   671→                  {r.body && <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{r.body}</p>}
+   672→                  <button onClick={() => markHelpful(r.id)} className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-brand-teal hover:underline">
+   673→                    <Sparkles className="size-3" /> Helpful ({r.helpfulCount})
+   674→                  </button>
+   675→                </li>
+   676→              ))}
+   677→            </ul>
+   678→          )}
+   679→        </section>
+   680→
+   681→        {/* ---------------- Rules & Terms ---------------- */}
+   682→        <section aria-label="House rules and terms" className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
+   683→          <h2 className="text-base font-semibold mb-1">House Rules &amp; Terms of Stay</h2>
+   684→          <p className="text-xs text-muted-foreground mb-3">Standard StayEg community terms applied to this property. The owner confirms final rules after verification.</p>
+   685→          <ol className="space-y-2">
+   686→            {enrichment.houseRules.map((rule, i) => (
+   687→              <li key={rule} className="flex items-start gap-2.5 text-sm text-foreground/85">
+   688→                <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-teal/10 text-[10px] font-bold text-brand-teal">{i + 1}</span>
+   689→                {rule}
+   690→              </li>
+   691→            ))}
+   692→          </ol>
+   693→          <div className="mt-4 grid @2xl:grid-cols-3 gap-3">
+   694→            <div className="rounded-xl bg-muted/40 p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Notice period</p><p className="text-sm font-semibold">{enrichment.noticePeriodDays} days</p></div>
+   695→            <div className="rounded-xl bg-muted/40 p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Minimum stay</p><p className="text-sm font-semibold">{enrichment.minStayMonths} month(s)</p></div>
+   696→            <div className="rounded-xl bg-muted/40 p-3"><p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-1">Languages</p><p className="text-sm font-semibold">{enrichment.languages.join(', ')}</p></div>
+   697→          </div>
+   698→          <button onClick={() => setCurrentView('TERMS')} className="mt-3 text-xs font-semibold text-brand-teal hover:underline">Read full StayEg Terms &amp; Conditions →</button>
+   699→        </section>
+   700→
+   701→        {/* ---------------- Similar PGs ---------------- */}
+   702→        {data.similar.length > 0 && (
+   703→          <section aria-label="Similar PGs">
+   704→            <h2 className="text-base font-semibold mb-3">Similar PGs in {listing.area}</h2>
+   705→            <div className="grid grid-cols-1 @2xl:grid-cols-2 @5xl:grid-cols-3 gap-4">
+   706→              {data.similar.slice(0, 3).map((s, i) => (
+   707→                <DirectoryCard
+   708→                  key={s.id}
+   709→                  listing={s}
+   710→                  index={i}
+   711→                  onOpen={(l) => { setSelectedDirectoryId(l.id); load(); }}
+   712→                />
+   713→              ))}
+   714→            </div>
+   715→          </section>
+   716→        )}
+   717→
+   718→        {/* ---------------- Owner claim: Take Control / Verify ---------------- */}
+   719→        {listing.isVerified ? (
+   720→          <section aria-label="Owner of this PG" className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 md:p-6 flex flex-col sm:flex-row items-center gap-3 text-center sm:text-left">
+   721→            <BadgeCheck className="size-8 text-emerald-600 shrink-0" />
+   722→            <div className="flex-1">
+   723→              <p className="text-sm font-semibold">This listing is owner-verified</p>
+   724→              <p className="text-xs text-muted-foreground">The PG owner manages this listing on StayEg. Rent, availability and rules shown here are owner-confirmed.</p>
+   725→            </div>
+   726→          </section>
+   727→        ) : (
+   728→          <section aria-label="Own this PG" className="rounded-2xl border border-dashed border-brand-teal/40 bg-brand-teal/5 p-4 md:p-6 text-center">
+   729→            <p className="text-sm font-semibold">Do you own this PG? Take control of it.</p>
+   730→            <p className="mt-1 text-xs text-muted-foreground max-w-xl mx-auto">
+   731→              Claim this listing to get the Verified badge, publish real rent, photos and availability,
+   732→              and receive tenant enquiries directly — no brokerage. Our team verifies your ownership within 2–3 working days.
+   733→            </p>
+   734→            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+   735→              <Button size="sm" onClick={() => { setClaimResult(null); setClaimOpen(true); }}>
+   736→                <KeyRound className="size-3.5 mr-1.5" /> Take Control of this PG
+   737→              </Button>
+   738→              <Button size="sm" variant="outline" onClick={() => { setClaimResult(null); setClaimOpen(true); }}>
+   739→                Verify your listing
+   740→              </Button>
+   741→              <Button size="sm" variant="ghost" onClick={() => setCurrentView('OWNER_CLAIM')} className="text-xs">
+   742→                Own a different PG? Find it here →
+   743→              </Button>
+   744→            </div>
+   745→          </section>
+   746→        )}
+   747→      </div>
+   748→
+   749→      {/* ---------------- Sticky CTA bar ---------------- */}
+   750→      <div className="fixed bottom-14 md:bottom-0 left-0 right-0 z-30 border-t border-border/60 bg-background/95 backdrop-blur-md px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+   751→        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+   752→          <div className="min-w-0">
+   753→            <p className="text-[10px] text-muted-foreground">Starting from</p>
+   754→            <p className="text-base font-bold truncate">₹{enrichment.priceFrom.toLocaleString('en-IN')}<span className="text-[10px] font-normal text-muted-foreground">/month</span></p>
+   755→          </div>
+   756→          {listing.phone && (
+   757→            <Button asChild variant="outline" size="sm" className="gap-1.5 shrink-0">
+   758→              <a href={`tel:${listing.phone.replace(/\s/g, '')}`} aria-label={`Call owner at ${listing.phone}`}><Phone className="size-4" /> Call owner</a>
+   759→            </Button>
+   760→          )}
+   761→          {myInterestState ? (
+   762→            <div className="flex items-center gap-2 shrink-0">
+   763→              <span className="hidden sm:inline rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600">
+   764→                {myInterestState.type === 'BOOKING' ? 'Booking requested' : myInterestState.type === 'VISIT' ? 'Visit requested' : 'Interested'}
+   765→              </span>
+   766→              <Button size="sm" className="gap-1.5" onClick={() => openInterest(myInterestState!.type as 'INTEREST' | 'VISIT' | 'BOOKING')}>
+   767→                <Heart className="size-4 fill-current" /> Update
+   768→              </Button>
+   769→            </div>
+   770→          ) : (
+   771→            <div className="flex gap-2 shrink-0">
+   772→              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => openInterest('VISIT')}><CalendarClock className="size-4" /> Visit</Button>
+   773→              <Button size="sm" className="gap-1.5" onClick={() => openInterest('INTEREST')}><Heart className="size-4" /> Show interest</Button>
+   774→            </div>
+   775→          )}
+   776→        </div>
+   777→      </div>
+   778→
+   779→      {/* ---------------- Interest dialog ---------------- */}
+   780→      <Dialog open={interestOpen} onOpenChange={setInterestOpen}>
+   781→        <DialogContent className="max-w-md">
+   782→          <DialogHeader>
+   783→            <DialogTitle>
+   784→              {interestType === 'BOOKING' ? 'Request booking' : interestType === 'VISIT' ? 'Request a visit' : 'Show interest'}
+   785→            </DialogTitle>
+   786→            <DialogDescription>
+   787→              {listing.name} · {listing.area}. StayEg will connect you with the owner once verification completes. No brokerage.
+   788→            </DialogDescription>
+   789→          </DialogHeader>
+   790→          <div className="space-y-3.5">
+   791→            <div className="grid grid-cols-2 gap-3">
+   792→              <div className="space-y-1.5"><Label htmlFor="i-name">Your name</Label><Input id="i-name" value={iName} onChange={(e) => setIName(e.target.value)} placeholder="Full name" /></div>
+   793→              <div className="space-y-1.5"><Label htmlFor="i-phone">Phone</Label><Input id="i-phone" value={iPhone} onChange={(e) => setIPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" /></div>
+   794→            </div>
+   795→            <div className="grid grid-cols-2 gap-3">
+   796→              <div className="space-y-1.5"><Label htmlFor="i-date">Move-in date</Label><Input id="i-date" type="date" value={iDate} onChange={(e) => setIDate(e.target.value)} /></div>
+   797→              <div className="space-y-1.5">
+   798→                <Label>Preferred sharing</Label>
+   799→                <Select value={iSharing} onValueChange={setISharing}>
+   800→                  <SelectTrigger aria-label="Preferred sharing"><SelectValue placeholder="Any" /></SelectTrigger>
+   801→                  <SelectContent>
+   802→                    {enrichment.roomOptions.map((r) => <SelectItem key={r.sharing} value={r.sharing}>{r.label} — ₹{r.price.toLocaleString('en-IN')}</SelectItem>)}
+   803→                  </SelectContent>
+   804→                </Select>
+   805→              </div>
+   806→            </div>
+   807→            <div className="space-y-1.5"><Label htmlFor="i-msg">Message (optional)</Label><Textarea id="i-msg" value={iMsg} onChange={(e) => setIMsg(e.target.value)} placeholder="Anything the owner should know…" rows={2} /></div>
+   808→            <Button className="w-full" onClick={submitInterest} disabled={submitting}>
+   809→              {submitting ? 'Sending…' : interestType === 'BOOKING' ? 'Send booking request' : interestType === 'VISIT' ? 'Send visit request' : 'Record my interest'}
+   810→            </Button>
+   811→          </div>
+   812→        </DialogContent>
+   813→      </Dialog>
+   814→
+   815→      {/* ---------------- Review dialog ---------------- */}
+   816→      <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
+   817→        <DialogContent className="max-w-md">
+   818→          <DialogHeader>
+   819→            <DialogTitle>Review {listing.name}</DialogTitle>
+   820→            <DialogDescription>Share your experience to help other tenants. Reviews are shown with your name.</DialogDescription>
+   821→          </DialogHeader>
+   822→          <div className="space-y-3.5">
+   823→            <div className="space-y-1.5">
+   824→              <Label>Rating</Label>
+   825→              <div className="flex gap-1.5" role="radiogroup" aria-label="Rating">
+   826→                {[1, 2, 3, 4, 5].map((s) => (
+   827→                  <button key={s} type="button" onClick={() => setRRating(s)} aria-label={`${s} star`} className="rounded-lg border border-border/60 p-2 transition-colors" style={{ backgroundColor: s <= rRating ? 'rgba(20,184,166,0.12)' : undefined }}>
+   828→                    <Star className={`size-5 ${s <= rRating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/50'}`} />
+   829→                  </button>
+   830→                ))}
+   831→              </div>
+   832→            </div>
+   833→            <div className="space-y-1.5"><Label htmlFor="r-title">Title</Label><Input id="r-title" value={rTitle} onChange={(e) => setRTitle(e.target.value)} placeholder="Summarise your stay" maxLength={120} /></div>
+   834→            <div className="space-y-1.5"><Label htmlFor="r-body">Your review</Label><Textarea id="r-body" value={rBody} onChange={(e) => setRBody(e.target.value)} placeholder="Room quality, food, staff, safety, value for money…" rows={4} maxLength={1200} /></div>
+   835→            <Button className="w-full" onClick={submitReview} disabled={rSubmitting}>{rSubmitting ? 'Submitting…' : data.myReview ? 'Update review' : 'Submit review'}</Button>
+   836→          </div>
+   837→        </DialogContent>
+   838→      </Dialog>
+   839→
+   840→      {/* ---------------- Claim dialog: simple owner form ---------------- */}
+   841→      <Dialog open={claimOpen} onOpenChange={setClaimOpen}>
+   842→        <DialogContent className="max-w-md">
+   843→          <DialogHeader>
+   844→            <DialogTitle>Take Control of this PG</DialogTitle>
+   845→            <DialogDescription>
+   846→              Simple one-step claim — just your name and phone. The StayEg team verifies ownership
+   847→              (quick confirmation call) and flips this listing to Verified within 2–3 working days. No account needed.
+   848→            </DialogDescription>
+   849→          </DialogHeader>
+   850→          {claimResult ? (
+   851→            <div className="space-y-3 text-center py-2">
+   852→              <BadgeCheck className="mx-auto size-10 text-brand-teal" />
+   853→              <p className="text-sm text-foreground/90">{claimResult}</p>
+   854→              <Button className="w-full" onClick={() => setClaimOpen(false)}>Done</Button>
+   855→            </div>
+   856→          ) : (
+   857→            <div className="space-y-3.5">
+   858→              <div className="rounded-xl bg-muted/50 border border-border/60 px-3 py-2.5 text-xs">
+   859→                <p className="font-semibold">{listing.name}</p>
+   860→                <p className="text-muted-foreground">{listing.area}</p>
+   861→              </div>
+   862→              <div className="grid grid-cols-2 gap-3">
+   863→                <div className="space-y-1.5"><Label htmlFor="c-name">Owner name *</Label><Input id="c-name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Full name" /></div>
+   864→                <div className="space-y-1.5"><Label htmlFor="c-phone">Phone *</Label><Input id="c-phone" value={cPhone} onChange={(e) => setCPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" /></div>
+   865→              </div>
+   866→              <div className="space-y-1.5">
+   867→                <Label>Your relation to this PG</Label>
+   868→                <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Relation to this PG">
+   869→                  {([['OWNER', 'Owner'], ['MANAGER', 'Manager'], ['RELATIVE', 'Family']] as const).map(([v, label]) => (
+   870→                    <button key={v} type="button" role="radio" aria-checked={cRole === v}
+   871→                      onClick={() => setCRole(v)}
+   872→                      className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${cRole === v ? 'border-brand-teal bg-brand-teal/10 text-brand-teal' : 'border-border/60 text-muted-foreground hover:border-brand-teal/40'}`}>
+   873→                      {label}
+   874→                    </button>
+   875→                  ))}
+   876→                </div>
+   877→              </div>
+   878→              <div className="space-y-1.5">
+   879→                <Label htmlFor="c-code">Owner code (optional — faster verification)</Label>
+   880→                <Input id="c-code" value={cCode} onChange={(e) => setCCode(e.target.value.toUpperCase())} placeholder="STG-XXXXXXXXXXXX" className="font-mono" />
+   881→                <p className="text-[11px] text-muted-foreground">Received via onboarding SMS/letter. Everyone else is verified with a quick phone call.</p>
+   882→              </div>
+   883→              <Button className="w-full" onClick={submitClaim} disabled={submitting}>{submitting ? 'Submitting…' : 'Take Control — submit claim'}</Button>
+   884→              <p className="text-[11px] text-muted-foreground text-center">Not the owner? Know one? Share this page — owners can claim even without an account, or open the <button onClick={() => { setClaimOpen(false); setCurrentView('OWNER_CLAIM'); }} className="text-brand-teal font-semibold hover:underline">Take Control page</button>.</p>
+   885→            </div>
+   886→          )}
+   887→        </DialogContent>
+   888→      </Dialog>
+   889→
+   890→      {/* Spacer to clear mobile bottom nav + sticky bar */}
+   891→      <div className="h-2" />
+   892→    </div>
+   893→  );
+   894→}
+   895→

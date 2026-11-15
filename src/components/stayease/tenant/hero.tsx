@@ -557,20 +557,26 @@ export default function HeroSection() {
                   </motion.div>
                 </div>
 
-                <div className="flex items-center justify-center gap-3 mt-4">
+                <div className="flex items-center justify-center gap-2 mt-3">
                   <button onClick={() => setTestimonialIdx((prev) => Math.max(0, prev - 1))} disabled={testimonialIdx === 0}
-                    className="size-8 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-50 hover:bg-primary/10 hover:text-primary transition-colors">
-                    <ChevronLeft className="size-4" />
+                    aria-label="Previous"
+                    className="size-11 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-40 hover:bg-primary/10 hover:text-primary transition-colors">
+                    <ChevronLeft className="size-5" />
                   </button>
-                  <div className="flex gap-1.5">
+                  <div className="flex items-center" role="tablist" aria-label="Testimonial slides">
                     {promiseCards.map((_, idx) => (
-                      <button key={idx} onClick={() => setTestimonialIdx(idx)}
-                        className={`h-1.5 rounded-full transition-all ${idx === testimonialIdx ? 'w-6 bg-primary' : 'w-1.5 bg-border'}`} />
+                      <button key={idx} onClick={() => setTestimonialIdx(idx)} role="tab"
+                        aria-selected={idx === testimonialIdx}
+                        aria-label={`Go to slide ${idx + 1} of ${promiseCards.length}`}
+                        className="flex items-center justify-center min-w-[40px] min-h-[40px] cursor-pointer">
+                        <span className={`rounded-full transition-all ${idx === testimonialIdx ? 'w-6 h-1.5 bg-primary' : 'w-1.5 h-1.5 bg-border hover:bg-muted-foreground/50'}`} />
+                      </button>
                     ))}
                   </div>
                   <button onClick={() => setTestimonialIdx((prev) => Math.min(promiseCards.length - 1, prev + 1))} disabled={testimonialIdx === promiseCards.length - 1}
-                    className="size-8 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-50 hover:bg-primary/10 hover:text-primary transition-colors">
-                    <ChevronRight className="size-4" />
+                    aria-label="Next"
+                    className="size-11 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-40 hover:bg-primary/10 hover:text-primary transition-colors">
+                    <ChevronRight className="size-5" />
                   </button>
                 </div>
               </div>
