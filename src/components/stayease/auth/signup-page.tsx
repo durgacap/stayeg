@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Building2, Phone, User as UserIcon, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
-  Mail, MapPin, Briefcase, FileText, Camera, Check, Users, ShieldCheck, ShieldAlert,
+  Mail, MapPin, Briefcase, FileText, Camera, Check, ShieldCheck, ShieldAlert,
+  RefreshCw, Timer,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +14,9 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  InputOTP, InputOTPGroup, InputOTPSlot,
+} from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
 import { CITIES } from '@/lib/constants';
 import type { UserRole, User } from '@/lib/types';
@@ -96,15 +100,135 @@ export default function SignupPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
 
+  /* ── Email OTP verification (TENANT signup) ── */
+  const [emailOTPStage, setEmailOTPStage] = useState<'idle' | 'sending' | 'sent' | 'verifying' | 'verified'>('idle');
+  const [emailOTP, setEmailOTP] = useState('');
+  const [emailDemoOTP, setEmailDemoOTP] = useState('');
+  const [signupToken, setSignupToken] = useState('');
+  const [otpCountdown, setOtpCountdown] = useState(0);
+
+  /* Pre-fill verified identity coming from the login page OTP flow (deferred) */
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const vEmail = sessionStorage.getItem('stayeg-signup-verified-email');
+        const vToken = sessionStorage.getItem('stayeg-signup-token');
+        const vPhone = sessionStorage.getItem('stayeg-signup-verified-phone');
+        if (vEmail) {
+          setForm((prev) => ({ ...prev, email: vEmail }));
+          setEmailOTPStage('verified');
+          if (vToken) setSignupToken(vToken);
+          sessionStorage.removeItem('stayeg-signup-verified-email');
+          sessionStorage.removeItem('stayeg-signup-token');
+          showToast('Email verified — just finish your profile to sign up!');
+        }
+        if (vPhone) {
+          setForm((prev) => ({ ...prev, phone: vPhone }));
+          sessionStorage.removeItem('stayeg-signup-verified-phone');
+        }
+      } catch {
+        /* storage unavailable */
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  /* OTP resend countdown */
+  useEffect(() => {
+    if (otpCountdown <= 0) return;
+    const t = setInterval(() => setOtpCountdown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [otpCountdown]);
+
   const updateForm = (field: keyof SignupForm, value: string | boolean) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
   const passwordStrength = useMemo(() => getPasswordStrength(form.password), [form.password]);
 
+  /* ── Send email OTP ── */
+  const handleSendSignupOTP = async () => {
+    if (!isValidEmail(form.email)) {
+      showToast('Please enter a valid email address first');
+      return;
+    }
+    setEmailOTPStage('sending');
+    setEmailDemoOTP('');
+    try {
+      const res = await fetch('/api/auth/email-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'send', email: form.email }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEmailOTPStage('sent');
+        setOtpCountdown(30);
+        if (data.data?.demoOtp) {
+          setEmailDemoOTP(data.data.demoOtp);
+          showToast('Verification code: ' + data.data.demoOtp);
+        } else {
+          showToast('Verification code sent to ' + form.email);
+        }
+      } else {
+        setEmailOTPStage('idle');
+        showToast(data.error || 'Failed to send verification code');
+      }
+    } catch {
+      setEmailOTPStage('idle');
+      showToast('Network error — could not send verification code');
+    }
+  };
+
+  /* ── Verify email OTP ── */
+  const handleVerifySignupOTP = async () => {
+    if (emailOTP.length !== 6) {
+      showToast('Enter the 6-digit verification code');
+      return;
+    }
+    setEmailOTPStage('verifying');
+    try {
+      const res = await fetch('/api/auth/email-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify', email: form.email, otp: emailOTP }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.success && data.data?.user && data.data?.token) {
+        // Email already belongs to an account — just log them in
+        login(data.data.user, data.data.token);
+        showToast('Welcome back! You already had an account with this email.');
+        return;
+      }
+
+      if (res.ok && data.success && data.data?.isNewUser && data.data?.signupToken) {
+        setSignupToken(data.data.signupToken);
+        setEmailOTPStage('verified');
+        setEmailDemoOTP('');
+        showToast('Email verified successfully!');
+        return;
+      }
+
+      setEmailOTPStage('sent');
+      showToast(data.error || 'Verification failed. Please try again.');
+    } catch {
+      setEmailOTPStage('sent');
+      showToast('Verification failed. Please try again.');
+    }
+  };
+
   const validateStep1 = (): boolean => {
     if (!form.fullName.trim()) { showToast('Please enter your full name'); return false; }
     if (!isValidEmail(form.email)) { showToast('Please enter a valid email address'); return false; }
+    if (form.role === 'TENANT') {
+      // Tenants sign up with a verified email OTP — no password needed
+      if (emailOTPStage !== 'verified' || !signupToken) {
+        showToast('Please verify your email with the OTP before continuing');
+        return false;
+      }
+      return true;
+    }
     if (form.phone.length < 10) { showToast('Please enter a valid phone number'); return false; }
     if (form.password.length < 8) { showToast('Password must be at least 8 characters'); return false; }
     if (form.password !== form.confirmPassword) { showToast('Passwords do not match'); return false; }
@@ -147,6 +271,60 @@ export default function SignupPage() {
 
     setIsSubmitting(true);
 
+    /* ── TENANT: OTP-verified signup (no password) ── */
+    if (form.role === 'TENANT') {
+      try {
+        const res = await fetch('/api/auth/tenant-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            signupToken,
+            name: form.fullName,
+            phone: form.phone || undefined,
+            gender: form.gender || undefined,
+            city: form.city || undefined,
+            occupation: form.occupation || undefined,
+          }),
+        });
+        const data = await res.json();
+
+        if (res.ok && data.user && data.token) {
+          const raw = data.user;
+          const user: User = {
+            id: raw.id,
+            name: raw.name,
+            email: raw.email,
+            phone: raw.phone || '',
+            role: raw.role,
+            gender: raw.gender || undefined,
+            isVerified: raw.isVerified ?? false,
+            avatar: raw.avatar || `https://api.dicebear.com/9.x/avataaars/svg?seed=${form.fullName}`,
+            city: raw.city || form.city || undefined,
+            occupation: raw.occupation || form.occupation || undefined,
+            kycStatus: 'NOT_STARTED',
+            createdAt: raw.createdAt,
+          };
+          login(user, data.token);
+          showToast('Account created! Welcome, ' + user.name + '!');
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (data.error) {
+          showToast(data.error);
+          setIsSubmitting(false);
+          return;
+        }
+      } catch {
+        showToast('Network error — please try again');
+        setIsSubmitting(false);
+        return;
+      }
+      setIsSubmitting(false);
+      return;
+    }
+
+    /* ── OWNER / VENDOR: password signup ── */
     // Try real signup via API first
     try {
       const res = await fetch('/api/auth', {
@@ -301,6 +479,45 @@ export default function SignupPage() {
               {/* STEP 1: Basic Info */}
               {step === 1 && (
                 <motion.div key="step-1" {...fadeInUp} className="space-y-4">
+                  {/* Role Selection (moved up so tenants get the OTP flow) */}
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium text-foreground">
+                      I want to join as
+                    </Label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { role: 'TENANT' as UserRole, label: 'Tenant', desc: 'Find a PG', icon: UserIcon, gradient: 'from-brand-deep to-brand-teal' },
+                        { role: 'OWNER' as UserRole, label: 'PG Owner', desc: 'List my PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal' },
+                        { role: 'VENDOR' as UserRole, label: 'Vendor', desc: 'Offer services', icon: Briefcase, gradient: 'from-purple-500 to-violet-500' },
+                      ]).map((opt) => (
+                        <button
+                          key={opt.role}
+                          onClick={() => updateForm('role', opt.role)}
+                          className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all ${
+                            form.role === opt.role
+                              ? 'border-brand-teal bg-brand-teal/10 shadow-sm'
+                              : 'border-border hover:border-muted-foreground/30 bg-card'
+                          }`}
+                        >
+                          <div className={`size-8 rounded-lg bg-gradient-to-br ${opt.gradient} flex items-center justify-center`}>
+                            <opt.icon className="size-4 text-white" />
+                          </div>
+                          <span className="text-xs font-semibold text-foreground">{opt.label}</span>
+                          <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+                          {form.role === opt.role && (
+                            <motion.div
+                              initial={{ scale: 0 }}
+                              animate={{ scale: 1 }}
+                              className="absolute -top-1.5 -right-1.5 size-5 bg-brand-teal rounded-full flex items-center justify-center"
+                            >
+                              <Check className="size-3 text-white" />
+                            </motion.div>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label htmlFor="fullName" className="text-sm font-medium text-foreground">
                       Full Name *
@@ -339,9 +556,82 @@ export default function SignupPage() {
                     )}
                   </div>
 
+                  {/* ── Email OTP verification (TENANT) ── */}
+                  {form.role === 'TENANT' && (
+                    <div className="rounded-xl border border-border bg-muted/40 p-3.5 space-y-3">
+                      {emailOTPStage !== 'verified' ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <Label className="text-xs font-semibold text-foreground">
+                              Verify your email *
+                            </Label>
+                            <button
+                              type="button"
+                              onClick={handleSendSignupOTP}
+                              disabled={emailOTPStage === 'sending' || !isValidEmail(form.email) || otpCountdown > 0}
+                              className="text-xs font-semibold text-brand-teal hover:text-brand-deep disabled:opacity-50 inline-flex items-center gap-1"
+                            >
+                              {emailOTPStage === 'sending' ? (
+                                'Sending...'
+                              ) : otpCountdown > 0 ? (
+                                <><Timer className="size-3" /> Resend in {otpCountdown}s</>
+                              ) : (
+                                <><RefreshCw className="size-3" /> {emailOTPStage === 'sent' ? 'Resend OTP' : 'Send OTP'}</>
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            We&apos;ll email you a one-time code — tenants sign up without a password.
+                          </p>
+                          {emailOTPStage === 'sent' && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              className="space-y-2.5 pt-1"
+                            >
+                              {emailDemoOTP && (
+                                <div className="p-2.5 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border border-brand-teal/30 rounded-lg text-center">
+                                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Demo OTP</p>
+                                  <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{emailDemoOTP}</p>
+                                </div>
+                              )}
+                              <InputOTP
+                                maxLength={6}
+                                value={emailOTP}
+                                onChange={setEmailOTP}
+                              >
+                                <InputOTPGroup>
+                                  <InputOTPSlot index={0} className="rounded-lg" />
+                                  <InputOTPSlot index={1} className="rounded-lg" />
+                                  <InputOTPSlot index={2} className="rounded-lg" />
+                                  <InputOTPSlot index={3} className="rounded-lg" />
+                                  <InputOTPSlot index={4} className="rounded-lg" />
+                                  <InputOTPSlot index={5} className="rounded-lg" />
+                                </InputOTPGroup>
+                              </InputOTP>
+                              <Button
+                                type="button"
+                                onClick={handleVerifySignupOTP}
+                                disabled={emailOTPStage === 'verifying' || emailOTP.length !== 6}
+                                className="w-full h-10 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl"
+                              >
+                                {emailOTPStage === 'verifying' ? 'Verifying...' : 'Verify Email'}
+                              </Button>
+                            </motion.div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-2 text-green-600">
+                          <ShieldCheck className="size-4 shrink-0" />
+                          <p className="text-xs font-medium">Email verified — you&apos;re good to go!</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="space-y-1.5">
                     <Label htmlFor="signup-phone" className="text-sm font-medium text-foreground">
-                      Phone Number *
+                      Phone Number {form.role === 'TENANT' ? '(optional)' : '*'}
                     </Label>
                     <div className="relative">
                       <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
@@ -354,8 +644,16 @@ export default function SignupPage() {
                         className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
                       />
                     </div>
+                    {form.role === 'TENANT' && (
+                      <p className="text-[11px] text-muted-foreground">
+                        You can verify your phone later from your profile to unlock verified-tenant features.
+                      </p>
+                    )}
                   </div>
 
+                  {/* Password fields — not required for TENANT (email OTP account) */}
+                  {form.role !== 'TENANT' && (
+                    <>
                   <div className="space-y-1.5">
                     <Label htmlFor="signup-password" className="text-sm font-medium text-foreground">
                       Password *
@@ -431,6 +729,8 @@ export default function SignupPage() {
                       <p className="text-[11px] text-red-500">Passwords do not match</p>
                     )}
                   </div>
+                    </>
+                  )}
 
                   <Button
                     onClick={handleNext}
@@ -445,45 +745,6 @@ export default function SignupPage() {
               {/* STEP 2: Role Details */}
               {step === 2 && (
                 <motion.div key="step-2" {...fadeInUp} className="space-y-4">
-                  {/* Role Selection */}
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium text-foreground">
-                      I want to join as
-                    </Label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { role: 'TENANT' as UserRole, label: 'Tenant', desc: 'Find a PG', icon: UserIcon, gradient: 'from-brand-deep to-brand-teal' },
-                        { role: 'OWNER' as UserRole, label: 'PG Owner', desc: 'List my PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal' },
-                        { role: 'VENDOR' as UserRole, label: 'Vendor', desc: 'Offer services', icon: Briefcase, gradient: 'from-purple-500 to-violet-500' },
-                      ]).map((opt) => (
-                        <button
-                          key={opt.role}
-                          onClick={() => updateForm('role', opt.role)}
-                          className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all ${
-                            form.role === opt.role
-                              ? 'border-brand-teal bg-brand-teal/10 shadow-sm'
-                              : 'border-border hover:border-muted-foreground/30 bg-card'
-                          }`}
-                        >
-                          <div className={`size-8 rounded-lg bg-gradient-to-br ${opt.gradient} flex items-center justify-center`}>
-                            <opt.icon className="size-4 text-white" />
-                          </div>
-                          <span className="text-xs font-semibold text-foreground">{opt.label}</span>
-                          <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
-                          {form.role === opt.role && (
-                            <motion.div
-                              initial={{ scale: 0 }}
-                              animate={{ scale: 1 }}
-                              className="absolute -top-1.5 -right-1.5 size-5 bg-brand-teal rounded-full flex items-center justify-center"
-                            >
-                              <Check className="size-3 text-white" />
-                            </motion.div>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   {/* Gender */}
                   <div className="space-y-2">
                     <Label className="text-sm font-medium text-foreground">

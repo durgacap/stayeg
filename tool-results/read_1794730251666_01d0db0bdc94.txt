@@ -1,0 +1,707 @@
+     1→'use client';
+     2→
+     3→import { useState, useCallback } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Shield,
+     7→  ShieldCheck,
+     8→  ShieldX,
+     9→  Clock,
+    10→  Upload,
+    11→  FileText,
+    12→  Check,
+    13→  X,
+    14→  Loader2,
+    15→  AlertCircle,
+    16→  Eye,
+    17→  RefreshCw,
+    18→} from 'lucide-react';
+    19→import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+    20→import { Badge } from '@/components/ui/badge';
+    21→import { Button } from '@/components/ui/button';
+    22→import { Input } from '@/components/ui/input';
+    23→import { Label } from '@/components/ui/label';
+    24→import { Checkbox } from '@/components/ui/checkbox';
+    25→import { Separator } from '@/components/ui/separator';
+    26→import { toast } from '@/lib/toast';
+    27→import { BADGE } from '@/lib/constants';
+    28→import type { KYCStatus } from '@/lib/types';
+    29→import { fadeIn, scaleIn, staggerContainer, staggerItem } from '@/lib/animations';
+    30→
+    31→interface KYCUploadProps {
+    32→  userKycStatus?: KYCStatus;
+    33→}
+    34→
+    35→const KYC_STATUS_CONFIG: Record<KYCStatus, {
+    36→  label: string;
+    37→  badgeClass: string;
+    38→  icon: typeof Shield;
+    39→  iconColor: string;
+    40→  bgColor: string;
+    41→  borderColor: string;
+    42→  description: string;
+    43→  subDescription?: string;
+    44→}> = {
+    45→  NOT_STARTED: {
+    46→    label: 'Not Started',
+    47→    badgeClass: BADGE.gray,
+    48→    icon: Shield,
+    49→    iconColor: 'text-muted-foreground',
+    50→    bgColor: 'bg-muted/50',
+    51→    borderColor: 'border-border',
+    52→    description: 'Complete your KYC verification to unlock all platform features including booking, reviews, and payments.',
+    53→    subDescription: 'This is a one-time process and typically takes less than 5 minutes.',
+    54→  },
+    55→  PENDING: {
+    56→    label: 'Under Review',
+    57→    badgeClass: BADGE.yellow,
+    58→    icon: Clock,
+    59→    iconColor: 'text-amber-600',
+    60→    bgColor: 'bg-amber-50',
+    61→    borderColor: 'border-amber-200',
+    62→    description: 'Your documents are being reviewed by our verification team.',
+    63→    subDescription: 'This usually takes 24-48 hours. We\'ll notify you once complete.',
+    64→  },
+    65→  VERIFIED: {
+    66→    label: 'Verified',
+    67→    badgeClass: BADGE.green,
+    68→    icon: ShieldCheck,
+    69→    iconColor: 'text-green-600',
+    70→    bgColor: 'bg-green-50',
+    71→    borderColor: 'border-green-200',
+    72→    description: 'Your identity has been successfully verified!',
+    73→    subDescription: 'You have full access to all platform features.',
+    74→  },
+    75→  REJECTED: {
+    76→    label: 'Rejected',
+    77→    badgeClass: BADGE.red,
+    78→    icon: ShieldX,
+    79→    iconColor: 'text-red-600',
+    80→    bgColor: 'bg-red-50',
+    81→    borderColor: 'border-red-200',
+    82→    description: 'Your verification was rejected. Please review the reason below and resubmit with correct documents.',
+    83→    subDescription: 'Reason: Document image was blurry or unreadable.',
+    84→  },
+    85→};
+    86→
+    87→interface UploadedDoc {
+    88→  name: string;
+    89→  preview: string;
+    90→  size: string;
+    91→}
+    92→
+    93→export default function KYCUpload({ userKycStatus = 'NOT_STARTED' }: KYCUploadProps) {
+    94→  const status = userKycStatus;
+    95→  const config = KYC_STATUS_CONFIG[status];
+    96→  const StatusIcon = config.icon;
+    97→
+    98→  // Form state
+    99→  const [aadhaarFront, setAadhaarFront] = useState<UploadedDoc | null>(null);
+   100→  const [aadhaarBack, setAadhaarBack] = useState<UploadedDoc | null>(null);
+   101→  const [panFront, setPanFront] = useState<UploadedDoc | null>(null);
+   102→  const [aadhaarNumber, setAadhaarNumber] = useState('');
+   103→  const [panNumber, setPanNumber] = useState('');
+   104→  const [termsAccepted, setTermsAccepted] = useState(false);
+   105→  const [isSubmitting, setIsSubmitting] = useState(false);
+   106→  const [showStartForm, setShowStartForm] = useState(false);
+   107→
+   108→  const simulateUpload = useCallback((
+   109→    type: 'aadhaar-front' | 'aadhaar-back' | 'pan-front',
+   110→    setter: (doc: UploadedDoc | null) => void
+   111→  ) => {
+   112→    const labels = {
+   113→      'aadhaar-front': 'Aadhaar Card (Front)',
+   114→      'aadhaar-back': 'Aadhaar Card (Back)',
+   115→      'pan-front': 'PAN Card (Front)',
+   116→    };
+   117→    const sizes = ['1.2 MB', '0.8 MB', '1.5 MB', '2.1 MB', '0.6 MB'];
+   118→    const fakePreview = `https://api.dicebear.com/9.x/identicon/svg?seed=${type}${Date.now()}`;
+   119→    setter({
+   120→      name: labels[type],
+   121→      preview: fakePreview,
+   122→      size: sizes[Math.floor(Math.random() * sizes.length)],
+   123→    });
+   124→    toast.success(`${labels[type]} uploaded successfully`);
+   125→  }, []);
+   126→
+   127→  const handleSubmit = useCallback(() => {
+   128→    if (!aadhaarFront || !aadhaarBack || !panFront) {
+   129→      toast.error('Please upload all required documents');
+   130→      return;
+   131→    }
+   132→    if (!aadhaarNumber || aadhaarNumber.replace(/\D/g, '').length < 12) {
+   133→      toast.error('Please enter a valid 12-digit Aadhaar number');
+   134→      return;
+   135→    }
+   136→    if (!panNumber || panNumber.length < 10) {
+   137→      toast.error('Please enter a valid 10-character PAN number');
+   138→      return;
+   139→    }
+   140→    if (!termsAccepted) {
+   141→      toast.error('Please accept the terms to continue');
+   142→      return;
+   143→    }
+   144→
+   145→    setIsSubmitting(true);
+   146→    // Simulate API call
+   147→    setTimeout(() => {
+   148→      setIsSubmitting(false);
+   149→      toast.success('Documents submitted for verification! You will be notified within 24-48 hours.');
+   150→    }, 2000);
+   151→  }, [aadhaarFront, aadhaarBack, panFront, aadhaarNumber, panNumber, termsAccepted]);
+   152→
+   153→  const handleResubmit = useCallback(() => {
+   154→    setAadhaarFront(null);
+   155→    setAadhaarBack(null);
+   156→    setPanFront(null);
+   157→    setAadhaarNumber('');
+   158→    setPanNumber('');
+   159→    setTermsAccepted(false);
+   160→    setShowStartForm(true);
+   161→  }, []);
+   162→
+   163→  // ---- RENDER STATES ----
+   164→
+   165→  if (status === 'PENDING') {
+   166→    return (
+   167→      <motion.div
+   168→        variants={fadeIn}
+   169→        initial="hidden"
+   170→        animate="visible"
+   171→      >
+   172→        <Card className={`border ${config.borderColor}`}>
+   173→          <CardContent className="p-6">
+   174→            <motion.div
+   175→              className="flex flex-col items-center text-center py-4"
+   176→              variants={scaleIn}
+   177→              initial="hidden"
+   178→              animate="visible"
+   179→            >
+   180→              <div className="relative size-20 mb-4">
+   181→                <div className="absolute inset-0 rounded-full bg-amber-100 animate-ping opacity-20" />
+   182→                <div className="relative size-20 rounded-full bg-amber-100 flex items-center justify-center">
+   183→                  <Loader2 className="size-10 text-amber-600 animate-spin" />
+   184→                </div>
+   185→              </div>
+   186→
+   187→              <Badge className={`${config.badgeClass} mb-3 border-0`}>
+   188→                <Clock className="size-3 mr-1" />
+   189→                {config.label}
+   190→              </Badge>
+   191→
+   192→              <h3 className="text-xl font-bold text-foreground mb-2">
+   193→                Verification in Progress
+   194→              </h3>
+   195→              <p className="text-sm text-muted-foreground max-w-md">
+   196→                {config.description}
+   197→              </p>
+   198→
+   199→              <div className="mt-6 w-full max-w-sm space-y-3">
+   200→                <div className="flex items-center gap-3 p-3 bg-amber-50 rounded-lg">
+   201→                  <Check className="size-4 text-amber-600 shrink-0" />
+   202→                  <span className="text-sm text-foreground">Aadhaar Card submitted</span>
+   203→                </div>
+   204→                <div className="flex items-center gap-3 p-3 bg-amber-50 rounded-lg">
+   205→                  <Check className="size-4 text-amber-600 shrink-0" />
+   206→                  <span className="text-sm text-foreground">PAN Card submitted</span>
+   207→                </div>
+   208→              </div>
+   209→
+   210→              <p className="text-xs text-muted-foreground mt-4">
+   211→                {config.subDescription}
+   212→              </p>
+   213→            </motion.div>
+   214→          </CardContent>
+   215→        </Card>
+   216→      </motion.div>
+   217→    );
+   218→  }
+   219→
+   220→  if (status === 'VERIFIED') {
+   221→    return (
+   222→      <motion.div
+   223→        variants={fadeIn}
+   224→        initial="hidden"
+   225→        animate="visible"
+   226→      >
+   227→        <Card className={`border ${config.borderColor}`}>
+   228→          <CardContent className="p-6">
+   229→            <motion.div
+   230→              className="flex flex-col items-center text-center py-2"
+   231→              variants={scaleIn}
+   232→              initial="hidden"
+   233→              animate="visible"
+   234→            >
+   235→              <div className="size-20 rounded-full bg-green-100 flex items-center justify-center mb-4">
+   236→                <ShieldCheck className="size-10 text-green-600" />
+   237→              </div>
+   238→
+   239→              <Badge className={`${config.badgeClass} mb-3 border-0`}>
+   240→                <ShieldCheck className="size-3 mr-1" />
+   241→                {config.label}
+   242→              </Badge>
+   243→
+   244→              <h3 className="text-xl font-bold text-foreground mb-2">
+   245→                Identity Verified
+   246→              </h3>
+   247→              <p className="text-sm text-muted-foreground max-w-md">
+   248→                {config.description}
+   249→              </p>
+   250→
+   251→              <div className="mt-5 w-full max-w-sm">
+   252→                <div className="rounded-lg border border-green-200 overflow-hidden">
+   253→                  <div className="bg-green-50 px-4 py-3">
+   254→                    <p className="text-xs font-semibold text-green-700 uppercase tracking-wider">
+   255→                      Verified Information
+   256→                    </p>
+   257→                  </div>
+   258→                  <div className="px-4 py-3 space-y-2">
+   259→                    <div className="flex items-center justify-between">
+   260→                      <span className="text-sm text-muted-foreground">Aadhaar Number</span>
+   261→                      <span className="text-sm font-mono font-medium text-foreground">
+   262→                        **** **** 4523
+   263→                      </span>
+   264→                    </div>
+   265→                    <Separator />
+   266→                    <div className="flex items-center justify-between">
+   267→                      <span className="text-sm text-muted-foreground">PAN Number</span>
+   268→                      <span className="text-sm font-mono font-medium text-foreground">
+   269→                        ABCDE****F
+   270→                      </span>
+   271→                    </div>
+   272→                    <Separator />
+   273→                    <div className="flex items-center justify-between">
+   274→                      <span className="text-sm text-muted-foreground">Verified On</span>
+   275→                      <span className="text-sm font-medium text-foreground">
+   276→                        15 Jan 2025
+   277→                      </span>
+   278→                    </div>
+   279→                  </div>
+   280→                </div>
+   281→              </div>
+   282→            </motion.div>
+   283→          </CardContent>
+   284→        </Card>
+   285→      </motion.div>
+   286→    );
+   287→  }
+   288→
+   289→  if (status === 'REJECTED') {
+   290→    return (
+   291→      <motion.div
+   292→        variants={fadeIn}
+   293→        initial="hidden"
+   294→        animate="visible"
+   295→      >
+   296→        <Card className={`border ${config.borderColor}`}>
+   297→          <CardHeader>
+   298→            <div className="flex items-center gap-2">
+   299→              <Badge className={`${config.badgeClass} border-0`}>
+   300→                <ShieldX className="size-3 mr-1" />
+   301→                {config.label}
+   302→              </Badge>
+   303→            </div>
+   304→            <CardTitle className="text-lg">Verification Rejected</CardTitle>
+   305→            <CardDescription>{config.description}</CardDescription>
+   306→          </CardHeader>
+   307→          <CardContent>
+   308→            <motion.div
+   309→              variants={scaleIn}
+   310→              initial="hidden"
+   311→              animate="visible"
+   312→              className="space-y-4"
+   313→            >
+   314→              <div className="flex items-start gap-3 p-3 bg-red-50 rounded-lg">
+   315→                <AlertCircle className="size-5 text-red-600 shrink-0 mt-0.5" />
+   316→                <div>
+   317→                  <p className="text-sm font-medium text-red-700">Rejection Reason</p>
+   318→                  <p className="text-sm text-red-600 mt-0.5">
+   319→                    The uploaded document image was blurry or unreadable. Please resubmit with clear, high-quality photos of your documents.
+   320→                  </p>
+   321→                </div>
+   322→              </div>
+   323→
+   324→              <Button
+   325→                onClick={handleResubmit}
+   326→                className="w-full bg-brand-teal hover:bg-brand-deep text-white gap-2 h-11"
+   327→              >
+   328→                <RefreshCw className="size-4" />
+   329→                Re-submit Documents
+   330→              </Button>
+   331→            </motion.div>
+   332→
+   333→            <AnimatePresence>
+   334→              {showStartForm && (
+   335→                <KYCUploadForm
+   336→                  aadhaarFront={aadhaarFront}
+   337→                  setAadhaarFront={setAadhaarFront}
+   338→                  aadhaarBack={aadhaarBack}
+   339→                  setAadhaarBack={setAadhaarBack}
+   340→                  panFront={panFront}
+   341→                  setPanFront={setPanFront}
+   342→                  aadhaarNumber={aadhaarNumber}
+   343→                  setAadhaarNumber={setAadhaarNumber}
+   344→                  panNumber={panNumber}
+   345→                  setPanNumber={setPanNumber}
+   346→                  termsAccepted={termsAccepted}
+   347→                  setTermsAccepted={setTermsAccepted}
+   348→                  isSubmitting={isSubmitting}
+   349→                  onSubmit={handleSubmit}
+   350→                  simulateUpload={simulateUpload}
+   351→                />
+   352→              )}
+   353→            </AnimatePresence>
+   354→          </CardContent>
+   355→        </Card>
+   356→      </motion.div>
+   357→    );
+   358→  }
+   359→
+   360→  // NOT_STARTED default state
+   361→  return (
+   362→    <motion.div
+   363→      variants={fadeIn}
+   364→      initial="hidden"
+   365→      animate="visible"
+   366→    >
+   367→      <Card className={`border ${config.borderColor}`}>
+   368→        <CardHeader>
+   369→          <div className="flex items-center gap-3">
+   370→            <div className={`size-10 rounded-xl flex items-center justify-center ${config.bgColor}`}>
+   371→              <StatusIcon className={`size-5 ${config.iconColor}`} />
+   372→            </div>
+   373→            <div>
+   374→              <CardTitle className="text-lg">KYC Verification</CardTitle>
+   375→              <CardDescription>{config.subDescription}</CardDescription>
+   376→            </div>
+   377→          </div>
+   378→        </CardHeader>
+   379→        <CardContent>
+   380→          {!showStartForm ? (
+   381→            <motion.div
+   382→              variants={scaleIn}
+   383→              initial="hidden"
+   384→              animate="visible"
+   385→              className="space-y-4"
+   386→            >
+   387→              <div className={`p-4 rounded-lg ${config.bgColor} border ${config.borderColor}`}>
+   388→                <p className="text-sm text-foreground">{config.description}</p>
+   389→              </div>
+   390→
+   391→              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+   392→                {[
+   393→                  { icon: FileText, label: 'Aadhaar Card', desc: 'Front & Back' },
+   394→                  { icon: Eye, label: 'PAN Card', desc: 'Front side' },
+   395→                  { icon: ShieldCheck, label: 'Quick Process', desc: '24-48 hours' },
+   396→                ].map((item) => (
+   397→                  <div key={item.label} className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
+   398→                    <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0">
+   399→                      <item.icon className="size-4 text-brand-teal" />
+   400→                    </div>
+   401→                    <div>
+   402→                      <p className="text-sm font-medium text-foreground">{item.label}</p>
+   403→                      <p className="text-xs text-muted-foreground">{item.desc}</p>
+   404→                    </div>
+   405→                  </div>
+   406→                ))}
+   407→              </div>
+   408→
+   409→              <Button
+   410→                onClick={() => setShowStartForm(true)}
+   411→                className="w-full bg-brand-teal hover:bg-brand-deep text-white gap-2 h-11"
+   412→              >
+   413→                <Shield className="size-4" />
+   414→                Start KYC Verification
+   415→              </Button>
+   416→            </motion.div>
+   417→          ) : (
+   418→            <KYCUploadForm
+   419→              aadhaarFront={aadhaarFront}
+   420→              setAadhaarFront={setAadhaarFront}
+   421→              aadhaarBack={aadhaarBack}
+   422→              setAadhaarBack={setAadhaarBack}
+   423→              panFront={panFront}
+   424→              setPanFront={setPanFront}
+   425→              aadhaarNumber={aadhaarNumber}
+   426→              setAadhaarNumber={setAadhaarNumber}
+   427→              panNumber={panNumber}
+   428→              setPanNumber={setPanNumber}
+   429→              termsAccepted={termsAccepted}
+   430→              setTermsAccepted={setTermsAccepted}
+   431→              isSubmitting={isSubmitting}
+   432→              onSubmit={handleSubmit}
+   433→              simulateUpload={simulateUpload}
+   434→            />
+   435→          )}
+   436→        </CardContent>
+   437→      </Card>
+   438→    </motion.div>
+   439→  );
+   440→}
+   441→
+   442→// ---- Upload Form Sub-component ----
+   443→
+   444→interface KYCUploadFormProps {
+   445→  aadhaarFront: UploadedDoc | null;
+   446→  setAadhaarFront: (doc: UploadedDoc | null) => void;
+   447→  aadhaarBack: UploadedDoc | null;
+   448→  setAadhaarBack: (doc: UploadedDoc | null) => void;
+   449→  panFront: UploadedDoc | null;
+   450→  setPanFront: (doc: UploadedDoc | null) => void;
+   451→  aadhaarNumber: string;
+   452→  setAadhaarNumber: (val: string) => void;
+   453→  panNumber: string;
+   454→  setPanNumber: (val: string) => void;
+   455→  termsAccepted: boolean;
+   456→  setTermsAccepted: (val: boolean) => void;
+   457→  isSubmitting: boolean;
+   458→  onSubmit: () => void;
+   459→  simulateUpload: (type: 'aadhaar-front' | 'aadhaar-back' | 'pan-front', setter: (doc: UploadedDoc | null) => void) => void;
+   460→}
+   461→
+   462→function KYCUploadForm({
+   463→  aadhaarFront,
+   464→  setAadhaarFront,
+   465→  aadhaarBack,
+   466→  setAadhaarBack,
+   467→  panFront,
+   468→  setPanFront,
+   469→  aadhaarNumber,
+   470→  setAadhaarNumber,
+   471→  panNumber,
+   472→  setPanNumber,
+   473→  termsAccepted,
+   474→  setTermsAccepted,
+   475→  isSubmitting,
+   476→  onSubmit,
+   477→  simulateUpload,
+   478→}: KYCUploadFormProps) {
+   479→  return (
+   480→    <motion.div
+   481→      variants={staggerContainer}
+   482→      initial="hidden"
+   483→      animate="visible"
+   484→      className="space-y-5"
+   485→    >
+   486→      {/* Aadhaar Card Section */}
+   487→      <motion.div variants={staggerItem} className="space-y-3">
+   488→        <div className="flex items-center gap-2">
+   489→          <FileText className="size-4 text-brand-teal" />
+   490→          <h4 className="text-sm font-semibold text-foreground">Aadhaar Card</h4>
+   491→        </div>
+   492→
+   493→        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+   494→          {/* Front Upload */}
+   495→          <div className="space-y-2">
+   496→            <Label className="text-xs font-medium text-muted-foreground">Front Side</Label>
+   497→            {aadhaarFront ? (
+   498→              <div className="relative rounded-lg overflow-hidden border border-green-200 bg-green-50">
+   499→                <div className="aspect-[16/10] bg-muted flex items-center justify-center">
+   500→                  <img
+   501→                    src={aadhaarFront.preview}
+   502→                    alt="Aadhaar Front"
+   503→                    className="w-full h-full object-cover"
+   504→                  />
+   505→                </div>
+   506→                <div className="px-3 py-2 flex items-center justify-between">
+   507→                  <div className="flex items-center gap-1.5">
+   508→                    <Check className="size-3.5 text-green-600" />
+   509→                    <span className="text-xs text-green-700 font-medium">Uploaded</span>
+   510→                    <span className="text-xs text-muted-foreground">({aadhaarFront.size})</span>
+   511→                  </div>
+   512→                  <button
+   513→                    onClick={() => simulateUpload('aadhaar-front', setAadhaarFront)}
+   514→                    className="text-xs text-brand-teal hover:underline"
+   515→                  >
+   516→                    Replace
+   517→                  </button>
+   518→                </div>
+   519→              </div>
+   520→            ) : (
+   521→              <button
+   522→                onClick={() => simulateUpload('aadhaar-front', setAadhaarFront)}
+   523→                className="w-full aspect-[16/10] rounded-lg border-2 border-dashed border-border hover:border-brand-teal/50 transition-colors bg-muted/30 flex flex-col items-center justify-center gap-2 group"
+   524→              >
+   525→                <div className="size-10 rounded-full bg-brand-teal/10 flex items-center justify-center group-hover:bg-brand-teal/20 transition-colors">
+   526→                  <Upload className="size-5 text-brand-teal" />
+   527→                </div>
+   528→                <span className="text-xs text-muted-foreground">Upload Front</span>
+   529→                <span className="text-[10px] text-muted-foreground">JPG, PNG - Max 5MB</span>
+   530→              </button>
+   531→            )}
+   532→          </div>
+   533→
+   534→          {/* Back Upload */}
+   535→          <div className="space-y-2">
+   536→            <Label className="text-xs font-medium text-muted-foreground">Back Side</Label>
+   537→            {aadhaarBack ? (
+   538→              <div className="relative rounded-lg overflow-hidden border border-green-200 bg-green-50">
+   539→                <div className="aspect-[16/10] bg-muted flex items-center justify-center">
+   540→                  <img
+   541→                    src={aadhaarBack.preview}
+   542→                    alt="Aadhaar Back"
+   543→                    className="w-full h-full object-cover"
+   544→                  />
+   545→                </div>
+   546→                <div className="px-3 py-2 flex items-center justify-between">
+   547→                  <div className="flex items-center gap-1.5">
+   548→                    <Check className="size-3.5 text-green-600" />
+   549→                    <span className="text-xs text-green-700 font-medium">Uploaded</span>
+   550→                    <span className="text-xs text-muted-foreground">({aadhaarBack.size})</span>
+   551→                  </div>
+   552→                  <button
+   553→                    onClick={() => simulateUpload('aadhaar-back', setAadhaarBack)}
+   554→                    className="text-xs text-brand-teal hover:underline"
+   555→                  >
+   556→                    Replace
+   557→                  </button>
+   558→                </div>
+   559→              </div>
+   560→            ) : (
+   561→              <button
+   562→                onClick={() => simulateUpload('aadhaar-back', setAadhaarBack)}
+   563→                className="w-full aspect-[16/10] rounded-lg border-2 border-dashed border-border hover:border-brand-teal/50 transition-colors bg-muted/30 flex flex-col items-center justify-center gap-2 group"
+   564→              >
+   565→                <div className="size-10 rounded-full bg-brand-teal/10 flex items-center justify-center group-hover:bg-brand-teal/20 transition-colors">
+   566→                  <Upload className="size-5 text-brand-teal" />
+   567→                </div>
+   568→                <span className="text-xs text-muted-foreground">Upload Back</span>
+   569→                <span className="text-[10px] text-muted-foreground">JPG, PNG - Max 5MB</span>
+   570→              </button>
+   571→            )}
+   572→          </div>
+   573→        </div>
+   574→      </motion.div>
+   575→
+   576→      <Separator />
+   577→
+   578→      {/* PAN Card Section */}
+   579→      <motion.div variants={staggerItem} className="space-y-3">
+   580→        <div className="flex items-center gap-2">
+   581→          <FileText className="size-4 text-brand-teal" />
+   582→          <h4 className="text-sm font-semibold text-foreground">PAN Card</h4>
+   583→        </div>
+   584→
+   585→        <div className="space-y-2">
+   586→          <Label className="text-xs font-medium text-muted-foreground">Front Side</Label>
+   587→          {panFront ? (
+   588→            <div className="relative rounded-lg overflow-hidden border border-green-200 bg-green-50 max-w-xs">
+   589→              <div className="aspect-[16/10] bg-muted flex items-center justify-center">
+   590→                <img
+   591→                  src={panFront.preview}
+   592→                  alt="PAN Front"
+   593→                  className="w-full h-full object-cover"
+   594→                />
+   595→              </div>
+   596→              <div className="px-3 py-2 flex items-center justify-between">
+   597→                <div className="flex items-center gap-1.5">
+   598→                  <Check className="size-3.5 text-green-600" />
+   599→                  <span className="text-xs text-green-700 font-medium">Uploaded</span>
+   600→                  <span className="text-xs text-muted-foreground">({panFront.size})</span>
+   601→                </div>
+   602→                <button
+   603→                  onClick={() => simulateUpload('pan-front', setPanFront)}
+   604→                  className="text-xs text-brand-teal hover:underline"
+   605→                >
+   606→                  Replace
+   607→                </button>
+   608→              </div>
+   609→            </div>
+   610→          ) : (
+   611→            <button
+   612→              onClick={() => simulateUpload('pan-front', setPanFront)}
+   613→              className="w-full max-w-xs aspect-[16/10] rounded-lg border-2 border-dashed border-border hover:border-brand-teal/50 transition-colors bg-muted/30 flex flex-col items-center justify-center gap-2 group"
+   614→            >
+   615→              <div className="size-10 rounded-full bg-brand-teal/10 flex items-center justify-center group-hover:bg-brand-teal/20 transition-colors">
+   616→                <Upload className="size-5 text-brand-teal" />
+   617→              </div>
+   618→              <span className="text-xs text-muted-foreground">Upload PAN Card</span>
+   619→              <span className="text-[10px] text-muted-foreground">JPG, PNG - Max 5MB</span>
+   620→            </button>
+   621→          )}
+   622→        </div>
+   623→      </motion.div>
+   624→
+   625→      <Separator />
+   626→
+   627→      {/* Number Inputs */}
+   628→      <motion.div variants={staggerItem} className="space-y-4">
+   629→        <div className="space-y-2">
+   630→          <Label htmlFor="kyc-aadhaar" className="text-sm font-medium text-muted-foreground">
+   631→            Aadhaar Number <span className="text-red-500">*</span>
+   632→          </Label>
+   633→          <div className="relative">
+   634→            <FileText className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   635→            <Input
+   636→              id="kyc-aadhaar"
+   637→              value={aadhaarNumber}
+   638→              onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, '').slice(0, 12))}
+   639→              placeholder="XXXX XXXX XXXX"
+   640→              maxLength={14}
+   641→              className="pl-9"
+   642→            />
+   643→          </div>
+   644→          <p className="text-xs text-muted-foreground">Enter your 12-digit Aadhaar number</p>
+   645→        </div>
+   646→
+   647→        <div className="space-y-2">
+   648→          <Label htmlFor="kyc-pan" className="text-sm font-medium text-muted-foreground">
+   649→            PAN Number <span className="text-red-500">*</span>
+   650→          </Label>
+   651→          <div className="relative">
+   652→            <FileText className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   653→            <Input
+   654→              id="kyc-pan"
+   655→              value={panNumber}
+   656→              onChange={(e) => setPanNumber(e.target.value.toUpperCase().slice(0, 10))}
+   657→              placeholder="ABCDE1234F"
+   658→              maxLength={10}
+   659→              className="pl-9 uppercase"
+   660→            />
+   661→          </div>
+   662→          <p className="text-xs text-muted-foreground">Enter your 10-character PAN number</p>
+   663→        </div>
+   664→      </motion.div>
+   665→
+   666→      <Separator />
+   667→
+   668→      {/* Terms Checkbox */}
+   669→      <motion.div variants={staggerItem}>
+   670→        <div className="flex items-start gap-3 p-3 bg-muted/50 rounded-lg">
+   671→          <Checkbox
+   672→            id="kyc-terms"
+   673→            checked={termsAccepted}
+   674→            onCheckedChange={(checked) => setTermsAccepted(checked === true)}
+   675→            className="mt-0.5"
+   676→          />
+   677→          <Label htmlFor="kyc-terms" className="text-sm text-muted-foreground leading-relaxed cursor-pointer">
+   678→            I confirm that the documents I am submitting are authentic and belong to me. I understand that providing
+   679→            false information may result in account suspension and legal action as per Indian law.
+   680→          </Label>
+   681→        </div>
+   682→      </motion.div>
+   683→
+   684→      {/* Submit Button */}
+   685→      <motion.div variants={staggerItem}>
+   686→        <Button
+   687→          onClick={onSubmit}
+   688→          disabled={isSubmitting || !termsAccepted}
+   689→          className="w-full bg-brand-teal hover:bg-brand-deep text-white gap-2 h-11 font-semibold"
+   690→        >
+   691→          {isSubmitting ? (
+   692→            <>
+   693→              <Loader2 className="size-4 animate-spin" />
+   694→              Submitting for Verification...
+   695→            </>
+   696→          ) : (
+   697→            <>
+   698→              <ShieldCheck className="size-4" />
+   699→              Submit for Verification
+   700→            </>
+   701→          )}
+   702→        </Button>
+   703→      </motion.div>
+   704→    </motion.div>
+   705→  );
+   706→}
+   707→

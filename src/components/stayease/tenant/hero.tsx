@@ -181,7 +181,7 @@ export default function HeroSection() {
             className="max-w-2xl mx-auto mb-5"
           >
             <div className="bg-card rounded-xl border border-gold/30 shadow-gold-sm p-1.5 focus-within:ring-1 ring-gold">
-              <div className="flex flex-col sm:flex-row gap-1.5">
+              <div className="flex flex-col sm:flex-row gap-1.5 sm:flex-wrap">
                 {/* City */}
                 <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/60 min-w-0 sm:min-w-[140px]">
                   <MapPin className="size-4 text-primary shrink-0" />
@@ -198,7 +198,7 @@ export default function HeroSection() {
                 </div>
 
                 {/* Search */}
-                <div className="flex-1 flex items-center gap-2 px-3 py-2">
+                <div className="flex-1 flex items-center gap-2 px-3 py-2 min-w-[140px]">
                   <Search className="size-4 text-muted-foreground shrink-0" />
                   <Input
                     placeholder="Search by area, PG name..."

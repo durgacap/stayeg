@@ -1,0 +1,188 @@
+/**
+ * GET /api/pg-directory
+ *
+ * Public directory of 2400+ PG listings imported from public Google-Maps
+ * style sources (table: pg_directory_imports). These listings are UNVERIFIED
+ * — tenants can explore them and contact owners, and PG owners can request
+ * official verification via /api/verification-requests.
+ *
+ * Query params:
+ *   q         — free-text search across pg_name / address / area
+ *   area      — exact area filter (from facets)
+ *   category  — exact category filter (from facets)
+ *   minRating — minimum rating (0-5)
+ *   sortBy    — 'rating' | 'reviews' | 'name' | 'area' (default 'rating')
+ *   page      — 1-based page number (default 1)
+ *   limit     — page size (default 12, max 48)
+ *   facets    — 'true' to include area/category facets (cached 10 min)
+ *
+ * Response: { listings, total, page, pages, limit, facets? }
+ */
+
+import { NextRequest, NextResponse } from 'next/server';
+import { supabase } from '@/lib/supabase';
+
+interface DirectoryRow {
+  id: string;
+  pg_name: string;
+  area: string | null;
+  address: string | null;
+  category: string | null;
+  phone: string | null;
+  rating_numeric: number | null;
+  reviews_numeric: number | null;
+  maps_link: string | null;
+  directory_status: string;
+  claim_code: string | null;
+  is_pg_candidate: boolean;
+}
+
+export interface DirectoryListing {
+  id: string;
+  name: string;
+  area: string;
+  address: string;
+  category: string;
+  phone: string;
+  rating: number;
+  reviews: number;
+  mapsLink: string | null;
+  directoryStatus: string;
+  isVerified: boolean;
+  verificationRequested: boolean;
+  source: 'DIRECTORY';
+}
+
+// In-memory facet cache (avoids scanning 2.4k rows on every request)
+let facetCache: { areas: string[]; categories: string[]; total: number; at: number } | null = null;
+const FACET_TTL_MS = 10 * 60_000;
+
+interface FacetRow {
+  area: string | null;
+  category: string | null;
+}
+
+async function getFacets() {
+  if (facetCache && Date.now() - facetCache.at < FACET_TTL_MS) return facetCache;
+
+  // PostgREST caps responses at 1000 rows by default — paginate to cover all rows
+  const areaSet = new Map<string, number>();
+  const catSet = new Map<string, number>();
+  const CHUNK = 1000;
+  let fetchedTotal = 0;
+  for (let from = 0; from < 10000; from += CHUNK) {
+    const { data, error } = await supabase
+      .from('pg_directory_imports')
+      .select('area,category')
+      .eq('is_pg_candidate', true)
+      .range(from, from + CHUNK - 1);
+    if (error) throw new Error(`Facet query failed: ${error.message}`);
+    const rows = (data as FacetRow[]) ?? [];
+    fetchedTotal += rows.length;
+    for (const r of rows) {
+      const a = (r.area || '').trim();
+      const c = (r.category || '').trim();
+      if (a) areaSet.set(a, (areaSet.get(a) || 0) + 1);
+      if (c) catSet.set(c, (catSet.get(c) || 0) + 1);
+    }
+    if (rows.length < CHUNK) break;
+  }
+
+  facetCache = {
+    areas: Array.from(areaSet.entries()).sort((a, b) => b[1] - a[1]).slice(0, 24).map(([a]) => a),
+    categories: Array.from(catSet.entries()).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([c]) => c),
+    total: fetchedTotal,
+    at: Date.now(),
+  };
+  return facetCache;
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const sp = new URL(request.url).searchParams;
+    const q = (sp.get('q') || '').trim().slice(0, 80);
+    const area = (sp.get('area') || '').trim();
+    const category = (sp.get('category') || '').trim();
+    const minRating = parseFloat(sp.get('minRating') || '');
+    const sortBy = sp.get('sortBy') || 'rating';
+    const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
+    const limit = Math.min(48, Math.max(1, parseInt(sp.get('limit') || '12', 10) || 12));
+    const wantFacets = sp.get('facets') === 'true';
+
+    let query = supabase
+      .from('pg_directory_imports')
+      .select('id,pg_name,area,address,category,phone,rating_numeric,reviews_numeric,maps_link,directory_status,claim_code,is_pg_candidate', { count: 'exact' })
+      .eq('is_pg_candidate', true);
+
+    if (q) {
+      const safe = q.replace(/[%_\\,()]/g, ' ').trim();
+      if (safe) {
+        query = query.or(`pg_name.ilike.%${safe}%,address.ilike.%${safe}%,area.ilike.%${safe}%`);
+      }
+    }
+    if (area) query = query.eq('area', area);
+    if (category) query = query.eq('category', category);
+    if (!Number.isNaN(minRating) && minRating > 0) {
+      query = query.gte('rating_numeric', minRating);
+    }
+
+    switch (sortBy) {
+      case 'reviews':
+        query = query.order('reviews_numeric', { ascending: false, nullsFirst: false });
+        break;
+      case 'name':
+        query = query.order('pg_name', { ascending: true });
+        break;
+      case 'area':
+        query = query.order('area', { ascending: true, nullsFirst: false }).order('rating_numeric', { ascending: false, nullsFirst: false });
+        break;
+      case 'rating':
+      default:
+        query = query.order('rating_numeric', { ascending: false, nullsFirst: false }).order('reviews_numeric', { ascending: false, nullsFirst: false });
+        break;
+    }
+
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+    query = query.range(from, to);
+
+    const { data, error, count } = await query;
+    if (error) throw new Error(`Directory query failed: ${error.message}`);
+
+    const rows = (data as DirectoryRow[]) ?? [];
+    const total = count ?? 0;
+
+    const listings: DirectoryListing[] = rows.map((r) => ({
+      id: r.id,
+      name: r.pg_name || 'Unnamed PG',
+      area: r.area || '',
+      address: r.address || '',
+      category: r.category || 'PG',
+      phone: r.phone || '',
+      rating: typeof r.rating_numeric === 'number' ? r.rating_numeric : 0,
+      reviews: typeof r.reviews_numeric === 'number' ? r.reviews_numeric : 0,
+      mapsLink: r.maps_link || null,
+      directoryStatus: r.directory_status || 'UNVERIFIED',
+      isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
+      verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
+      source: 'DIRECTORY',
+    }));
+
+    const payload: Record<string, unknown> = {
+      listings,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      limit,
+    };
+
+    if (wantFacets) {
+      payload.facets = await getFacets();
+    }
+
+    return NextResponse.json(payload);
+  } catch (error) {
+    console.error('GET /api/pg-directory error:', error);
+    return NextResponse.json({ error: 'Failed to load PG directory' }, { status: 500 });
+  }
+}
