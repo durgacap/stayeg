@@ -37,6 +37,9 @@ interface AppState {
   // Selected PG for detail view
   selectedPG: PG | null;
   setSelectedPG: (pg: PG | null) => void;
+  // Selected directory listing (unverified 2400+ directory) for detail view
+  selectedDirectoryId: string | null;
+  setSelectedDirectoryId: (id: string | null) => void;
   selectedRoom: Room | null;
   setSelectedRoom: (room: Room | null) => void;
   selectedBed: Bed | null;
@@ -164,6 +167,8 @@ export const useAppStore = create<AppState>()(
       // Selected items
       selectedPG: null,
       setSelectedPG: (pg) => set({ selectedPG: pg }),
+      selectedDirectoryId: null,
+      setSelectedDirectoryId: (id) => set({ selectedDirectoryId: id }),
       selectedRoom: null,
       setSelectedRoom: (room) => set({ selectedRoom: room }),
       selectedBed: null,

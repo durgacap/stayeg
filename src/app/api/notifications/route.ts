@@ -1,14 +1,22 @@
 /**
- * Notifications API — StayEg v1.2
+ * Notifications API — StayEg v1.3
  *
- * GET  /api/notifications          — List user notifications
- * POST /api/notifications         — Create notification (server-side)
- * PUT  /api/notifications         — Mark as read
+ * Backed by the activity_log ledger (entity_type=USER_NOTIFICATION) because
+ * no dedicated notifications table exists in this Supabase project.
+ *
+ * GET  /api/notifications          — List user notifications (+ unread_count)
+ * POST /api/notifications          — Create notification
+ * PUT  /api/notifications          — Mark as read ({id} or {markAll: true})
  */
 
-import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
+import {
+  fetchUserNotifications,
+  countUnread,
+  markNotificationsRead,
+  notifyUser,
+} from '@/lib/user-notifications';
 
 // GET /api/notifications — List user's notifications
 export async function GET(request: NextRequest) {
@@ -19,33 +27,13 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const unreadOnly = searchParams.get('unread') === 'true';
 
-    let query = supabase
-      .from('notifications')
-      .select('*')
-      .eq('user_id', authResult.user.id)
-      .order('created_at', { ascending: false })
-      .limit(50);
-
-    if (unreadOnly) {
-      query = query.eq('is_read', false);
-    }
-
-    const { data: notifications, error } = await query;
-    if (error) {
-      console.error('GET /api/notifications error:', error.message);
-      return NextResponse.json({ error: 'Failed to fetch notifications' }, { status: 500 });
-    }
-
-    // Also return unread count
-    const { count: unreadCount } = await supabase
-      .from('notifications')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', authResult.user.id)
-      .eq('is_read', false);
+    const all = await fetchUserNotifications(authResult.user.id, 50);
+    const notifications = unreadOnly ? all.filter((n) => !n.is_read) : all;
+    const unreadCount = await countUnread(authResult.user.id);
 
     return NextResponse.json({
-      notifications: notifications || [],
-      unread_count: unreadCount || 0,
+      notifications,
+      unread_count: unreadCount,
     });
   } catch (error) {
     console.error('GET /api/notifications error:', error);
@@ -68,20 +56,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'userId, title, and message required' }, { status: 400 });
     }
 
-    const { data: notification, error } = await supabase
-      .from('notifications')
-      .insert({
-        user_id: targetUserId,
-        title,
-        message,
-        type: type || 'INFO',
-        data: data || {},
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-    return NextResponse.json(notification, { status: 201 });
+    const ok = await notifyUser(targetUserId, String(title), String(message), type || 'INFO', data || {});
+    if (!ok) return NextResponse.json({ error: 'Failed to create notification' }, { status: 500 });
+    return NextResponse.json({ success: true }, { status: 201 });
   } catch (error) {
     console.error('POST /api/notifications error:', error);
     return NextResponse.json({ error: 'Failed to create notification' }, { status: 500 });
@@ -97,30 +74,12 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { id, markAll } = body;
 
-    if (markAll) {
-      // Mark all as read
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('user_id', authResult.user.id)
-        .eq('is_read', false);
+    await markNotificationsRead(authResult.user.id, markAll ? undefined : id);
 
-      if (error) throw error;
-      return NextResponse.json({ success: true, message: 'All notifications marked as read' });
-    }
-
-    if (!id) {
-      return NextResponse.json({ error: 'id or markAll required' }, { status: 400 });
-    }
-
-    const { error } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('id', id)
-      .eq('user_id', authResult.user.id);
-
-    if (error) throw error;
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      message: markAll ? 'All notifications marked as read' : 'Notification marked as read',
+    });
   } catch (error) {
     console.error('PUT /api/notifications error:', error);
     return NextResponse.json({ error: 'Failed to update notification' }, { status: 500 });

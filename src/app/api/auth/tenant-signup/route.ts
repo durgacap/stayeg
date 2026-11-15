@@ -115,6 +115,10 @@ export async function POST(request: NextRequest) {
       emailVerifiedAt: new Date().toISOString(),
     }).catch(() => null);
 
+    // Welcome + poll-invite notifications (idempotent, non-blocking)
+    const { sendWelcomeNotifications } = await import('@/lib/welcome-notifications');
+    sendWelcomeNotifications({ id: created.id, name: created.name }).catch(() => null);
+
     const token = await signToken({ userId: created.id, email, role: 'TENANT' });
 
     return NextResponse.json(

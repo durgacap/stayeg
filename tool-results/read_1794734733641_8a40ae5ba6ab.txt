@@ -1,0 +1,998 @@
+     1→'use client';
+     2→
+     3→import { useState, useMemo, useEffect } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Building2, Phone, User as UserIcon, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
+     7→  Mail, MapPin, Briefcase, FileText, Camera, Check, ShieldCheck, ShieldAlert,
+     8→  RefreshCw, Timer,
+     9→} from 'lucide-react';
+    10→import { Button } from '@/components/ui/button';
+    11→import { Input } from '@/components/ui/input';
+    12→import { Label } from '@/components/ui/label';
+    13→import { Card, CardContent } from '@/components/ui/card';
+    14→import { Separator } from '@/components/ui/separator';
+    15→import { Checkbox } from '@/components/ui/checkbox';
+    16→import { Textarea } from '@/components/ui/textarea';
+    17→import {
+    18→  InputOTP, InputOTPGroup, InputOTPSlot,
+    19→} from '@/components/ui/input-otp';
+    20→import { useAppStore } from '@/store/use-app-store';
+    21→import { CITIES } from '@/lib/constants';
+    22→import type { UserRole, User } from '@/lib/types';
+    23→
+    24→interface SignupForm {
+    25→  fullName: string;
+    26→  email: string;
+    27→  phone: string;
+    28→  password: string;
+    29→  confirmPassword: string;
+    30→  role: UserRole;
+    31→  gender: string;
+    32→  city: string;
+    33→  bio: string;
+    34→  occupation: string;
+    35→  avatarUrl: string;
+    36→  agreeTerms: boolean;
+    37→}
+    38→
+    39→const INITIAL_FORM: SignupForm = {
+    40→  fullName: '',
+    41→  email: '',
+    42→  phone: '',
+    43→  password: '',
+    44→  confirmPassword: '',
+    45→  role: 'TENANT',
+    46→  gender: '',
+    47→  city: '',
+    48→  bio: '',
+    49→  occupation: '',
+    50→  avatarUrl: '',
+    51→  agreeTerms: false,
+    52→};
+    53→
+    54→const STEPS = [
+    55→  { number: 1, label: 'Basic Info', icon: UserIcon },
+    56→  { number: 2, label: 'Role Details', icon: Building2 },
+    57→  { number: 3, label: 'Profile', icon: Camera },
+    58→];
+    59→
+    60→const fadeInUp = {
+    61→  initial: { opacity: 0, y: 20 },
+    62→  animate: { opacity: 1, y: 0 },
+    63→  exit: { opacity: 0, y: -10 },
+    64→  transition: { duration: 0.3, ease: 'easeOut' as const },
+    65→};
+    66→
+    67→const GENDER_OPTIONS = [
+    68→  { value: 'MALE', label: 'Male' },
+    69→  { value: 'FEMALE', label: 'Female' },
+    70→  { value: 'OTHER', label: 'Other' },
+    71→];
+    72→
+    73→/** Basic email format check */
+    74→function isValidEmail(email: string): boolean {
+    75→  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    76→}
+    77→
+    78→/** Password strength: returns 0–4 */
+    79→function getPasswordStrength(pw: string): { score: number; label: string; color: string } {
+    80→  if (!pw) return { score: 0, label: '', color: '' };
+    81→  let score = 0;
+    82→  if (pw.length >= 6) score++;
+    83→  if (pw.length >= 10) score++;
+    84→  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+    85→  if (/[0-9]/.test(pw)) score++;
+    86→  if (/[^A-Za-z0-9]/.test(pw)) score++;
+    87→
+    88→  if (score <= 1) return { score, label: 'Weak', color: 'bg-red-500' };
+    89→  if (score <= 2) return { score, label: 'Fair', color: 'bg-yellow-500' };
+    90→  if (score <= 3) return { score, label: 'Good', color: 'bg-brand-teal' };
+    91→  return { score, label: 'Strong', color: 'bg-green-500' };
+    92→}
+    93→
+    94→export default function SignupPage() {
+    95→  const { login, setCurrentView, showToast } = useAppStore();
+    96→  const [step, setStep] = useState(1);
+    97→  const [form, setForm] = useState<SignupForm>(INITIAL_FORM);
+    98→  const [showPassword, setShowPassword] = useState(false);
+    99→  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+   100→  const [isSubmitting, setIsSubmitting] = useState(false);
+   101→  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+   102→
+   103→  /* ── Email OTP verification (TENANT signup) ── */
+   104→  const [emailOTPStage, setEmailOTPStage] = useState<'idle' | 'sending' | 'sent' | 'verifying' | 'verified'>('idle');
+   105→  const [emailOTP, setEmailOTP] = useState('');
+   106→  const [emailDemoOTP, setEmailDemoOTP] = useState('');
+   107→  const [signupToken, setSignupToken] = useState('');
+   108→  const [otpCountdown, setOtpCountdown] = useState(0);
+   109→
+   110→  /* Pre-fill verified identity coming from the login page OTP flow (deferred) */
+   111→  useEffect(() => {
+   112→    const t = setTimeout(() => {
+   113→      try {
+   114→        const vEmail = sessionStorage.getItem('stayeg-signup-verified-email');
+   115→        const vToken = sessionStorage.getItem('stayeg-signup-token');
+   116→        const vPhone = sessionStorage.getItem('stayeg-signup-verified-phone');
+   117→        if (vEmail) {
+   118→          setForm((prev) => ({ ...prev, email: vEmail }));
+   119→          setEmailOTPStage('verified');
+   120→          if (vToken) setSignupToken(vToken);
+   121→          sessionStorage.removeItem('stayeg-signup-verified-email');
+   122→          sessionStorage.removeItem('stayeg-signup-token');
+   123→          showToast('Email verified — just finish your profile to sign up!');
+   124→        }
+   125→        if (vPhone) {
+   126→          setForm((prev) => ({ ...prev, phone: vPhone }));
+   127→          sessionStorage.removeItem('stayeg-signup-verified-phone');
+   128→        }
+   129→      } catch {
+   130→        /* storage unavailable */
+   131→      }
+   132→    }, 0);
+   133→    return () => clearTimeout(t);
+   134→  }, []);
+   135→
+   136→  /* OTP resend countdown */
+   137→  useEffect(() => {
+   138→    if (otpCountdown <= 0) return;
+   139→    const t = setInterval(() => setOtpCountdown((c) => Math.max(0, c - 1)), 1000);
+   140→    return () => clearInterval(t);
+   141→  }, [otpCountdown]);
+   142→
+   143→  const updateForm = (field: keyof SignupForm, value: string | boolean) => {
+   144→    setForm((prev) => ({ ...prev, [field]: value }));
+   145→  };
+   146→
+   147→  const passwordStrength = useMemo(() => getPasswordStrength(form.password), [form.password]);
+   148→
+   149→  /* ── Send email OTP ── */
+   150→  const handleSendSignupOTP = async () => {
+   151→    if (!isValidEmail(form.email)) {
+   152→      showToast('Please enter a valid email address first');
+   153→      return;
+   154→    }
+   155→    setEmailOTPStage('sending');
+   156→    setEmailDemoOTP('');
+   157→    try {
+   158→      const res = await fetch('/api/auth/email-otp', {
+   159→        method: 'POST',
+   160→        headers: { 'Content-Type': 'application/json' },
+   161→        body: JSON.stringify({ action: 'send', email: form.email }),
+   162→      });
+   163→      const data = await res.json();
+   164→      if (res.ok && data.success) {
+   165→        setEmailOTPStage('sent');
+   166→        setOtpCountdown(30);
+   167→        if (data.data?.demoOtp) {
+   168→          setEmailDemoOTP(data.data.demoOtp);
+   169→          showToast('Verification code: ' + data.data.demoOtp);
+   170→        } else {
+   171→          showToast('Verification code sent to ' + form.email);
+   172→        }
+   173→      } else {
+   174→        setEmailOTPStage('idle');
+   175→        showToast(data.error || 'Failed to send verification code');
+   176→      }
+   177→    } catch {
+   178→      setEmailOTPStage('idle');
+   179→      showToast('Network error — could not send verification code');
+   180→    }
+   181→  };
+   182→
+   183→  /* ── Verify email OTP ── */
+   184→  const handleVerifySignupOTP = async () => {
+   185→    if (emailOTP.length !== 6) {
+   186→      showToast('Enter the 6-digit verification code');
+   187→      return;
+   188→    }
+   189→    setEmailOTPStage('verifying');
+   190→    try {
+   191→      const res = await fetch('/api/auth/email-otp', {
+   192→        method: 'POST',
+   193→        headers: { 'Content-Type': 'application/json' },
+   194→        body: JSON.stringify({ action: 'verify', email: form.email, otp: emailOTP }),
+   195→      });
+   196→      const data = await res.json();
+   197→
+   198→      if (res.ok && data.success && data.data?.user && data.data?.token) {
+   199→        // Email already belongs to an account — just log them in
+   200→        login(data.data.user, data.data.token);
+   201→        showToast('Welcome back! You already had an account with this email.');
+   202→        return;
+   203→      }
+   204→
+   205→      if (res.ok && data.success && data.data?.isNewUser && data.data?.signupToken) {
+   206→        setSignupToken(data.data.signupToken);
+   207→        setEmailOTPStage('verified');
+   208→        setEmailDemoOTP('');
+   209→        showToast('Email verified successfully!');
+   210→        return;
+   211→      }
+   212→
+   213→      setEmailOTPStage('sent');
+   214→      showToast(data.error || 'Verification failed. Please try again.');
+   215→    } catch {
+   216→      setEmailOTPStage('sent');
+   217→      showToast('Verification failed. Please try again.');
+   218→    }
+   219→  };
+   220→
+   221→  const validateStep1 = (): boolean => {
+   222→    if (!form.fullName.trim()) { showToast('Please enter your full name'); return false; }
+   223→    if (!isValidEmail(form.email)) { showToast('Please enter a valid email address'); return false; }
+   224→    if (form.role === 'TENANT') {
+   225→      // Tenants sign up with a verified email OTP — no password needed
+   226→      if (emailOTPStage !== 'verified' || !signupToken) {
+   227→        showToast('Please verify your email with the OTP before continuing');
+   228→        return false;
+   229→      }
+   230→      return true;
+   231→    }
+   232→    if (form.phone.length < 10) { showToast('Please enter a valid phone number'); return false; }
+   233→    if (form.password.length < 8) { showToast('Password must be at least 8 characters'); return false; }
+   234→    if (form.password !== form.confirmPassword) { showToast('Passwords do not match'); return false; }
+   235→    return true;
+   236→  };
+   237→
+   238→  const validateStep2 = (): boolean => {
+   239→    if (!form.gender) { showToast('Please select your gender'); return false; }
+   240→    if (!form.city) { showToast('Please select your city'); return false; }
+   241→    return true;
+   242→  };
+   243→
+   244→  const handleNext = () => {
+   245→    if (step === 1 && !validateStep1()) return;
+   246→    if (step === 2 && !validateStep2()) return;
+   247→    setStep((s) => Math.min(s + 1, 3));
+   248→  };
+   249→
+   250→  const handleBack = () => {
+   251→    setStep((s) => Math.max(s - 1, 1));
+   252→  };
+   253→
+   254→  const handleAvatarUpload = () => {
+   255→    const seed = form.fullName.replace(/\s/g, '') + Date.now();
+   256→    const url = `https://api.dicebear.com/9.x/avataaars/svg?seed=${seed}`;
+   257→    setAvatarPreview(url);
+   258→    setForm((prev) => ({ ...prev, avatarUrl: url }));
+   259→    showToast('Profile photo uploaded!');
+   260→  };
+   261→
+   262→  const handleSocialSignup = (provider: string) => {
+   263→    showToast(provider + ' signup coming soon!');
+   264→  };
+   265→
+   266→  const handleSignup = async () => {
+   267→    if (!form.agreeTerms) {
+   268→      showToast('Please agree to the Terms & Conditions');
+   269→      return;
+   270→    }
+   271→
+   272→    setIsSubmitting(true);
+   273→
+   274→    /* ── TENANT: OTP-verified signup (no password) ── */
+   275→    if (form.role === 'TENANT') {
+   276→      try {
+   277→        const res = await fetch('/api/auth/tenant-signup', {
+   278→          method: 'POST',
+   279→          headers: { 'Content-Type': 'application/json' },
+   280→          body: JSON.stringify({
+   281→            signupToken,
+   282→            name: form.fullName,
+   283→            phone: form.phone || undefined,
+   284→            gender: form.gender || undefined,
+   285→            city: form.city || undefined,
+   286→            occupation: form.occupation || undefined,
+   287→          }),
+   288→        });
+   289→        const data = await res.json();
+   290→
+   291→        if (res.ok && data.user && data.token) {
+   292→          const raw = data.user;
+   293→          const user: User = {
+   294→            id: raw.id,
+   295→            name: raw.name,
+   296→            email: raw.email,
+   297→            phone: raw.phone || '',
+   298→            role: raw.role,
+   299→            gender: raw.gender || undefined,
+   300→            isVerified: raw.isVerified ?? false,
+   301→            avatar: raw.avatar || `https://api.dicebear.com/9.x/avataaars/svg?seed=${form.fullName}`,
+   302→            city: raw.city || form.city || undefined,
+   303→            occupation: raw.occupation || form.occupation || undefined,
+   304→            kycStatus: 'NOT_STARTED',
+   305→            createdAt: raw.createdAt,
+   306→          };
+   307→          login(user, data.token);
+   308→          showToast('Account created! Welcome, ' + user.name + '!');
+   309→          setIsSubmitting(false);
+   310→          return;
+   311→        }
+   312→
+   313→        if (data.error) {
+   314→          showToast(data.error);
+   315→          setIsSubmitting(false);
+   316→          return;
+   317→        }
+   318→      } catch {
+   319→        showToast('Network error — please try again');
+   320→        setIsSubmitting(false);
+   321→        return;
+   322→      }
+   323→      setIsSubmitting(false);
+   324→      return;
+   325→    }
+   326→
+   327→    /* ── OWNER / VENDOR: password signup ── */
+   328→    // Try real signup via API first
+   329→    try {
+   330→      const res = await fetch('/api/auth', {
+   331→        method: 'POST',
+   332→        headers: { 'Content-Type': 'application/json' },
+   333→        body: JSON.stringify({
+   334→          name: form.fullName,
+   335→          email: form.email,
+   336→          phone: form.phone,
+   337→          password: form.password,
+   338→          role: form.role,
+   339→          gender: form.gender,
+   340→          city: form.city,
+   341→          bio: form.bio,
+   342→          occupation: form.occupation,
+   343→          avatarUrl: form.avatarUrl,
+   344→        }),
+   345→      });
+   346→
+   347→      const data = await res.json();
+   348→
+   349→      if (res.ok && data.user && !data.demo) {
+   350→        // Real signup succeeded
+   351→        const raw = data.user;
+   352→
+   353→        // OWNER accounts require admin approval — don't auto-login
+   354→        if (raw.role === 'OWNER') {
+   355→          showToast('Account created! Your PG Owner account is pending admin approval.');
+   356→          setCurrentView('LOGIN');
+   357→          setIsSubmitting(false);
+   358→          return;
+   359→        }
+   360→
+   361→        // Non-OWNER roles: auto-login with JWT token
+   362→        const user: User = {
+   363→          id: raw.id,
+   364→          name: raw.name,
+   365→          email: raw.email,
+   366→          phone: raw.phone,
+   367→          role: raw.role,
+   368→          gender: raw.gender,
+   369→          isVerified: raw.is_verified ?? false,
+   370→          avatar: form.avatarUrl || `https://api.dicebear.com/9.x/avataaars/svg?seed=${form.fullName}`,
+   371→          city: raw.city || form.city,
+   372→          occupation: raw.occupation || form.occupation || undefined,
+   373→          bio: raw.bio || form.bio || undefined,
+   374→          createdAt: raw.created_at,
+   375→        };
+   376→        login(user, data.token); // Pass JWT token for API auth
+   377→        showToast('Account created! Welcome, ' + form.fullName + '!');
+   378→        setIsSubmitting(false);
+   379→        return;
+   380→      }
+   381→
+   382→      if (res.status === 409) {
+   383→        showToast(data.error || 'An account with this email already exists');
+   384→        setIsSubmitting(false);
+   385→        return;
+   386→      }
+   387→    } catch {
+   388→      // API call failed — fall through to demo mode
+   389→    }
+   390→
+   391→    // Demo mode fallback
+   392→    await new Promise((r) => setTimeout(r, 600));
+   393→    const user: User = {
+   394→      id: `user-${Date.now()}`,
+   395→      name: form.fullName,
+   396→      email: form.email,
+   397→      phone: form.phone,
+   398→      role: form.role,
+   399→      gender: form.gender,
+   400→      city: form.city,
+   401→      occupation: form.occupation || undefined,
+   402→      bio: form.bio || undefined,
+   403→      avatar: form.avatarUrl || `https://api.dicebear.com/9.x/avataaars/svg?seed=${form.fullName}`,
+   404→      isVerified: false,
+   405→      kycStatus: 'NOT_STARTED',
+   406→      createdAt: new Date().toISOString(),
+   407→    };
+   408→    login(user);
+   409→    showToast('Demo mode — account created locally');
+   410→    setIsSubmitting(false);
+   411→  };
+   412→
+   413→  return (
+   414→    <div className="min-h-[calc(100vh-64px)] flex items-center justify-center px-4 py-8 bg-gradient-to-br from-brand-deep/5 via-brand-teal/8 to-background">
+   415→      <motion.div
+   416→        className="w-full max-w-md"
+   417→        initial={{ opacity: 0, scale: 0.95 }}
+   418→        animate={{ opacity: 1, scale: 1 }}
+   419→        transition={{ duration: 0.4, ease: 'easeOut' }}
+   420→      >
+   421→        {/* Branding */}
+   422→        <motion.div
+   423→          className="text-center mb-6"
+   424→          initial={{ opacity: 0, y: -10 }}
+   425→          animate={{ opacity: 1, y: 0 }}
+   426→          transition={{ delay: 0.1 }}
+   427→        >
+   428→          <div className="inline-flex items-center justify-center size-14 bg-gradient-to-br from-brand-deep to-brand-teal rounded-2xl shadow-lg shadow-brand-teal/20 mb-3">
+   429→            <Building2 className="size-7 text-white" />
+   430→          </div>
+   431→          <h1 className="text-2xl font-bold text-foreground">
+   432→            Create Account
+   433→          </h1>
+   434→          <p className="text-muted-foreground text-sm mt-1">Join StayEg and find your perfect PG</p>
+   435→        </motion.div>
+   436→
+   437→        {/* Progress Indicator */}
+   438→        <div className="flex items-center justify-between mb-6 px-2">
+   439→          {STEPS.map((s, i) => (
+   440→            <div key={s.number} className="flex items-center flex-1 last:flex-none">
+   441→              <div className="flex flex-col items-center">
+   442→                <motion.div
+   443→                  animate={{
+   444→                    backgroundColor: step >= s.number ? '#00ADB5' : '#f3f4f6',
+   445→                    color: step >= s.number ? '#fff' : '#9ca3af',
+   446→                    scale: step === s.number ? 1.1 : 1,
+   447→                  }}
+   448→                  className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm transition-all shadow-sm ${
+   449→                    step >= s.number ? 'shadow-brand-teal/20' : ''
+   450→                  }`}
+   451→                >
+   452→                  {step > s.number ? <Check className="size-5" /> : s.number}
+   453→                </motion.div>
+   454→                <span className={`text-[10px] mt-1 font-medium ${
+   455→                  step >= s.number ? 'text-brand-teal' : 'text-muted-foreground'
+   456→                }`}>
+   457→                  {s.label}
+   458→                </span>
+   459→              </div>
+   460→              {i < STEPS.length - 1 && (
+   461→                <div className="flex-1 mx-2 mb-5">
+   462→                  <div className="h-0.5 bg-muted rounded-full overflow-hidden">
+   463→                    <motion.div
+   464→                      animate={{ width: step > s.number ? '100%' : '0%' }}
+   465→                      className="h-full bg-brand-teal rounded-full"
+   466→                      transition={{ duration: 0.4 }}
+   467→                    />
+   468→                  </div>
+   469→                </div>
+   470→              )}
+   471→            </div>
+   472→          ))}
+   473→        </div>
+   474→
+   475→        {/* Main Card */}
+   476→        <Card className="shadow-xl shadow-brand-teal/10 border border-border bg-card">
+   477→          <CardContent className="p-6">
+   478→            <AnimatePresence mode="wait">
+   479→              {/* STEP 1: Basic Info */}
+   480→              {step === 1 && (
+   481→                <motion.div key="step-1" {...fadeInUp} className="space-y-4">
+   482→                  {/* Role Selection (moved up so tenants get the OTP flow) */}
+   483→                  <div className="space-y-2">
+   484→                    <Label className="text-sm font-medium text-foreground">
+   485→                      I want to join as
+   486→                    </Label>
+   487→                    <div className="grid grid-cols-3 gap-2">
+   488→                      {([
+   489→                        { role: 'TENANT' as UserRole, label: 'Tenant', desc: 'Find a PG', icon: UserIcon, gradient: 'from-brand-deep to-brand-teal' },
+   490→                        { role: 'OWNER' as UserRole, label: 'PG Owner', desc: 'List my PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal' },
+   491→                        { role: 'VENDOR' as UserRole, label: 'Vendor', desc: 'Offer services', icon: Briefcase, gradient: 'from-purple-500 to-violet-500' },
+   492→                      ]).map((opt) => (
+   493→                        <button
+   494→                          key={opt.role}
+   495→                          onClick={() => updateForm('role', opt.role)}
+   496→                          className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all ${
+   497→                            form.role === opt.role
+   498→                              ? 'border-brand-teal bg-brand-teal/10 shadow-sm'
+   499→                              : 'border-border hover:border-muted-foreground/30 bg-card'
+   500→                          }`}
+   501→                        >
+   502→                          <div className={`size-8 rounded-lg bg-gradient-to-br ${opt.gradient} flex items-center justify-center`}>
+   503→                            <opt.icon className="size-4 text-white" />
+   504→                          </div>
+   505→                          <span className="text-xs font-semibold text-foreground">{opt.label}</span>
+   506→                          <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+   507→                          {form.role === opt.role && (
+   508→                            <motion.div
+   509→                              initial={{ scale: 0 }}
+   510→                              animate={{ scale: 1 }}
+   511→                              className="absolute -top-1.5 -right-1.5 size-5 bg-brand-teal rounded-full flex items-center justify-center"
+   512→                            >
+   513→                              <Check className="size-3 text-white" />
+   514→                            </motion.div>
+   515→                          )}
+   516→                        </button>
+   517→                      ))}
+   518→                    </div>
+   519→                  </div>
+   520→
+   521→                  <div className="space-y-1.5">
+   522→                    <Label htmlFor="fullName" className="text-sm font-medium text-foreground">
+   523→                      Full Name *
+   524→                    </Label>
+   525→                    <div className="relative">
+   526→                      <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   527→                      <Input
+   528→                        id="fullName"
+   529→                        placeholder="Enter your full name"
+   530→                        value={form.fullName}
+   531→                        onChange={(e) => updateForm('fullName', e.target.value)}
+   532→                        className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   533→                      />
+   534→                    </div>
+   535→                  </div>
+   536→
+   537→                  <div className="space-y-1.5">
+   538→                    <Label htmlFor="signup-email" className="text-sm font-medium text-foreground">
+   539→                      Email Address *
+   540→                    </Label>
+   541→                    <div className="relative">
+   542→                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   543→                      <Input
+   544→                        id="signup-email"
+   545→                        type="email"
+   546→                        placeholder="you@example.com"
+   547→                        value={form.email}
+   548→                        onChange={(e) => updateForm('email', e.target.value)}
+   549→                        className={`pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+   550→                          form.email && !isValidEmail(form.email) ? 'border-red-400' : ''
+   551→                        }`}
+   552→                      />
+   553→                    </div>
+   554→                    {form.email && !isValidEmail(form.email) && (
+   555→                      <p className="text-[11px] text-red-500">Please enter a valid email address</p>
+   556→                    )}
+   557→                  </div>
+   558→
+   559→                  {/* ── Email OTP verification (TENANT) ── */}
+   560→                  {form.role === 'TENANT' && (
+   561→                    <div className="rounded-xl border border-border bg-muted/40 p-3.5 space-y-3">
+   562→                      {emailOTPStage !== 'verified' ? (
+   563→                        <>
+   564→                          <div className="flex items-center justify-between">
+   565→                            <Label className="text-xs font-semibold text-foreground">
+   566→                              Verify your email *
+   567→                            </Label>
+   568→                            <button
+   569→                              type="button"
+   570→                              onClick={handleSendSignupOTP}
+   571→                              disabled={emailOTPStage === 'sending' || !isValidEmail(form.email) || otpCountdown > 0}
+   572→                              className="text-xs font-semibold text-brand-teal hover:text-brand-deep disabled:opacity-50 inline-flex items-center gap-1"
+   573→                            >
+   574→                              {emailOTPStage === 'sending' ? (
+   575→                                'Sending...'
+   576→                              ) : otpCountdown > 0 ? (
+   577→                                <><Timer className="size-3" /> Resend in {otpCountdown}s</>
+   578→                              ) : (
+   579→                                <><RefreshCw className="size-3" /> {emailOTPStage === 'sent' ? 'Resend OTP' : 'Send OTP'}</>
+   580→                              )}
+   581→                            </button>
+   582→                          </div>
+   583→                          <p className="text-[11px] text-muted-foreground">
+   584→                            We&apos;ll email you a one-time code — tenants sign up without a password.
+   585→                          </p>
+   586→                          {emailOTPStage === 'sent' && (
+   587→                            <motion.div
+   588→                              initial={{ opacity: 0, height: 0 }}
+   589→                              animate={{ opacity: 1, height: 'auto' }}
+   590→                              className="space-y-2.5 pt-1"
+   591→                            >
+   592→                              {emailDemoOTP && (
+   593→                                <div className="p-2.5 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border border-brand-teal/30 rounded-lg text-center">
+   594→                                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Demo OTP</p>
+   595→                                  <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{emailDemoOTP}</p>
+   596→                                </div>
+   597→                              )}
+   598→                              <InputOTP
+   599→                                maxLength={6}
+   600→                                value={emailOTP}
+   601→                                onChange={setEmailOTP}
+   602→                              >
+   603→                                <InputOTPGroup>
+   604→                                  <InputOTPSlot index={0} className="rounded-lg" />
+   605→                                  <InputOTPSlot index={1} className="rounded-lg" />
+   606→                                  <InputOTPSlot index={2} className="rounded-lg" />
+   607→                                  <InputOTPSlot index={3} className="rounded-lg" />
+   608→                                  <InputOTPSlot index={4} className="rounded-lg" />
+   609→                                  <InputOTPSlot index={5} className="rounded-lg" />
+   610→                                </InputOTPGroup>
+   611→                              </InputOTP>
+   612→                              <Button
+   613→                                type="button"
+   614→                                onClick={handleVerifySignupOTP}
+   615→                                disabled={emailOTPStage === 'verifying' || emailOTP.length !== 6}
+   616→                                className="w-full h-10 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl"
+   617→                              >
+   618→                                {emailOTPStage === 'verifying' ? 'Verifying...' : 'Verify Email'}
+   619→                              </Button>
+   620→                            </motion.div>
+   621→                          )}
+   622→                        </>
+   623→                      ) : (
+   624→                        <div className="flex items-center gap-2 text-green-600">
+   625→                          <ShieldCheck className="size-4 shrink-0" />
+   626→                          <p className="text-xs font-medium">Email verified — you&apos;re good to go!</p>
+   627→                        </div>
+   628→                      )}
+   629→                    </div>
+   630→                  )}
+   631→
+   632→                  <div className="space-y-1.5">
+   633→                    <Label htmlFor="signup-phone" className="text-sm font-medium text-foreground">
+   634→                      Phone Number {form.role === 'TENANT' ? '(optional)' : '*'}
+   635→                    </Label>
+   636→                    <div className="relative">
+   637→                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   638→                      <Input
+   639→                        id="signup-phone"
+   640→                        type="tel"
+   641→                        placeholder="+91 98765 43210"
+   642→                        value={form.phone}
+   643→                        onChange={(e) => updateForm('phone', e.target.value)}
+   644→                        className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   645→                      />
+   646→                    </div>
+   647→                    {form.role === 'TENANT' && (
+   648→                      <p className="text-[11px] text-muted-foreground">
+   649→                        You can verify your phone later from your profile to unlock verified-tenant features.
+   650→                      </p>
+   651→                    )}
+   652→                  </div>
+   653→
+   654→                  {/* Password fields — not required for TENANT (email OTP account) */}
+   655→                  {form.role !== 'TENANT' && (
+   656→                    <>
+   657→                  <div className="space-y-1.5">
+   658→                    <Label htmlFor="signup-password" className="text-sm font-medium text-foreground">
+   659→                      Password *
+   660→                    </Label>
+   661→                    <div className="relative">
+   662→                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   663→                      <Input
+   664→                        id="signup-password"
+   665→                        type={showPassword ? 'text' : 'password'}
+   666→                        placeholder="Min 6 characters"
+   667→                        value={form.password}
+   668→                        onChange={(e) => updateForm('password', e.target.value)}
+   669→                        className="pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   670→                      />
+   671→                      <button
+   672→                        type="button"
+   673→                        onClick={() => setShowPassword(!showPassword)}
+   674→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+   675→                      >
+   676→                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+   677→                      </button>
+   678→                    </div>
+   679→                    {/* Password Strength Indicator */}
+   680→                    {form.password && (
+   681→                      <div className="space-y-1">
+   682→                        <div className="flex gap-1">
+   683→                          {[1, 2, 3, 4].map((level) => (
+   684→                            <div
+   685→                              key={level}
+   686→                              className={`h-1 flex-1 rounded-full transition-colors ${
+   687→                                passwordStrength.score >= level ? passwordStrength.color : 'bg-muted'
+   688→                              }`}
+   689→                            />
+   690→                          ))}
+   691→                        </div>
+   692→                        <div className="flex items-center justify-between">
+   693→                          <p className={`text-[11px] font-medium ${passwordStrength.score <= 1 ? 'text-red-500' : passwordStrength.score <= 2 ? 'text-yellow-600' : passwordStrength.score <= 3 ? 'text-brand-teal' : 'text-green-600'}`}>
+   694→                            {passwordStrength.label}
+   695→                          </p>
+   696→                          <p className="text-[11px] text-muted-foreground">
+   697→                            {form.password.length}/8 min
+   698→                          </p>
+   699→                        </div>
+   700→                      </div>
+   701→                    )}
+   702→                  </div>
+   703→
+   704→                  <div className="space-y-1.5">
+   705→                    <Label htmlFor="signup-confirm" className="text-sm font-medium text-foreground">
+   706→                      Confirm Password *
+   707→                    </Label>
+   708→                    <div className="relative">
+   709→                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   710→                      <Input
+   711→                        id="signup-confirm"
+   712→                        type={showConfirmPassword ? 'text' : 'password'}
+   713→                        placeholder="Re-enter password"
+   714→                        value={form.confirmPassword}
+   715→                        onChange={(e) => updateForm('confirmPassword', e.target.value)}
+   716→                        className={`pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+   717→                          form.confirmPassword && form.confirmPassword !== form.password ? 'border-red-400' : ''
+   718→                        }`}
+   719→                      />
+   720→                      <button
+   721→                        type="button"
+   722→                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+   723→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+   724→                      >
+   725→                        {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+   726→                      </button>
+   727→                    </div>
+   728→                    {form.confirmPassword && form.confirmPassword !== form.password && (
+   729→                      <p className="text-[11px] text-red-500">Passwords do not match</p>
+   730→                    )}
+   731→                  </div>
+   732→                    </>
+   733→                  )}
+   734→
+   735→                  <Button
+   736→                    onClick={handleNext}
+   737→                    className="w-full h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all mt-2"
+   738→                  >
+   739→                    Continue
+   740→                    <ArrowRight className="size-4 ml-2" />
+   741→                  </Button>
+   742→                </motion.div>
+   743→              )}
+   744→
+   745→              {/* STEP 2: Role Details */}
+   746→              {step === 2 && (
+   747→                <motion.div key="step-2" {...fadeInUp} className="space-y-4">
+   748→                  {/* Gender */}
+   749→                  <div className="space-y-2">
+   750→                    <Label className="text-sm font-medium text-foreground">
+   751→                      Gender *
+   752→                    </Label>
+   753→                    <div className="grid grid-cols-3 gap-2">
+   754→                      {GENDER_OPTIONS.map((g) => (
+   755→                        <button
+   756→                          key={g.value}
+   757→                          onClick={() => updateForm('gender', g.value)}
+   758→                          className={`py-2.5 rounded-xl text-sm font-medium transition-all border-2 ${
+   759→                            form.gender === g.value
+   760→                              ? 'border-brand-teal bg-brand-teal/10 text-brand-teal'
+   761→                              : 'border-border text-muted-foreground hover:border-muted-foreground/30'
+   762→                          }`}
+   763→                        >
+   764→                          {g.label}
+   765→                        </button>
+   766→                      ))}
+   767→                    </div>
+   768→                  </div>
+   769→
+   770→                  {/* City Selection */}
+   771→                  <div className="space-y-1.5">
+   772→                    <Label htmlFor="city" className="text-sm font-medium text-foreground">
+   773→                      City *
+   774→                    </Label>
+   775→                    <div className="relative">
+   776→                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   777→                      <select
+   778→                        id="city"
+   779→                        value={form.city}
+   780→                        onChange={(e) => updateForm('city', e.target.value)}
+   781→                        className="w-full pl-10 pr-4 h-11 rounded-xl border border-border bg-card text-sm text-foreground focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 outline-none transition-all appearance-none"
+   782→                      >
+   783→                        <option value="">Select your city</option>
+   784→                        {CITIES.map((city) => (
+   785→                          <option key={city} value={city}>{city}</option>
+   786→                        ))}
+   787→                      </select>
+   788→                      <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+   789→                        <svg className="size-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+   790→                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+   791→                        </svg>
+   792→                      </div>
+   793→                    </div>
+   794→                  </div>
+   795→
+   796→                  <div className="flex gap-3 pt-2">
+   797→                    <Button
+   798→                      variant="outline"
+   799→                      onClick={handleBack}
+   800→                      className="flex-1 h-11 border-border text-muted-foreground hover:bg-muted rounded-xl font-medium"
+   801→                    >
+   802→                      <ArrowLeft className="size-4 mr-2" />
+   803→                      Back
+   804→                    </Button>
+   805→                    <Button
+   806→                      onClick={handleNext}
+   807→                      className="flex-1 h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
+   808→                    >
+   809→                      Continue
+   810→                      <ArrowRight className="size-4 ml-2" />
+   811→                    </Button>
+   812→                  </div>
+   813→                </motion.div>
+   814→              )}
+   815→
+   816→              {/* STEP 3: Profile Photo & Details */}
+   817→              {step === 3 && (
+   818→                <motion.div key="step-3" {...fadeInUp} className="space-y-4">
+   819→                  {/* Profile Photo Upload */}
+   820→                  <div className="flex flex-col items-center">
+   821→                    <Label className="text-sm font-medium text-foreground mb-3">
+   822→                      Profile Photo
+   823→                    </Label>
+   824→                    <button
+   825→                      onClick={handleAvatarUpload}
+   826→                      className="relative group"
+   827→                    >
+   828→                      <div className={`size-24 rounded-full flex items-center justify-center overflow-hidden border-[3px] transition-all ${
+   829→                        avatarPreview
+   830→                          ? 'border-brand-teal shadow-lg shadow-brand-teal/10'
+   831→                          : 'border-2 border-dashed border-border bg-muted group-hover:border-brand-teal'
+   832→                      }`}>
+   833→                        {avatarPreview ? (
+   834→                          <img src={avatarPreview} alt="Avatar" className="size-full object-cover" />
+   835→                        ) : (
+   836→                          <Camera className="size-8 text-muted-foreground group-hover:text-brand-teal transition-colors" />
+   837→                        )}
+   838→                      </div>
+   839→                      <div className="absolute bottom-0 right-0 size-7 bg-brand-teal rounded-full flex items-center justify-center shadow-md">
+   840→                        <Camera className="size-3.5 text-white" />
+   841→                      </div>
+   842→                    </button>
+   843→                    <p className="text-[11px] text-muted-foreground mt-2">Click to upload photo</p>
+   844→                  </div>
+   845→
+   846→                  {/* Bio */}
+   847→                  <div className="space-y-1.5">
+   848→                    <Label htmlFor="bio" className="text-sm font-medium text-foreground">
+   849→                      About You
+   850→                    </Label>
+   851→                    <div className="relative">
+   852→                      <FileText className="absolute left-3 top-3 size-4 text-muted-foreground" />
+   853→                      <Textarea
+   854→                        id="bio"
+   855→                        placeholder="Tell us a bit about yourself..."
+   856→                        value={form.bio}
+   857→                        onChange={(e) => updateForm('bio', e.target.value)}
+   858→                        className="pl-10 min-h-[80px] border-border focus:border-brand-teal focus:ring-brand-teal/20 rounded-xl resize-none"
+   859→                        rows={3}
+   860→                      />
+   861→                    </div>
+   862→                  </div>
+   863→
+   864→                  {/* Occupation (for tenants) */}
+   865→                  {form.role === 'TENANT' && (
+   866→                    <div className="space-y-1.5">
+   867→                      <Label htmlFor="occupation" className="text-sm font-medium text-foreground">
+   868→                        Occupation
+   869→                      </Label>
+   870→                      <div className="relative">
+   871→                        <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   872→                        <Input
+   873→                          id="occupation"
+   874→                          placeholder="e.g., Software Engineer, Student"
+   875→                          value={form.occupation}
+   876→                          onChange={(e) => updateForm('occupation', e.target.value)}
+   877→                          className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   878→                        />
+   879→                      </div>
+   880→                    </div>
+   881→                  )}
+   882→
+   883→                  {/* Terms & Conditions */}
+   884→                  <div className="flex items-start gap-3 bg-muted rounded-xl p-3">
+   885→                    <Checkbox
+   886→                      id="terms"
+   887→                      checked={form.agreeTerms}
+   888→                      onCheckedChange={(checked) => updateForm('agreeTerms', !!checked)}
+   889→                      className="mt-0.5 data-[state=checked]:bg-brand-teal data-[state=checked]:border-brand-teal"
+   890→                    />
+   891→                    <Label htmlFor="terms" className="text-xs text-muted-foreground leading-relaxed cursor-pointer">
+   892→                      I agree to the{' '}
+   893→                      <button
+   894→                        type="button"
+   895→                        onClick={() => setCurrentView('TERMS')}
+   896→                        className="text-brand-teal hover:text-foreground font-semibold"
+   897→                      >
+   898→                        Terms of Service
+   899→                      </button>{' '}
+   900→                      and{' '}
+   901→                      <button
+   902→                        type="button"
+   903→                        onClick={() => setCurrentView('PRIVACY')}
+   904→                        className="text-brand-teal hover:text-foreground font-semibold"
+   905→                      >
+   906→                        Privacy Policy
+   907→                      </button>
+   908→                    </Label>
+   909→                  </div>
+   910→
+   911→                  <div className="flex gap-3 pt-1">
+   912→                    <Button
+   913→                      variant="outline"
+   914→                      onClick={handleBack}
+   915→                      className="flex-1 h-11 border-border text-muted-foreground hover:bg-muted rounded-xl font-medium"
+   916→                    >
+   917→                      <ArrowLeft className="size-4 mr-2" />
+   918→                      Back
+   919→                    </Button>
+   920→                    <Button
+   921→                      onClick={handleSignup}
+   922→                      disabled={isSubmitting}
+   923→                      className="flex-1 h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
+   924→                    >
+   925→                      {isSubmitting ? (
+   926→                        <motion.div
+   927→                          animate={{ rotate: 360 }}
+   928→                          transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+   929→                          className="size-5 border-2 border-white/30 border-t-white rounded-full"
+   930→                        />
+   931→                      ) : (
+   932→                        <>
+   933→                          Create Account
+   934→                          <ArrowRight className="size-4 ml-2" />
+   935→                        </>
+   936→                      )}
+   937→                    </Button>
+   938→                  </div>
+   939→                </motion.div>
+   940→              )}
+   941→            </AnimatePresence>
+   942→          </CardContent>
+   943→        </Card>
+   944→
+   945→        {/* Social Signup (only on step 1) */}
+   946→        {step === 1 && (
+   947→          <motion.div
+   948→            initial={{ opacity: 0 }}
+   949→            animate={{ opacity: 1 }}
+   950→            transition={{ delay: 0.3 }}
+   951→            className="mt-5"
+   952→          >
+   953→            <div className="flex items-center gap-3 mb-4">
+   954→              <Separator className="flex-1" />
+   955→              <span className="text-xs text-muted-foreground font-medium">or sign up with</span>
+   956→              <Separator className="flex-1" />
+   957→            </div>
+   958→            <div className="grid grid-cols-2 gap-3">
+   959→              <button
+   960→                onClick={() => handleSocialSignup('Google')}
+   961→                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
+   962→              >
+   963→                <svg className="size-4" viewBox="0 0 24 24">
+   964→                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+   965→                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+   966→                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+   967→                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+   968→                </svg>
+   969→                Google
+   970→              </button>
+   971→              <button
+   972→                onClick={() => handleSocialSignup('Facebook')}
+   973→                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
+   974→              >
+   975→                <svg className="size-4" fill="#1877F2" viewBox="0 0 24 24">
+   976→                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+   977→                </svg>
+   978→                Facebook
+   979→              </button>
+   980→            </div>
+   981→          </motion.div>
+   982→        )}
+   983→
+   984→        {/* Back to Login */}
+   985→        <p className="text-center text-sm text-muted-foreground mt-5">
+   986→          Already have an account?{' '}
+   987→          <button
+   988→            onClick={() => setCurrentView('LOGIN')}
+   989→            className="text-brand-teal hover:text-foreground font-semibold"
+   990→          >
+   991→            Sign In
+   992→          </button>
+   993→        </p>
+   994→      </motion.div>
+   995→    </div>
+   996→  );
+   997→}
+   998→

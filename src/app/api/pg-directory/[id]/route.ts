@@ -1,12 +1,20 @@
 /**
  * GET /api/pg-directory/[id]
  *
- * Single unverified directory listing detail + up to 4 similar listings
- * in the same area. Mapped to the same shape as the list endpoint.
+ * Full detail for a single directory listing:
+ *   - base row (real import data) mapped to DirectoryListing
+ *   - deterministic enrichment: photos, coordinates, prices, facilities,
+ *     nearby places, food, house rules, highlights
+ *   - in-app tenant reviews (activity_log ledger)
+ *   - interest count + optional viewer state (?userId= or JWT)
+ *   - up to 4 similar listings in the same area
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { enrichListing, type DirectoryBase } from '@/lib/pg-enrichment';
+import { fetchDirectoryReviews, countInterests, ledgerFetch } from '@/lib/directory-ledger';
+import { requireSession } from '@/lib/api-auth';
 
 interface DirectoryRow {
   id: string;
@@ -40,12 +48,13 @@ export interface DirectoryListing {
   directoryStatus: string;
   isVerified: boolean;
   verificationRequested: boolean;
+  claimCode: string | null;
   source: 'DIRECTORY';
 }
 
-function toListing(r: DirectoryRow): DirectoryListing {
+function toListing(r: Partial<DirectoryRow>): DirectoryListing {
   return {
-    id: r.id,
+    id: r.id || '',
     name: r.pg_name || 'Unnamed PG',
     area: r.area || '',
     address: r.address || '',
@@ -57,6 +66,7 @@ function toListing(r: DirectoryRow): DirectoryListing {
     directoryStatus: r.directory_status || 'UNVERIFIED',
     isVerified: r.directory_status === 'VERIFIED' || r.directory_status === 'CLAIMED',
     verificationRequested: r.directory_status === 'VERIFY_REQUESTED',
+    claimCode: r.claim_code || null,
     source: 'DIRECTORY',
   };
 }
@@ -71,7 +81,7 @@ export async function GET(
 
     const { data, error } = await supabase
       .from('pg_directory_imports')
-      .select('*')
+      .select('id,pg_name,area,address,category,phone,website,rating_raw,rating_numeric,reviews_raw,reviews_numeric,maps_link,directory_status,claim_code,import_batch,created_at')
       .eq('id', id)
       .limit(1);
 
@@ -79,8 +89,50 @@ export async function GET(
     const row = (data as DirectoryRow[] | null)?.[0];
     if (!row) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
 
+    const base: DirectoryBase = {
+      id: row.id,
+      pg_name: row.pg_name,
+      area: row.area,
+      address: row.address,
+      category: row.category,
+      phone: row.phone,
+      rating_numeric: row.rating_numeric,
+      reviews_numeric: row.reviews_numeric,
+      maps_link: row.maps_link,
+      directory_status: row.directory_status,
+      claim_code: row.claim_code,
+    };
+    const enrichment = enrichListing(base);
+
+    // In-app reviews + interest counts (parallel-safe)
+    const [reviews, interestCounts] = await Promise.all([
+      fetchDirectoryReviews(id, 30),
+      countInterests([id]),
+    ]);
+
+    // Optional viewer context (JWT) — my interest status + my review
+    let myInterest: Record<string, unknown> | null = null;
+    let myReview: Record<string, unknown> | null = null;
+    const auth = await requireSession(request).catch(() => ({ user: null }) as never);
+    const user = (auth as { user?: { id: string } | null }).user || null;
+    if (user?.id) {
+      const interests = await ledgerFetch('PG_INTEREST', { entityId: id, userId: user.id, limit: 5 });
+      const active = interests.find((i) => i.details.status !== 'WITHDRAWN');
+      if (active) {
+        myInterest = {
+          id: active.id,
+          type: active.details.type || 'INTEREST',
+          status: active.details.status || 'NEW',
+          moveInDate: active.details.moveInDate || null,
+          createdAt: active.created_at,
+        };
+      }
+      const mine = reviews.find((r) => r.userId === user.id);
+      if (mine) myReview = { id: mine.id, rating: mine.rating, title: mine.title, body: mine.body };
+    }
+
     // Similar listings in the same area (best rated, excluding this one)
-    let similar: DirectoryListing[] = [];
+    let similar: (ReturnType<typeof toListing> & { coverImage: string; priceFrom: number })[] = [];
     if (row.area) {
       const { data: simRows, error: simErr } = await supabase
         .from('pg_directory_imports')
@@ -89,10 +141,17 @@ export async function GET(
         .eq('is_pg_candidate', true)
         .neq('id', id)
         .order('rating_numeric', { ascending: false, nullsFirst: false })
-        .limit(4);
+        .limit(6);
 
       if (!simErr && simRows) {
-        similar = (simRows as DirectoryRow[]).map(toListing);
+        similar = (simRows as DirectoryRow[]).map((s) => {
+          const l = toListing(s);
+          const e = enrichListing({
+            id: s.id, pg_name: s.pg_name, area: s.area, address: s.address, category: s.category,
+            phone: s.phone, rating_numeric: s.rating_numeric, reviews_numeric: s.reviews_numeric,
+          });
+          return { ...l, coverImage: e.coverImage, priceFrom: e.priceFrom };
+        });
       }
     }
 
@@ -104,7 +163,12 @@ export async function GET(
         reviewsRaw: row.reviews_raw || null,
         importBatch: row.import_batch || null,
         createdAt: row.created_at,
+        enrichment,
       },
+      reviews,
+      interestCount: interestCounts[id] || 0,
+      myInterest,
+      myReview,
       similar,
     });
   } catch (error) {
