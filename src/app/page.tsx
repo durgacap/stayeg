@@ -503,12 +503,19 @@ export default function StayeGApp() {
   }, [isLoggedIn, logout]);
 
   useEffect(() => {
-    if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_guide_seen')) {
+    // Owner guide shows only AFTER the setup wizard has been completed or
+    // dismissed — otherwise both dialogs stack on top of each other on first login.
+    if (
+      isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' &&
+      !showSetupWizard &&
+      localStorage.getItem('stayeg_owner_setup_done') &&
+      !localStorage.getItem('stayeg_owner_guide_seen')
+    ) {
       localStorage.setItem('stayeg_owner_guide_seen', '1');
       const t = setTimeout(() => setShowOwnerGuide(true), 100);
       return () => clearTimeout(t);
     }
-  }, [isLoggedIn, currentRole, currentView]);
+  }, [isLoggedIn, currentRole, currentView, showSetupWizard]);
 
   useEffect(() => {
     if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_setup_done')) {
@@ -562,7 +569,15 @@ export default function StayeGApp() {
       <OwnerGuide open={showOwnerGuide} onClose={() => setShowOwnerGuide(false)} />
       {/* Onboarding shows for signed-in tenants on the default layout too */}
       {isTenantApp && <TenantOnboarding key={`onb-default-${isLoggedIn}-${currentRole}`} />}
-      <OwnerSetupWizard open={showSetupWizard} onClose={() => setShowSetupWizard(false)} />
+      <OwnerSetupWizard
+        open={showSetupWizard}
+        onClose={() => {
+          // Mark as done so the wizard doesn't re-open on every dashboard visit
+          // and the owner guide can show next (sequenced, not stacked).
+          try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }
+          setShowSetupWizard(false);
+        }}
+      />
     </div>
   );
 }

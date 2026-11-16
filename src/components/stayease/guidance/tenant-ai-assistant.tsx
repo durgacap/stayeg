@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { authFetch } from '@/lib/api-client';
+import { authFetch, isDemoMode } from '@/lib/api-client';
 import { useAppStore } from '@/store/use-app-store';
 
 interface Message {
@@ -175,6 +175,10 @@ export default function TenantAIAssistant() {
   };
 
   const getAIResponse = async (question: string): Promise<string> => {
+    // Demo mode: authFetch short-circuits with a synthetic empty body (no real
+    // API round-trip), so the live AI is unreachable — use local answers
+    // instead of always replying "I'm sorry, I couldn't process that".
+    if (isDemoMode()) return getFallbackResponse(question);
     try {
       const res = await authFetch('/api/ai-chat', {
         method: 'POST',
@@ -204,7 +208,9 @@ export default function TenantAIAssistant() {
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={() => setIsOpen(true)}
-            className="fixed bottom-24 right-4 sm:right-6 z-40 bg-brand-teal text-white size-14 rounded-full shadow-lg hover:shadow-xl flex items-center justify-center transition-shadow border border-white/20"
+            // Mobile: raised above the sticky action bars (~84px) and the
+            // bottom nav so it never blocks "Show interest" / nav tabs.
+            className="fixed bottom-28 right-4 sm:right-6 z-40 bg-brand-teal text-white size-14 rounded-full shadow-lg hover:shadow-xl flex items-center justify-center transition-shadow border border-white/20"
             aria-label="Open StayEg Assistant"
           >
             <MessageSquare className="size-6" />

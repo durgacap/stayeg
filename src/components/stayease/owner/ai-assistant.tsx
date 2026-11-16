@@ -6,7 +6,7 @@ import {
   MessageSquare, X, Send, Bot, User, Sparkles, Plus, CreditCard, MessageCircle,
   BarChart3, Building2, ChevronRight, Loader2,
 } from 'lucide-react';
-import { authFetch } from '@/lib/api-client';
+import { authFetch, isDemoMode } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -132,6 +132,10 @@ export default function AIAssistant() {
   };
 
   const getAIResponse = async (question: string): Promise<string> => {
+    // Demo mode: authFetch short-circuits with a synthetic empty body, so the
+    // real API is unreachable — answer locally instead of failing with
+    // "I'm sorry, I couldn't process that".
+    if (isDemoMode()) return getFallbackResponse(question);
     try {
       const res = await authFetch('/api/ai-chat', {
         method: 'POST',
@@ -164,7 +168,9 @@ export default function AIAssistant() {
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
             onClick={() => setAIChatOpen(true)}
-            className="fixed bottom-6 right-6 z-50 bg-gradient-to-r from-brand-deep to-brand-teal text-white size-14 rounded-full shadow-lg hover:shadow-xl flex items-center justify-center transition-shadow"
+            // Mobile: sit ABOVE the bottom nav (~72px + safe-area) so the
+            // nav's rightmost tab stays tappable; desktop keeps original spot.
+            className="fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-50 bg-gradient-to-r from-brand-deep to-brand-teal text-white size-14 rounded-full shadow-lg hover:shadow-xl flex items-center justify-center transition-shadow"
           >
             <Bot className="size-6" />
           </motion.button>
