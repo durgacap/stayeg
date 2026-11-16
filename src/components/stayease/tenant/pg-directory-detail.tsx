@@ -720,7 +720,7 @@ export default function PGDirectoryDetail() {
             {/* Google Maps embed */}
             <div className="overflow-hidden rounded-xl border border-border/50 min-h-[240px]">
               <iframe
-                title={`Google Map — ${listing.name}, ${enrichment.area}`}
+                title={`Google Map — ${listing.name}, ${listing.area || 'Bangalore'}`}
                 src={mapSrc}
                 width="100%"
                 height="260"

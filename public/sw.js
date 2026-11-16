@@ -9,7 +9,7 @@
  *   - Never caches HTML or API responses, so the preview/deployments stay fresh.
  */
 
-const CACHE = 'stayeg-static-v2';
+const CACHE = 'stayeg-static-v3';
 const STATIC_CACHEABLE = [
   '/icon.svg',
   '/logo.svg',

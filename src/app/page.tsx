@@ -130,6 +130,24 @@ const OWNER_MOBILE_NAV = [
 ];
 
 const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
+
+/**
+ * Deep-link intent captured ONCE at module load — BEFORE the bootstrap effect
+ * rehydrates the persisted store and rewrites the URL query (fixes: opening
+ * /?view=TENANT_HOME while a stale session exists landed on the old view
+ * because the deep-link effect re-read the already-overwritten URL).
+ */
+const INITIAL_VIEW_PARAM: string | null =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('view')
+    : null;
+
+const DEEPLINK_VIEWS = new Set([
+  'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
+  'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
+  'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
+  'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
+] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
 const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
@@ -156,7 +174,7 @@ function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_M
                 animate={{
                   width: isActive ? 64 : 48,
                   height: 32,
-                  backgroundColor: isActive ? 'rgba(14, 116, 144, 0.12)' : 'transparent',
+                  backgroundColor: isActive ? 'rgba(14, 116, 144, 0.12)' : 'rgba(0, 0, 0, 0)',
                 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 30 }}
               >
@@ -428,30 +446,23 @@ export default function StayeGApp() {
   }, [logout]);
 
   // Deep-link support: /?view=TENANT_EXPLORE (used by PWA shortcuts & shared links)
+  // Reads the INITIAL param captured at module load — not the live URL, which the
+  // bootstrap effect rewrites after rehydration (race fixed).
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const requested = params.get('view');
-    if (!requested) return;
-    const DEEPLINK_VIEWS = new Set([
-      'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
-      'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
-      'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
-      'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
-    ]);
-    if (DEEPLINK_VIEWS.has(requested)) {
-      const current = useAppStore.getState().currentView;
-      if (current !== requested) {
-        // Replace (not push) so a deep-link open doesn't create a junk back entry
-        replaceView(requested as AppView);
-      }
-      // Clean the URL so refresh/back behaviour stays predictable
-      window.history.replaceState(
-        { stayegView: requested },
-        '',
-        `${window.location.pathname}?view=${encodeURIComponent(requested)}`
-      );
+    const requested = INITIAL_VIEW_PARAM;
+    if (!requested || !DEEPLINK_VIEWS.has(requested as AppView)) return;
+    const current = useAppStore.getState().currentView;
+    if (current !== requested) {
+      // Replace (not push) so a deep-link open doesn't create a junk back entry
+      replaceView(requested as AppView);
     }
+    // Clean the URL so refresh/back behaviour stays predictable
+    window.history.replaceState(
+      { stayegView: requested },
+      '',
+      `${window.location.pathname}?view=${encodeURIComponent(requested)}`
+    );
   }, [replaceView]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
