@@ -14,6 +14,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import NotificationsPanel from '@/components/stayease/notifications-panel';
 import { useAppStore } from '@/store/use-app-store';
 import { isDemoMode } from '@/lib/api-client';
 import { getDemoBookings, getDemoPayments } from '@/lib/demo-data';
@@ -172,17 +173,9 @@ export default function TenantHome() {
             <h1 className="text-xl font-bold text-foreground -mt-0.5">{firstName} 👋</h1>
           </div>
         </div>
-        <button
-          onClick={() => setCurrentView('TENANT_SUPPORT')}
-          className="relative size-10 rounded-full bg-muted/60 flex items-center justify-center hover:bg-muted transition-colors"
-        >
-          <Bell className="size-5 text-muted-foreground" />
-          {pendingPayments.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 size-4 rounded-full bg-red-500 text-[9px] text-white flex items-center justify-center font-bold">
-              {pendingPayments.length}
-            </span>
-          )}
-        </button>
+        {/* Bell opens the real notifications panel (popover) — was wrongly
+            navigating to Support, which felt like "bell not working". */}
+        <NotificationsPanel />
       </motion.div>
 
       {/* ---- Profile nudges (KYC / phone) ---- */}

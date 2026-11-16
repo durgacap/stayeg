@@ -208,18 +208,32 @@ export const useAppStore = create<AppState>()(
       },
       viewHistory: [],
       goBack: () => {
-        // Prefer the real browser history stack so the hardware/gesture back
-        // and the in-app back buttons stay perfectly in sync.
-        if (typeof window !== 'undefined' && window.history.state?.stayegView && get().viewHistory.length > 0) {
-          window.history.back();
-          return;
-        }
+        // In-app back buttons ALWAYS work from the internal stack (survives
+        // refresh / transient-view remapping that can desync browser history).
         const history = get().viewHistory;
         if (history.length > 0) {
           const prev = history[history.length - 1];
           set({ currentView: prev, viewHistory: history.slice(0, -1) });
-        } else {
-          set({ currentView: 'LANDING' });
+          // Keep the URL/history-state in sync without adding a new entry.
+          if (typeof window !== 'undefined') {
+            try { window.history.replaceState({ stayegView: prev }, '', viewUrl(prev)); } catch { /* noop */ }
+          }
+          return;
+        }
+        // No internal history (deep-link entry, post-refresh) — NEVER rely on
+        // browser back here: it can pop to the SAME view (dead click) or exit
+        // the app. Land on a sensible home instead.
+        const role = get().currentRole;
+        const home: AppView = get().isLoggedIn
+          ? (role === 'OWNER' ? 'OWNER_DASHBOARD' : role === 'ADMIN' ? 'ADMIN_DASHBOARD' : role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'TENANT_HOME')
+          : 'LANDING';
+        if (get().currentView === home) {
+          // Already home — nothing to go back to.
+          return;
+        }
+        set({ currentView: home, viewHistory: [] });
+        if (typeof window !== 'undefined') {
+          try { window.history.replaceState({ stayegView: home }, '', viewUrl(home)); } catch { /* noop */ }
         }
       },
       popToView: (view) => set((s) => {
@@ -341,6 +355,13 @@ export const useAppStore = create<AppState>()(
             restoredView = p.currentView;
           }
         }
+        // Sanitize restored history: after a refresh (esp. when a transient view
+        // was remapped) the tail can duplicate the restored view, which made the
+        // in-app back button land on the SAME view — a dead click.
+        let restoredHistory = Array.isArray(p.viewHistory) ? (p.viewHistory as AppView[]) : current.viewHistory;
+        while (restoredHistory.length > 0 && restoredHistory[restoredHistory.length - 1] === restoredView) {
+          restoredHistory = restoredHistory.slice(0, -1);
+        }
         return {
           ...current,
           // Only override auth + navigation-related fields from persisted storage
@@ -349,7 +370,7 @@ export const useAppStore = create<AppState>()(
           currentUser: p.currentUser ?? current.currentUser,
           currentRole: p.currentRole ?? current.currentRole,
           currentView: restoredView,
-          viewHistory: Array.isArray(p.viewHistory) ? (p.viewHistory as AppView[]) : current.viewHistory,
+          viewHistory: restoredHistory,
           exploreState: p.exploreState ? { ...DEFAULT_EXPLORE, ...p.exploreState } : current.exploreState,
         };
       },

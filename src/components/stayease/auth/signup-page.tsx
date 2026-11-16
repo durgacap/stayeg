@@ -405,6 +405,11 @@ export default function SignupPage() {
       kycStatus: 'NOT_STARTED',
       createdAt: new Date().toISOString(),
     };
+    // CRITICAL: flag demo mode BEFORE login — the token-validity check on the
+    // next reload logs out any session without a JWT unless demo mode is set.
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('stayeg-demo-mode', 'true');
+    }
     login(user);
     showToast('Demo mode — account created locally');
     setIsSubmitting(false);
