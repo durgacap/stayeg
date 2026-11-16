@@ -24,6 +24,12 @@ function viewUrl(view: AppView): string {
   return `${base}?view=${encodeURIComponent(view)}`;
 }
 
+/** Scroll the page back to the top on view changes (SPA has no route change). */
+function scrollToTop(): void {
+  if (typeof window === 'undefined') return;
+  try { window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior }); } catch { window.scrollTo(0, 0); }
+}
+
 interface ExploreUiState {
   query: string;
   area: string;
@@ -205,6 +211,7 @@ export const useAppStore = create<AppState>()(
         if (typeof window !== 'undefined') {
           try { window.history.pushState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
         }
+        scrollToTop();
       },
       viewHistory: [],
       goBack: () => {
@@ -218,6 +225,7 @@ export const useAppStore = create<AppState>()(
           if (typeof window !== 'undefined') {
             try { window.history.replaceState({ stayegView: prev }, '', viewUrl(prev)); } catch { /* noop */ }
           }
+          scrollToTop();
           return;
         }
         // No internal history (deep-link entry, post-refresh) — NEVER rely on
@@ -235,17 +243,22 @@ export const useAppStore = create<AppState>()(
         if (typeof window !== 'undefined') {
           try { window.history.replaceState({ stayegView: home }, '', viewUrl(home)); } catch { /* noop */ }
         }
+        scrollToTop();
       },
-      popToView: (view) => set((s) => {
-        const idx = s.viewHistory.lastIndexOf(view);
-        const newHistory = idx >= 0 ? s.viewHistory.slice(0, idx) : s.viewHistory.slice(0, -1);
-        return { currentView: view, viewHistory: idx >= 0 || newHistory.length > 0 ? newHistory : [] };
-      }),
+      popToView: (view) => {
+        set((s) => {
+          const idx = s.viewHistory.lastIndexOf(view);
+          const newHistory = idx >= 0 ? s.viewHistory.slice(0, idx) : s.viewHistory.slice(0, -1);
+          return { currentView: view, viewHistory: idx >= 0 || newHistory.length > 0 ? newHistory : [] };
+        });
+        scrollToTop();
+      },
       replaceView: (view) => {
         set({ currentView: view, viewHistory: [] });
         if (typeof window !== 'undefined') {
           try { window.history.replaceState({ stayegView: view }, '', viewUrl(view)); } catch { /* noop */ }
         }
+        scrollToTop();
       },
       clearHistory: () => set({ viewHistory: [] }),
       exploreState: DEFAULT_EXPLORE,
