@@ -2,9 +2,12 @@
  * POST /api/auth/tenant-signup
  *
  * Completes tenant signup AFTER the email OTP has been verified.
- * Body: { signupToken, name, phone?, gender?, city?, occupation? }
+ * Body: { signupToken, userId, password, name, phone?, gender?, city?, occupation? }
  *   - signupToken: 15-minute purpose-scoped JWT issued by /api/auth/email-otp
  *     (proof that the person controls the email address).
+ *   - userId: the User ID (username) the user chooses for login.
+ *   - password: stored as a REAL password in Supabase Auth, enabling
+ *     User ID / email + password login afterwards.
  *
  * Creates a TENANT user with email_verified = true (stored in the
  * USER_VERIFICATION ledger) and returns { user, token } (auto login).
@@ -14,11 +17,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { signToken, verifyPurposeToken } from '@/lib/jwt';
 import { updateUserVerification, normalizeEmail, normalizePhone } from '@/lib/otp-pool';
+import {
+  validateUsername,
+  validatePassword,
+  isUsernameAvailable,
+  setAuthPassword,
+  saveUserCredentials,
+  findAuthUserByEmail,
+  getUserCredentials,
+} from '@/lib/supabase-auth';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const { signupToken, name, phone, gender, city, occupation } = body;
+    // Accept both field names (userId preferred, username as alias)
+    const username = String(body.userId || body.username || '').trim();
+    const password = String(body.password || '');
 
     if (!signupToken) {
       return NextResponse.json({ error: 'Email verification token is missing. Please verify your email first.' }, { status: 400 });
@@ -38,6 +53,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Please enter your full name' }, { status: 400 });
     }
 
+    /* ── User ID + password validation (required for every new account) ── */
+    const uname = validateUsername(username);
+    if (!uname.ok) {
+      return NextResponse.json({ error: uname.message }, { status: 400 });
+    }
+    const pass = validatePassword(password);
+    if (!pass.ok) {
+      return NextResponse.json({ error: pass.message }, { status: 400 });
+    }
+    if (!(await isUsernameAvailable(username))) {
+      return NextResponse.json({ error: 'That User ID is already taken. Please choose another one.' }, { status: 409 });
+    }
+
     // Duplicate check (account may have been created meanwhile, e.g. double submit)
     const { data: existing } = await supabase
       .from('users')
@@ -47,24 +75,54 @@ export async function POST(request: NextRequest) {
 
     if (existing && existing.length > 0) {
       const u = existing[0];
-      const token = await signToken({ userId: u.id, email: u.email, role: u.role });
-      return NextResponse.json({
-        user: {
-          id: u.id,
-          name: u.name,
-          email: u.email,
-          phone: u.phone || '',
-          role: u.role,
-          avatar: u.avatar || '',
-          gender: u.gender || '',
-          isVerified: !!u.is_verified,
-          city: u.city || '',
-          occupation: u.occupation || '',
-          createdAt: u.created_at,
-        },
-        token,
-        alreadyExisted: true,
-      });
+
+      // Account exists but was created without a password (legacy OTP signup):
+      // allow this verified flow to attach the chosen User ID + password.
+      const creds = await getUserCredentials(u.id);
+      const authUser = await findAuthUserByEmail(email);
+      const hasRealPassword = !!authUser && authUser.email_confirmed;
+
+      if (!hasRealPassword) {
+        const takenByOther =
+          (await isUsernameAvailable(username)) === false &&
+          creds?.username?.toLowerCase() !== username.toLowerCase();
+        if (takenByOther) {
+          return NextResponse.json({ error: 'That User ID is already taken. Please choose another one.' }, { status: 409 });
+        }
+        const pwd = await setAuthPassword(email, password);
+        if (!pwd.ok) {
+          return NextResponse.json({ error: 'Could not set your password. Please try again.' }, { status: 500 });
+        }
+        await saveUserCredentials(u.id, {
+          username,
+          authUserId: pwd.data.authUserId,
+          email,
+        });
+        const token = await signToken({ userId: u.id, email: u.email, role: u.role });
+        return NextResponse.json({
+          user: {
+            id: u.id,
+            name: u.name,
+            email: u.email,
+            phone: u.phone || '',
+            role: u.role,
+            avatar: u.avatar || '',
+            gender: u.gender || '',
+            isVerified: !!u.is_verified,
+            city: u.city || '',
+            occupation: u.occupation || '',
+            createdAt: u.created_at,
+          },
+          token,
+          alreadyExisted: true,
+          passwordAttached: true,
+        });
+      }
+
+      return NextResponse.json(
+        { error: 'An account with this email already exists. Please log in with your User ID and password.', code: 'ACCOUNT_EXISTS' },
+        { status: 409 }
+      );
     }
 
     // Optional phone uniqueness check
@@ -114,6 +172,21 @@ export async function POST(request: NextRequest) {
       email,
       emailVerifiedAt: new Date().toISOString(),
     }).catch(() => null);
+
+    /* ── Real password setup in Supabase Auth + username ledger ── */
+    const pwd = await setAuthPassword(email, password);
+    if (!pwd.ok) {
+      console.error('tenant-signup setAuthPassword failed:', pwd.code, pwd.message);
+      return NextResponse.json(
+        { error: 'Account created but password setup failed. Use "Forgot password" to set it, or try signing up again.' },
+        { status: 502 }
+      );
+    }
+    await saveUserCredentials(created.id, {
+      username,
+      authUserId: pwd.data.authUserId,
+      email,
+    });
 
     // Welcome + poll-invite notifications (idempotent, non-blocking)
     const { sendWelcomeNotifications } = await import('@/lib/welcome-notifications');

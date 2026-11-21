@@ -57,6 +57,7 @@ const eslintConfig = [...nextCoreWebVitals, ...nextTypescript, {
     "generate-doc.js",
     "server-manager.js",
     "start-prod.js",
+    "detached-start.js",
     "*.cjs",
     "*.sh",
     "scripts/**",

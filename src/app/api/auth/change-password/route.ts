@@ -1,21 +1,21 @@
 /**
  * POST /api/auth/change-password
- * 
+ *
  * Change password for an authenticated user (in-session).
- * Requires current password verification.
+ * Current password is verified via Supabase Auth (REAL check) and the new
+ * password is stored in Supabase Auth — never in app tables.
  */
 
-import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
-import { verifyPassword, hashPassword } from '@/lib/password';
+import { signInWithPassword, changeAuthPassword, validatePassword, getUserCredentials, findAuthUserByEmail } from '@/lib/supabase-auth';
 
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireSession(request);
     if ('error' in authResult) return authResult.error;
 
-    const body = await request.json();
+    const body = await request.json().catch(() => ({}));
     const { currentPassword, newPassword } = body;
 
     if (!currentPassword || !newPassword) {
@@ -25,48 +25,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (newPassword.length < 8) {
-      return NextResponse.json(
-        { error: 'New password must be at least 8 characters' },
-        { status: 400 }
-      );
+    const pCheck = validatePassword(String(newPassword));
+    if (!pCheck.ok) {
+      return NextResponse.json({ error: pCheck.message }, { status: 400 });
     }
 
-    // Fetch user's current password hash
-    const { data: user, error: fetchError } = await supabase
-      .from('users')
-      .select('id, password_hash')
-      .eq('id', authResult.user.id)
-      .single();
+    const email = String(authResult.user.email || '').toLowerCase();
 
-    if (fetchError || !user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 });
-    }
-
-    // Verify current password
-    if (!user.password_hash) {
+    // REAL current-password verification via Supabase Auth
+    const check = await signInWithPassword(email, String(currentPassword));
+    if (!check.ok) {
       return NextResponse.json(
-        { error: 'No password set for this account. Use OTP login to set a password first.' },
-        { status: 400 }
-      );
-    }
-
-    const isCurrentValid = await verifyPassword(currentPassword, user.password_hash);
-    if (!isCurrentValid) {
-      return NextResponse.json(
-        { error: 'Current password is incorrect' },
+        { error: check.code === 'invalid_credentials' ? 'Current password is incorrect' : check.message },
         { status: 401 }
       );
     }
 
-    // Hash new password and update
-    const newHash = await hashPassword(newPassword);
-    const { error: updateError } = await supabase
-      .from('users')
-      .update({ password_hash: newHash })
-      .eq('id', authResult.user.id);
+    // Resolve the GoTrue user id (from the verified session or the ledger)
+    let authUserId = check.data.authUserId;
+    if (!authUserId) {
+      const creds = await getUserCredentials(String(authResult.user.id));
+      authUserId = creds?.authUserId || (await findAuthUserByEmail(email))?.id || '';
+    }
+    if (!authUserId) {
+      return NextResponse.json(
+        { error: 'Password service unavailable for this account. Please use "Forgot password".', code: 'NO_AUTH_ACCOUNT' },
+        { status: 400 }
+      );
+    }
 
-    if (updateError) throw updateError;
+    const updated = await changeAuthPassword(authUserId, String(newPassword));
+    if (!updated.ok) {
+      console.error('change-password error:', updated.code, updated.message);
+      return NextResponse.json({ error: 'Could not update your password. Please try again.' }, { status: 500 });
+    }
 
     return NextResponse.json({ success: true, message: 'Password updated successfully' });
   } catch (error) {
