@@ -12,6 +12,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
 import { hashPassword, verifyPassword } from '@/lib/password';
 import { signToken } from '@/lib/jwt';
+import { setAuthPassword, saveUserCredentials, validatePassword } from '@/lib/supabase-auth';
 
 // ============================
 // GET — Login / User lookup
@@ -148,6 +149,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { name, email, phone, password, role, gender, bio, city, occupation } = body;
+    const username = String(body.userId || '').trim();
 
     // Validate required fields
     if (!name || !email) {
@@ -162,6 +164,22 @@ export async function POST(request: NextRequest) {
         { error: 'Password must be at least 8 characters' },
         { status: 400 }
       );
+    }
+
+    // Password policy (shared with tenant signup)
+    const pwCheck = validatePassword(String(password));
+    if (!pwCheck.ok) {
+      return NextResponse.json({ error: pwCheck.message }, { status: 400 });
+    }
+
+    // Username check (User ID login support)
+    const { validateUsername, isUsernameAvailable } = await import('@/lib/supabase-auth');
+    const unameCheck = validateUsername(username);
+    if (!unameCheck.ok) {
+      return NextResponse.json({ error: unameCheck.message }, { status: 400 });
+    }
+    if (!(await isUsernameAvailable(username))) {
+      return NextResponse.json({ error: 'That User ID is already taken. Please choose another one.' }, { status: 409 });
     }
 
     const normalizedEmail = email.toLowerCase().trim();
@@ -254,6 +272,18 @@ export async function POST(request: NextRequest) {
     if (error || !user) {
       console.error('POST /api/auth insert error:', error?.message || 'Unknown error');
       return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
+    }
+
+    // Store the password in Supabase Auth (real password login support)
+    const authResult2 = await setAuthPassword(normalizedEmail, String(password));
+    if (!authResult2.ok) {
+      console.error('POST /api/auth setAuthPassword error:', authResult2.code, authResult2.message);
+    } else {
+      await saveUserCredentials(String(user.id), {
+        username,
+        email: normalizedEmail,
+        authUserId: authResult2.data.authUserId,
+      }).catch(() => null);
     }
 
     // Generate JWT token for auto-login

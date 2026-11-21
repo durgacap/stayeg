@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Building2, Phone, User as UserIcon, Lock, Eye, EyeOff, ArrowRight, ArrowLeft,
   Mail, MapPin, Briefcase, FileText, Camera, Check, ShieldCheck, ShieldAlert,
-  RefreshCw, Timer,
+  RefreshCw, Timer, IdCard, AtSign,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,7 @@ import type { UserRole, User } from '@/lib/types';
 interface SignupForm {
   fullName: string;
   email: string;
+  userId: string;
   phone: string;
   password: string;
   confirmPassword: string;
@@ -39,6 +40,7 @@ interface SignupForm {
 const INITIAL_FORM: SignupForm = {
   fullName: '',
   email: '',
+  userId: '',
   phone: '',
   password: '',
   confirmPassword: '',
@@ -106,6 +108,37 @@ export default function SignupPage() {
   const [emailDemoOTP, setEmailDemoOTP] = useState('');
   const [signupToken, setSignupToken] = useState('');
   const [otpCountdown, setOtpCountdown] = useState(0);
+
+  /* ── User ID availability (live check) ── */
+  const [userIdStatus, setUserIdStatus] = useState<'idle' | 'checking' | 'ok' | 'taken' | 'invalid'>("idle");
+  const [userIdMsg, setUserIdMsg] = useState('');
+
+  useEffect(() => {
+    const uid = form.userId.trim();
+    const t = setTimeout(async () => {
+      if (!uid) {
+        setUserIdStatus('idle');
+        setUserIdMsg('');
+        return;
+      }
+      setUserIdStatus('checking');
+      try {
+        const res = await fetch('/api/auth/credential?check=username&value=' + encodeURIComponent(uid));
+        const data = await res.json();
+        if (data.available) {
+          setUserIdStatus('ok');
+          setUserIdMsg('User ID available');
+        } else {
+          setUserIdStatus(data.error && !/taken/i.test(data.error) ? 'invalid' : 'taken');
+          setUserIdMsg(data.error || 'User ID not available');
+        }
+      } catch {
+        setUserIdStatus('idle');
+        setUserIdMsg('');
+      }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [form.userId]);
 
   /* Pre-fill verified identity coming from the login page OTP flow (deferred) */
   useEffect(() => {
@@ -222,14 +255,16 @@ export default function SignupPage() {
     if (!form.fullName.trim()) { showToast('Please enter your full name'); return false; }
     if (!isValidEmail(form.email)) { showToast('Please enter a valid email address'); return false; }
     if (form.role === 'TENANT') {
-      // Tenants sign up with a verified email OTP — no password needed
+      // Tenants sign up with a verified email OTP + User ID + password
       if (emailOTPStage !== 'verified' || !signupToken) {
         showToast('Please verify your email with the OTP before continuing');
         return false;
       }
-      return true;
     }
-    if (form.phone.length < 10) { showToast('Please enter a valid phone number'); return false; }
+    if (userIdStatus !== 'ok') {
+      showToast(userIdStatus === 'checking' ? 'Checking User ID availability…' : 'Please choose a valid, available User ID');
+      return false;
+    }
     if (form.password.length < 8) { showToast('Password must be at least 8 characters'); return false; }
     if (form.password !== form.confirmPassword) { showToast('Passwords do not match'); return false; }
     return true;
@@ -271,7 +306,7 @@ export default function SignupPage() {
 
     setIsSubmitting(true);
 
-    /* ── TENANT: OTP-verified signup (no password) ── */
+    /* ── TENANT: OTP-verified signup + User ID + password ── */
     if (form.role === 'TENANT') {
       try {
         const res = await fetch('/api/auth/tenant-signup', {
@@ -279,6 +314,8 @@ export default function SignupPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             signupToken,
+            userId: form.userId.trim(),
+            password: form.password,
             name: form.fullName,
             phone: form.phone || undefined,
             gender: form.gender || undefined,
@@ -333,6 +370,7 @@ export default function SignupPage() {
         body: JSON.stringify({
           name: form.fullName,
           email: form.email,
+          userId: form.userId.trim(),
           phone: form.phone,
           password: form.password,
           role: form.role,
@@ -586,9 +624,9 @@ export default function SignupPage() {
                             </button>
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            We&apos;ll email you a one-time code — tenants sign up without a password.
+                            A REAL code will be emailed to your inbox. After verifying, choose your User ID &amp; password to log in.
                           </p>
-                          {emailOTPStage === 'sent' && (
+                          {(emailOTPStage === 'sent' || emailOTPStage === 'verifying') && (
                             <motion.div
                               initial={{ opacity: 0, height: 0 }}
                               animate={{ opacity: 1, height: 'auto' }}
@@ -634,6 +672,45 @@ export default function SignupPage() {
                     </div>
                   )}
 
+                  {/* ── User ID (login username) — all roles ── */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="signup-userid" className="text-sm font-medium text-foreground">
+                      User ID <span className="text-red-500">*</span>
+                    </Label>
+                    <div className="relative">
+                      <IdCard className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                      <Input
+                        id="signup-userid"
+                        type="text"
+                        autoCapitalize="none"
+                        autoComplete="username"
+                        placeholder="e.g. rahul_kumar or rahul2003"
+                        value={form.userId}
+                        onChange={(e) => updateForm('userId', e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+                        className={`pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+                          userIdStatus === 'taken' || userIdStatus === 'invalid' ? 'border-red-400' : userIdStatus === 'ok' ? 'border-green-500' : ''
+                        }`}
+                      />
+                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                        {userIdStatus === 'checking' && (
+                          <RefreshCw className="size-4 text-muted-foreground animate-spin" />
+                        )}
+                        {userIdStatus === 'ok' && <Check className="size-4 text-green-600" />}
+                        {(userIdStatus === 'taken' || userIdStatus === 'invalid') && (
+                          <ShieldAlert className="size-4 text-red-500" />
+                        )}
+                      </div>
+                    </div>
+                    {userIdMsg && (
+                      <p className={`text-[11px] ${userIdStatus === 'ok' ? 'text-green-600' : userIdStatus === 'taken' || userIdStatus === 'invalid' ? 'text-red-500' : 'text-muted-foreground'}`}>
+                        {userIdMsg}
+                      </p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      3–20 characters, letters/numbers/underscore. This is what you&apos;ll use to log in.
+                    </p>
+                  </div>
+
                   <div className="space-y-1.5">
                     <Label htmlFor="signup-phone" className="text-sm font-medium text-foreground">
                       Phone Number {form.role === 'TENANT' ? '(optional)' : '*'}
@@ -656,19 +733,18 @@ export default function SignupPage() {
                     )}
                   </div>
 
-                  {/* Password fields — not required for TENANT (email OTP account) */}
-                  {form.role !== 'TENANT' && (
-                    <>
+                  {/* Password fields — required for ALL roles (real password login) */}
+                  <>
                   <div className="space-y-1.5">
                     <Label htmlFor="signup-password" className="text-sm font-medium text-foreground">
-                      Password *
+                      Password <span className="text-red-500">*</span>
                     </Label>
                     <div className="relative">
                       <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                       <Input
                         id="signup-password"
                         type={showPassword ? 'text' : 'password'}
-                        placeholder="Min 6 characters"
+                        placeholder="Min 8 characters, 1 letter & 1 number"
                         value={form.password}
                         onChange={(e) => updateForm('password', e.target.value)}
                         className="pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
@@ -734,8 +810,7 @@ export default function SignupPage() {
                       <p className="text-[11px] text-red-500">Passwords do not match</p>
                     )}
                   </div>
-                    </>
-                  )}
+                  </>
 
                   <Button
                     onClick={handleNext}

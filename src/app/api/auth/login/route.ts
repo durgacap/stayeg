@@ -1,58 +1,100 @@
 /**
  * POST /api/auth/login
  *
- * Secure login endpoint using POST with credentials in the body.
- * Returns user data + JWT token on success.
+ * Password login with either the User ID (username) or the email address.
+ * The password check is REAL — it hits Supabase Auth (GoTrue) with
+ * grant_type=password, so credentials live server-side.
+ *
+ * Body: { identifier, password }  (identifier = username or email)
+ *       { email | phone, password }  (legacy clients)
+ *
+ * Returns user data + StayEg JWT on success.
  */
 
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyPassword } from '@/lib/password';
 import { signToken } from '@/lib/jwt';
+import { signInWithPassword, findEmailByUsername, getUserCredentials } from '@/lib/supabase-auth';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { email, phone, password } = body;
+    const password = String(body.password || '');
+    const identifier = String(
+      body.identifier || body.email || body.username || ''
+    ).trim();
 
-    if (!email && !phone) {
-      return NextResponse.json({ error: 'Email or phone is required' }, { status: 400 });
+    if (!identifier && !body.phone) {
+      return NextResponse.json({ error: 'User ID or email is required', code: 'IDENTIFIER_REQUIRED' }, { status: 400 });
     }
 
     const baseSelect = 'id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at';
 
-    // Build query
-    let query = supabase.from('users').select(baseSelect + ',password_hash');
-    if (email) query = query.eq('email', email.toLowerCase().trim());
-    if (phone) query = query.eq('phone', phone.trim());
-    query = query.limit(1);
+    /* ── Resolve the identifier to an app user ──
+       1) If it looks like an email → query users by email.
+       2) Otherwise treat it as a User ID → resolve via the credentials ledger. */
+    let user: Record<string, unknown> | null = null;
+    let email = '';
 
-    const result = await query;
-    const users = result.data;
-    const error = result.error;
+    if (identifier.includes('@')) {
+      email = identifier.toLowerCase().trim();
+      const { data } = await supabase
+        .from('users')
+        .select(baseSelect)
+        .eq('email', email)
+        .limit(1);
+      user = data?.[0] || null;
+    } else {
+      const ledgerEmail = await findEmailByUsername(identifier);
+      if (ledgerEmail) {
+        email = ledgerEmail.toLowerCase();
+        const { data } = await supabase
+          .from('users')
+          .select(baseSelect)
+          .eq('email', email)
+          .limit(1);
+        user = data?.[0] || null;
+      }
+    }
 
-    // Handle missing password_hash column gracefully
-    let user: any = null;
-    if (error && error.message?.includes('password_hash')) {
-      const retryQuery = supabase.from('users').select(baseSelect);
-      if (email) retryQuery.eq('email', email.toLowerCase().trim());
-      if (phone) retryQuery.eq('phone', phone.trim());
-      const retry = await retryQuery.limit(1);
-      user = retry.data?.[0] || null;
-    } else if (users && users.length > 0) {
-      user = users[0];
+    // Legacy path: phone identifier (OTP users without passwords)
+    if (!user && body.phone) {
+      const { data } = await supabase
+        .from('users')
+        .select(baseSelect)
+        .eq('phone', String(body.phone).trim())
+        .limit(1);
+      user = data?.[0] || null;
+      if (user) email = String(user.email || '').toLowerCase();
     }
 
     if (!user) {
-      return NextResponse.json({ error: 'User not found', code: 'USER_NOT_FOUND' }, { status: 404 });
+      return NextResponse.json({ error: 'Account not found. Check your User ID or email.', code: 'USER_NOT_FOUND' }, { status: 404 });
     }
 
-    // Password verification (if user has password_hash)
-    if (user.password_hash && password) {
-      const isValid = await verifyPassword(password, user.password_hash);
-      if (!isValid) {
-        return NextResponse.json({ error: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 401 });
-      }
+    /* ── Password check (REAL via Supabase Auth) ── */
+    if (!password) {
+      return NextResponse.json(
+        { error: 'Please enter your password. You can also log in with an OTP code.', code: 'PASSWORD_REQUIRED' },
+        { status: 400 }
+      );
+    }
+
+    if (!email) {
+      // No email on the account (phone-only user) → password not available
+      return NextResponse.json(
+        { error: 'This account has no password. Please log in with an OTP code.', code: 'NO_PASSWORD' },
+        { status: 400 }
+      );
+    }
+
+    const auth = await signInWithPassword(email, password);
+    if (!auth.ok) {
+      const invalid = /invalid|incorrect|wrong|credential/i.test(auth.message) || auth.status === 400;
+      return NextResponse.json(
+        { error: invalid ? 'Incorrect password. Try again or reset it.' : auth.message, code: invalid ? 'INVALID_PASSWORD' : auth.code },
+        { status: invalid ? 401 : auth.status || 500 }
+      );
     }
 
     // Check if OWNER account is pending approval
@@ -63,17 +105,18 @@ export async function POST(request: NextRequest) {
       }, { status: 403 });
     }
 
-    // Generate JWT token
+    // Generate StayEg JWT (app session, decoupled from Supabase session)
     const token = await signToken({
-      userId: user.id,
-      email: user.email,
-      role: user.role,
+      userId: String(user.id),
+      email: String(user.email || email),
+      role: String(user.role || 'TENANT'),
     });
 
-    // Remove password_hash from response
-    const { password_hash: _, ...safeUser } = user;
-
-    return NextResponse.json({ user: safeUser, token });
+    return NextResponse.json({
+      user,
+      token,
+      username: (await getUserCredentials(String(user.id)))?.username || undefined,
+    });
   } catch (error) {
     console.error('POST /api/auth/login error:', error);
     return NextResponse.json({ error: 'Login failed' }, { status: 500 });
