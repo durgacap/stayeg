@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
+import { requireSession, requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 // In Supabase, tenants are users with active bookings in a PG.
 // This route provides a tenant management view by combining bookings + users + beds + rooms.
@@ -29,6 +29,10 @@ export async function GET(request: NextRequest) {
     // Get all PG IDs for this owner
     let pgIds: string[] = [];
     if (pgId) {
+      // SECURITY FIX (v2.1): verify the requested PG belongs to the caller —
+      // previously any owner could read another owner's tenant list via pgId.
+      const deny = await assertPgOwnership(request, pgId);
+      if (deny) return deny;
       pgIds = [pgId];
     } else {
       const { data: pgs } = await supabase
@@ -102,7 +106,9 @@ export async function GET(request: NextRequest) {
 // POST /api/tenants — Create a tenant (via booking)
 export async function POST(request: NextRequest) {
   try {
-    const authResult = await requireSession(request);
+    // SECURITY FIX (v2.1): OWNER/ADMIN only — previously ANY logged-in user
+    // (including TENANTs) could check any user into any bed of any PG.
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
@@ -114,6 +120,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Ownership guard — owner can only check tenants into their own PGs
+    const deny = await assertPgOwnership(request, pgId);
+    if (deny) return deny;
 
     // Check bed is available
     const { data: bed, error: bedError } = await supabase
@@ -183,7 +193,8 @@ export async function POST(request: NextRequest) {
 // PUT /api/tenants — Update tenant (change bed/status)
 export async function PUT(request: NextRequest) {
   try {
-    const authResult = await requireSession(request);
+    // SECURITY FIX (v2.1): OWNER/ADMIN only
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
@@ -193,15 +204,22 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'bookingId is required' }, { status: 400 });
     }
 
-    // Fetch existing booking
+    // Fetch existing booking (with pg → owner chain)
     const { data: existing, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, bed_id, status')
+      .select('id, bed_id, status, pg:pgs(id, owner_id)')
       .eq('id', bookingId)
       .single();
 
     if (fetchError || !existing) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+    }
+
+    // Ownership guard through booking → pg → owner_id
+    const bookingPgId = (existing as unknown as { pg?: { id?: string } })?.pg?.id;
+    if (bookingPgId) {
+      const deny = await assertPgOwnership(request, bookingPgId);
+      if (deny) return deny;
     }
 
     // Handle bed change
@@ -249,7 +267,8 @@ export async function PUT(request: NextRequest) {
 // DELETE /api/tenants — Remove tenant (cancel booking, free bed)
 export async function DELETE(request: NextRequest) {
   try {
-    const authResult = await requireSession(request);
+    // SECURITY FIX (v2.1): OWNER/ADMIN only
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
 
     const { searchParams } = new URL(request.url);
@@ -259,15 +278,22 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'bookingId is required' }, { status: 400 });
     }
 
-    // Fetch booking to get bed_id
+    // Fetch booking to get bed_id (+ pg ownership chain)
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('bed_id')
+      .select('bed_id, pg:pgs(id)')
       .eq('id', bookingId)
       .single();
 
     if (fetchError || !booking) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+    }
+
+    // Ownership guard
+    const bookingPgId = (booking as unknown as { pg?: { id?: string } })?.pg?.id;
+    if (bookingPgId) {
+      const deny = await assertPgOwnership(request, bookingPgId);
+      if (deny) return deny;
     }
 
     // Cancel booking

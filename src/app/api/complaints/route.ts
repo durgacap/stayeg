@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
+import { requireSession, requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
@@ -88,6 +88,20 @@ export async function PUT(request: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
     }
+
+    // SECURITY FIX (v2.1): resolve complaint → pg and enforce ownership —
+    // previously any OWNER could resolve complaints of any PG.
+    const { data: complaintRow } = await supabase
+      .from('complaints')
+      .select('id,pg_id')
+      .eq('id', id)
+      .limit(1);
+    if (!complaintRow?.[0]) {
+      return NextResponse.json({ error: 'Complaint not found' }, { status: 404 });
+    }
+    const deny = await assertPgOwnership(request, complaintRow[0].pg_id);
+    if (deny) return deny;
+
     const updateData: Record<string, unknown> = {};
     if (status) updateData.status = status;
     if (assignedTo !== undefined) updateData.assigned_to = assignedTo;

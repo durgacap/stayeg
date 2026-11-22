@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
+import { requireSession, requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 // GET /api/rooms?pgId=...
 export async function GET(request: NextRequest) {
@@ -32,10 +32,6 @@ export async function GET(request: NextRequest) {
 // POST /api/rooms — Create a new room in a PG
 export async function POST(request: NextRequest) {
   try {
-    // Auth guard: only OWNER and ADMIN can create rooms
-    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
-    if ('error' in authResult) return authResult.error;
-
     const body = await request.json();
     const { pgId, roomCode, roomType, floor, hasAC, hasAttachedBath } = body;
 
@@ -45,6 +41,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // SECURITY FIX (v2.1): ownership guard — previously any OWNER (or any
+    // session with the role) could add rooms to ANYONE's PG.
+    const deny = await assertPgOwnership(request, pgId);
+    if (deny) return deny;
 
     const validRoomTypes = ['SINGLE', 'DOUBLE', 'TRIPLE', 'DORMITORY', 'SHARED'];
     if (!validRoomTypes.includes(roomType)) {
@@ -104,16 +105,24 @@ export async function POST(request: NextRequest) {
 // PUT /api/rooms — Update a room
 export async function PUT(request: NextRequest) {
   try {
-    // Auth guard: only OWNER and ADMIN can update rooms
-    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
-    if ('error' in authResult) return authResult.error;
-
     const body = await request.json();
     const { id, ...data } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
     }
+
+    // SECURITY FIX (v2.1): resolve the room's PG and enforce ownership
+    const { data: roomRow } = await supabase
+      .from('rooms')
+      .select('id,pg_id')
+      .eq('id', id)
+      .limit(1);
+    if (!roomRow?.[0]) {
+      return NextResponse.json({ error: 'Room not found' }, { status: 404 });
+    }
+    const deny = await assertPgOwnership(request, roomRow[0].pg_id);
+    if (deny) return deny;
 
     const updateData: Record<string, unknown> = {};
     if (data.roomCode !== undefined) updateData.room_code = data.roomCode;
@@ -140,16 +149,24 @@ export async function PUT(request: NextRequest) {
 // DELETE /api/rooms?roomId=...
 export async function DELETE(request: NextRequest) {
   try {
-    // Auth guard: only OWNER and ADMIN can delete rooms
-    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
-    if ('error' in authResult) return authResult.error;
-
     const { searchParams } = new URL(request.url);
     const roomId = searchParams.get('roomId');
 
     if (!roomId) {
       return NextResponse.json({ error: 'roomId is required' }, { status: 400 });
     }
+
+    // SECURITY FIX (v2.1): resolve the room's PG and enforce ownership
+    const { data: roomRow } = await supabase
+      .from('rooms')
+      .select('id,pg_id')
+      .eq('id', roomId)
+      .limit(1);
+    if (!roomRow?.[0]) {
+      return NextResponse.json({ error: 'Room not found' }, { status: 404 });
+    }
+    const deny = await assertPgOwnership(request, roomRow[0].pg_id);
+    if (deny) return deny;
 
     // Check for occupied beds before deleting
     const { data: occupiedBeds } = await supabase

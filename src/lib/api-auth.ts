@@ -76,6 +76,19 @@ export async function requireSession(
   if (token) {
     const payload: TokenPayload | null = await verifyToken(token);
     if (payload) {
+      // SECURITY FIX (v2.1): consult the logout blacklist — POST /api/auth/logout
+      // writes revoked tokens here; previously the blacklist was write-only so
+      // "logged out" tokens stayed valid for their full 7-day lifetime.
+      const { isTokenBlacklisted } = await import('@/lib/token-blacklist');
+      if (isTokenBlacklisted(token)) {
+        return {
+          error: NextResponse.json(
+            { error: 'Session revoked: token was logged out' },
+            { status: 401 }
+          ),
+        };
+      }
+
       // Fetch latest user data from DB to get is_approved, is_verified etc.
       const { data: user, error } = await supabase
         .from('users')
@@ -156,6 +169,46 @@ export async function requireResourceOwner(
   }
 
   return result;
+}
+
+/**
+ * SECURITY FIX (v2.1) — PG-level ownership guard (v2.1 activation of the
+ * previously-dead requireResourceOwner pattern for pg-scoped resources).
+ *
+ * Verifies the authenticated user (OWNER/ADMIN) owns the given PG.
+ * Returns null when access is allowed; otherwise an error NextResponse.
+ *
+ * Usage in routes:
+ *   const deny = await assertPgOwnership(request, pgId, ['OWNER','ADMIN']);
+ *   if (deny) return deny;
+ */
+export async function assertPgOwnership(
+  request: NextRequest,
+  pgId: string,
+  roles: string[] = ['OWNER', 'ADMIN']
+): Promise<NextResponse | null> {
+  const authResult = await requireSessionWithRole(request, roles);
+  if ('error' in authResult) return authResult.error;
+
+  if (authResult.user.role === 'ADMIN') return null;
+
+  const { supabase } = await import('@/lib/supabase');
+  const { data } = await supabase
+    .from('pgs')
+    .select('id,owner_id')
+    .eq('id', pgId)
+    .limit(1);
+
+  if (!data?.[0]) {
+    return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+  }
+  if (data[0].owner_id !== authResult.user.id) {
+    return NextResponse.json(
+      { error: 'Forbidden: you can only manage resources of your own PGs' },
+      { status: 403 }
+    );
+  }
+  return null;
 }
 
 // ============================

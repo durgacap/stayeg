@@ -1,14 +1,10 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSessionWithRole } from '@/lib/api-auth';
+import { requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 // POST /api/beds — Create a new bed under a room
 export async function POST(request: NextRequest) {
   try {
-    // Auth guard: only OWNER and ADMIN can create beds
-    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
-    if ('error' in authResult) return authResult.error;
-
     const body = await request.json();
     const { roomId, bedNumber, price, status } = body;
 
@@ -26,10 +22,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify the room exists
+    // Verify the room exists (+ its pg_id for the ownership guard)
     const { data: room, error: roomError } = await supabase
       .from('rooms')
-      .select('id')
+      .select('id,pg_id')
       .eq('id', roomId)
       .single();
 
@@ -39,6 +35,10 @@ export async function POST(request: NextRequest) {
         { status: 404 }
       );
     }
+
+    // SECURITY FIX (v2.1): ownership guard on the room's parent PG
+    const deny = await assertPgOwnership(request, room.pg_id);
+    if (deny) return deny;
 
     // Check for duplicate bed number in the same room
     const { data: existingBed } = await supabase
@@ -103,10 +103,10 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // Fetch current bed
+    // Fetch current bed (with room → pg chain for the ownership guard)
     const { data: currentBed, error: fetchError } = await supabase
       .from('beds')
-      .select('id, status')
+      .select('id, status, room:rooms(id, pg_id)')
       .eq('id', id)
       .single();
 
@@ -115,6 +115,13 @@ export async function PUT(request: NextRequest) {
         { error: 'Bed not found' },
         { status: 404 }
       );
+    }
+
+    // SECURITY FIX (v2.1): ownership guard through bed → room → pg
+    const bedPgId = (currentBed as unknown as { room?: { pg_id?: string } })?.room?.pg_id;
+    if (bedPgId) {
+      const deny = await assertPgOwnership(request, bedPgId);
+      if (deny) return deny;
     }
 
     const updateData: Record<string, unknown> = { status };

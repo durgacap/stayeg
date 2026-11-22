@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSessionWithRole } from '@/lib/api-auth';
+import { requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
@@ -40,6 +40,11 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
+
+    // SECURITY FIX (v2.1): ownership guard on the worker's PG
+    const deny = await assertPgOwnership(request, String(body.pgId || ''));
+    if (deny) return deny;
+
     const { data: worker, error } = await supabase
       .from('workers')
       .insert({

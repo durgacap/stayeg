@@ -1,20 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
-
-// In-memory token blacklist with expiry
-const tokenBlacklist = new Map<string, number>(); // token -> expiry timestamp
-
-// Clean expired tokens periodically
-if (typeof globalThis.tokenCleanup === 'undefined') {
-  globalThis.tokenCleanup = setInterval(() => {
-    const now = Date.now();
-    for (const [token, expiry] of tokenBlacklist) {
-      if (expiry < now) tokenBlacklist.delete(token);
-    }
-  }, 60000); // Clean every minute
-}
+import { blacklistToken } from '@/lib/token-blacklist';
 
 // POST /api/auth/logout — Invalidate the current JWT token
+// (v2.1: blacklist moved to shared lib so requireSession actually consults it)
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireSession(request);
@@ -24,11 +13,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    // Add token to blacklist with 24h expiry
+    // Add token to blacklist with 24h expiry (JWT lifetime is 7d — the entry
+    // is kept for 7d+1h to cover the full remaining token lifetime)
     const authHeader = request.headers.get('authorization');
     if (authHeader?.startsWith('Bearer ')) {
       const token = authHeader.slice(7);
-      tokenBlacklist.set(token, Date.now() + 86400000); // 24 hours
+      blacklistToken(token, Date.now() + 7 * 24 * 3600 * 1000 + 3600 * 1000);
     }
 
     return NextResponse.json({ success: true });

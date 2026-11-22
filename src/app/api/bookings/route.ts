@@ -21,6 +21,20 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    // SECURITY FIX (v2.1): pgId queries expose tenant PII (name/email/phone) —
+    // restrict to the PG's owner or an admin.
+    if (pgId) {
+      const { data: pgOwner } = await supabase
+        .from('pgs')
+        .select('id,owner_id')
+        .eq('id', pgId)
+        .limit(1);
+      const ownsPg = pgOwner?.[0]?.owner_id === authResult.user.id;
+      if (!ownsPg && authResult.user.role !== 'ADMIN') {
+        return NextResponse.json({ error: 'Forbidden: not your PG' }, { status: 403 });
+      }
+    }
+
     let query = supabase
       .from('bookings')
       .select('*, pg:pgs(id,name,address,city,images), bed:beds(*, room:rooms(room_code,room_type,floor)), user:users(id,name,email,phone,avatar), payments:payments(*)')
@@ -142,7 +156,11 @@ export async function PATCH(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { bookingId, status } = body;
+    // CONTRACT FIX (v2.1): accept both `bookingId` and `id` — the frontend
+    // my-bookings screen sends `{ id, status }`, which previously 400'd and
+    // made tenant cancellation impossible.
+    const bookingId = body.bookingId || body.id;
+    const { status } = body;
 
     if (!bookingId || !status) {
       return NextResponse.json({ error: 'bookingId and status required' }, { status: 400 });
