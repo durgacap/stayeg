@@ -73,28 +73,48 @@ export async function GET(request: NextRequest) {
 
       const user = users[0];
 
-      // Password verification (only if password_hash column exists)
-      if (hasPasswordHash && user.password_hash && password) {
+      // ── SECURITY FIX (v2.1) ────────────────────────────────────────────
+      // A token is minted ONLY after a credential check:
+      //   • password provided  → verified against users.password_hash
+      //   • no password        → caller must hold a valid session (used by
+      //     owner tenant-management to resolve a tenant's user id);
+      //     the response NEVER contains a token in this case.
+      const wantsLogin = Boolean(password);
+
+      if (wantsLogin) {
+        if (!hasPasswordHash || !user.password_hash) {
+          // Passwordless accounts (tenant-signup users) must use OTP login.
+          return NextResponse.json(
+            { error: 'This account uses email/phone OTP login. Password is not set.', code: 'PASSWORD_REQUIRED' },
+            { status: 401 }
+          );
+        }
         const isValid = await verifyPassword(password, user.password_hash);
         if (!isValid) {
           return NextResponse.json({ error: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 401 });
         }
-      } else if (hasPasswordHash && user.password_hash && !password) {
-        return NextResponse.json({ error: 'Password required', code: 'PASSWORD_REQUIRED' }, { status: 401 });
+
+        // Generate JWT token (only for a verified credential)
+        const token = await signToken({
+          userId: user.id,
+          email: user.email,
+          role: user.role,
+        });
+        const { password_hash: _ph, ...safeUser } = user as Record<string, unknown>;
+        return NextResponse.json({ user: safeUser, token });
       }
 
-      // Generate JWT token
-      const token = await signToken({
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-      });
-
-      // Return user data + token
-      return NextResponse.json({
-        user,
-        token,
-      });
+      // No password → session-gated directory lookup (no token minted)
+      const sessResult = await requireSession(request).catch(() => ({ error: undefined, user: null }) as never);
+      const sessUser = (sessResult as { user?: { id: string } | null }).user;
+      if (!sessUser) {
+        return NextResponse.json(
+          { error: 'Password required to sign in', code: 'PASSWORD_REQUIRED' },
+          { status: 401 }
+        );
+      }
+      const { password_hash: _ph2, ...safeLookup } = user as Record<string, unknown>;
+      return NextResponse.json({ user: safeLookup });
     }
 
     // If pgId provided, get tenants for that PG
@@ -102,6 +122,18 @@ export async function GET(request: NextRequest) {
       // Only owners or admins can list PG tenants
       const pgAuthResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
       if ('error' in pgAuthResult) return pgAuthResult.error;
+
+      // Ownership check: an OWNER may only list tenants of their own PGs
+      if (pgAuthResult.user.role !== 'ADMIN') {
+        const { data: pgRow } = await supabase
+          .from('pgs')
+          .select('id,owner_id')
+          .eq('id', pgId)
+          .limit(1);
+        if (!pgRow?.[0] || pgRow[0].owner_id !== pgAuthResult.user.id) {
+          return NextResponse.json({ error: 'You do not have access to this PG' }, { status: 403 });
+        }
+      }
 
       const { data: bookings, error } = await supabase
         .from('bookings')
@@ -117,9 +149,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ data: bookings || [] });
     }
 
-    // List all users (admin only)
-    const authResult = await requireSessionWithRole(request, ['ADMIN']);
-    if ('error' in authResult) return authResult.error;
+    // List users by role — session required (owner-side tools list owners;
+    // admin dashboard lists everyone). Limited public fields, NEVER a token.
+    const listAuthResult = await requireSession(request);
+    if ('error' in listAuthResult) return listAuthResult.error;
 
     let query = supabase
       .from('users')
@@ -151,56 +184,89 @@ export async function POST(request: NextRequest) {
     const { name, email, phone, password, role, gender, bio, city, occupation } = body;
     const username = String(body.userId || '').trim();
 
-    // Validate required fields
-    if (!name || !email) {
+    // Create user — OWNER role requires admin approval.
+    // SECURITY FIX (v2.1): role whitelist — clients may only create TENANT or
+    // OWNER accounts. ADMIN/VENDOR creation is rejected outright.
+    const requestedRole = typeof role === 'string' ? role.toUpperCase() : 'TENANT';
+    if (!['TENANT', 'OWNER'].includes(requestedRole)) {
       return NextResponse.json(
-        { error: 'Name and email are required' },
-        { status: 400 }
+        { error: 'Invalid role. Allowed values: TENANT, OWNER' },
+        { status: 403 }
       );
     }
 
-    if (!password || password.length < 8) {
+    // Passwordless creation is allowed ONLY for authenticated OWNER/ADMIN
+    // accounts registering a TENANT (owner adds a tenant from dashboard).
+    // Public signups must provide a password.
+    const sessionForCreate = await requireSession(request).catch(() => ({ error: undefined, user: null }) as never);
+    const creatingByStaff = (sessionForCreate as { user?: { role?: string } | null }).user;
+    const staffCanCreatePasswordless =
+      !!creatingByStaff &&
+      ['OWNER', 'ADMIN'].includes(creatingByStaff.role || '') &&
+      requestedRole === 'TENANT';
+
+    if (!password && !staffCanCreatePasswordless) {
+      return NextResponse.json(
+        { error: 'Password must be at least 8 characters' },
+        { status: 400 }
+      );
+    }
+    if (password && password.length < 8) {
       return NextResponse.json(
         { error: 'Password must be at least 8 characters' },
         { status: 400 }
       );
     }
 
-    // Password policy (shared with tenant signup)
-    const pwCheck = validatePassword(String(password));
-    if (!pwCheck.ok) {
-      return NextResponse.json({ error: pwCheck.message }, { status: 400 });
+    // Password policy (shared with tenant signup) — only when a password is set
+    if (password) {
+      const pwCheck = validatePassword(String(password));
+      if (!pwCheck.ok) {
+        return NextResponse.json({ error: pwCheck.message }, { status: 400 });
+      }
     }
 
-    // Username check (User ID login support)
+    // Username check (User ID login support) — required for public signups;
+    // staff-created tenant accounts may omit it.
     const { validateUsername, isUsernameAvailable } = await import('@/lib/supabase-auth');
-    const unameCheck = validateUsername(username);
-    if (!unameCheck.ok) {
-      return NextResponse.json({ error: unameCheck.message }, { status: 400 });
-    }
-    if (!(await isUsernameAvailable(username))) {
-      return NextResponse.json({ error: 'That User ID is already taken. Please choose another one.' }, { status: 409 });
+    if (username || !staffCanCreatePasswordless) {
+      const unameCheck = validateUsername(username);
+      if (!unameCheck.ok) {
+        return NextResponse.json({ error: unameCheck.message }, { status: 400 });
+      }
+      if (!(await isUsernameAvailable(username))) {
+        return NextResponse.json({ error: 'That User ID is already taken. Please choose another one.' }, { status: 409 });
+      }
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    // Check for duplicate email — required for staff-created accounts too,
+    // but email itself may be optional when a phone is provided
+    if (!email && !phone) {
+      return NextResponse.json(
+        { error: 'Name and email are required' },
+        { status: 400 }
+      );
+    }
+    const normalizedEmail = email ? String(email).toLowerCase().trim() : null;
 
-    // Check for duplicate email
-    const { data: existingUser, error: checkError } = await supabase
+    if (normalizedEmail) {
+      const { data: existingUser, error: checkError } = await supabase
       .from('users')
       .select('id')
       .eq('email', normalizedEmail)
       .limit(1);
 
     if (checkError) {
-      console.error('POST /api/auth duplicate check error:', checkError.message);
-      return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
-    }
+        console.error('POST /api/auth duplicate check error:', checkError.message);
+        return NextResponse.json({ error: 'Failed to create user' }, { status: 500 });
+      }
 
-    if (existingUser && existingUser.length > 0) {
-      return NextResponse.json(
-        { error: 'An account with this email already exists' },
-        { status: 409 }
-      );
+      if (existingUser && existingUser.length > 0) {
+        return NextResponse.json(
+          { error: 'An account with this email already exists' },
+          { status: 409 }
+        );
+      }
     }
 
     // Check for duplicate phone
@@ -220,11 +286,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Create user — OWNER role requires admin approval
-    const userRole = role || 'TENANT';
+    const userRole = requestedRole;
     const isApproved = userRole === 'OWNER' ? false : true;
 
-    // Hash password before storing
-    const hashedPassword = await hashPassword(password);
+    // Hash password before storing (may be absent for staff-created tenants)
+    const hashedPassword = password ? await hashPassword(password) : null;
 
     // Build insert payload — try with password_hash, fall back without
     const insertPayload: Record<string, any> = {
@@ -240,7 +306,6 @@ export async function POST(request: NextRequest) {
       occupation: occupation || null,
       password_hash: hashedPassword,
     };
-
     let insertedUser: any = null;
     let insertError: any = null;
 
@@ -275,18 +340,27 @@ export async function POST(request: NextRequest) {
     }
 
     // Store the password in Supabase Auth (real password login support)
-    const authResult2 = await setAuthPassword(normalizedEmail, String(password));
-    if (!authResult2.ok) {
-      console.error('POST /api/auth setAuthPassword error:', authResult2.code, authResult2.message);
-    } else {
-      await saveUserCredentials(String(user.id), {
-        username,
-        email: normalizedEmail,
-        authUserId: authResult2.data.authUserId,
-      }).catch(() => null);
+    // (skipped for staff-created passwordless tenants — they use OTP login)
+    if (password && normalizedEmail) {
+      const authResult2 = await setAuthPassword(normalizedEmail, String(password));
+      if (!authResult2.ok) {
+        console.error('POST /api/auth setAuthPassword error:', authResult2.code, authResult2.message);
+      } else if (username) {
+        await saveUserCredentials(String(user.id), {
+          username,
+          email: normalizedEmail,
+          authUserId: authResult2.data.authUserId,
+        }).catch(() => null);
+      }
     }
 
-    // Generate JWT token for auto-login
+    // Staff-created passwordless tenants: return user WITHOUT an auto-login
+    // token (no credential was verified for the new account).
+    if (!password) {
+      return NextResponse.json({ user }, { status: 201 });
+    }
+
+    // Generate JWT token for auto-login (public signup with password)
     const token = await signToken({
       userId: user.id,
       email: user.email,
@@ -315,7 +389,7 @@ export async function PUT(request: NextRequest) {
 
     // Build update object — only include fields that are provided
     const updates: Record<string, unknown> = {};
-    const allowedFields = ['name', 'phone', 'gender', 'city', 'occupation', 'bio', 'avatar', 'aadhaar_number', 'pan_number', 'kyc_status'];
+    const allowedFields = ['name', 'phone', 'gender', 'city', 'occupation', 'bio', 'avatar'];
 
     for (const field of allowedFields) {
       const snakeField = field.replace(/([A-Z])/g, '_$1').toLowerCase();

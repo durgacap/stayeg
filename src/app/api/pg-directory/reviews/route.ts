@@ -78,6 +78,10 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    // SECURITY FIX (v2.1): helpful-votes previously required no auth — an
+    // anonymous caller could inflate counts unthrottled.
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
     const body = (await request.json()) as { reviewId?: string };
     const reviewId = (body.reviewId || '').trim();
     if (!reviewId) return NextResponse.json({ error: 'reviewId is required' }, { status: 400 });

@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireSessionWithRole } from '@/lib/api-auth';
+import { requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 
 // ============================
 // GET /api/tenants/[id] — fetch single tenant booking details
@@ -27,6 +27,13 @@ export async function GET(
       `)
       .eq('id', id)
       .single();
+
+    // SECURITY FIX (v2.1): ownership guard — the booking's PG must belong to
+    // the caller (ADMIN bypasses). Previously role-check only.
+    if (booking?.pg_id) {
+      const deny = await assertPgOwnership(request, booking.pg_id);
+      if (deny) return deny;
+    }
 
     if (error || !booking) {
       return NextResponse.json({ error: 'Tenant booking not found' }, { status: 404 });
@@ -58,13 +65,17 @@ export async function PUT(
     // Fetch existing booking
     const { data: existing, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, bed_id, status')
+      .select('id, bed_id, status, pg_id')
       .eq('id', id)
       .single();
 
     if (fetchError || !existing) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
     }
+
+    // SECURITY FIX (v2.1): ownership guard (booking → pg → owner)
+    const deny = await assertPgOwnership(request, existing.pg_id);
+    if (deny) return deny;
 
     // Handle bed change
     if (newBedId && newBedId !== existing.bed_id) {
@@ -131,9 +142,13 @@ export async function DELETE(
     // Fetch booking
     const { data: booking, error: fetchError } = await supabase
       .from('bookings')
-      .select('id, bed_id, status')
+      .select('id, bed_id, status, pg_id')
       .eq('id', id)
       .single();
+
+    // SECURITY FIX (v2.1): ownership guard (booking → pg → owner)
+    const denyDel = await assertPgOwnership(request, booking?.pg_id);
+    if (denyDel) return denyDel;
 
     if (fetchError || !booking) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 });

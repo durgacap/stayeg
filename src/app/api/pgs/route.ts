@@ -91,14 +91,21 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { name, ownerId, description, address, city, gender, price, securityDeposit, amenities, images } = body;
-    if (!name || !ownerId || !address) {
-      return NextResponse.json({ error: 'name, ownerId, and address are required' }, { status: 400 });
+    if (!name || !address) {
+      return NextResponse.json({ error: 'name and address are required' }, { status: 400 });
     }
+
+    // SECURITY FIX (v2.1): owner_id is derived from the session, never from
+    // the client body — an OWNER could previously create a PG attributed to
+    // someone else. ADMINs may pass ownerId explicitly.
+    const effectiveOwnerId =
+      authResult.user.role === 'ADMIN' && ownerId ? ownerId : authResult.user.id;
+
     const { data: pg, error } = await supabase
       .from('pgs')
       .insert({
         name,
-        owner_id: ownerId,
+        owner_id: effectiveOwnerId,
         description,
         address,
         city: city || 'Bangalore',
@@ -131,6 +138,23 @@ export async function PUT(request: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
     }
+
+    // SECURITY FIX (v2.1): ownership enforcement + privilege-escalation guard.
+    // Previously ANY owner could edit ANY PG and self-approve it
+    // (status:'APPROVED' / is_verified:true).
+    const { data: pgRow } = await supabase
+      .from('pgs')
+      .select('id,owner_id')
+      .eq('id', id)
+      .limit(1);
+    if (!pgRow?.[0]) {
+      return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+    }
+    const isAdminUser = authResult.user.role === 'ADMIN';
+    if (!isAdminUser && pgRow[0].owner_id !== authResult.user.id) {
+      return NextResponse.json({ error: 'Forbidden: you can only edit your own PGs' }, { status: 403 });
+    }
+
     const updateData: Record<string, unknown> = {};
     if (data.name !== undefined) updateData.name = data.name;
     if (data.description !== undefined) updateData.description = data.description;
@@ -141,8 +165,11 @@ export async function PUT(request: NextRequest) {
     if (data.securityDeposit !== undefined) updateData.security_deposit = data.securityDeposit;
     if (data.amenities !== undefined) updateData.amenities = Array.isArray(data.amenities) ? data.amenities.join(',') : data.amenities;
     if (data.images !== undefined) updateData.images = Array.isArray(data.images) ? data.images.join(',') : data.images;
-    if (data.status !== undefined) updateData.status = data.status;
-    if (data.isVerified !== undefined) updateData.is_verified = data.isVerified;
+    // status / is_verified are ADMIN-only fields (moderation workflow)
+    if (isAdminUser) {
+      if (data.status !== undefined) updateData.status = data.status;
+      if (data.isVerified !== undefined) updateData.is_verified = data.isVerified;
+    }
 
     const { data: pg, error } = await supabase
       .from('pgs')

@@ -16,7 +16,13 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { orderId, paymentId, signature, amount, pgId, bookingId, type, method } = body;
+    // CONTRACT FIX (v2.1): accept RazorPay client field aliases — the booking
+    // modal sends razorpayOrderId/razorpayPaymentId/razorpaySignature, which
+    // previously failed the orderId/paymentId check with a 400.
+    const orderId = body.orderId || body.razorpayOrderId;
+    const paymentId = body.paymentId || body.razorpayPaymentId;
+    const signature = body.signature || body.razorpaySignature;
+    const { amount, pgId, bookingId, type, method } = body;
 
     if (!orderId || !paymentId) {
       return NextResponse.json({ error: 'Order ID and Payment ID are required' }, { status: 400 });

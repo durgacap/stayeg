@@ -1,0 +1,1431 @@
+     1→'use client';
+     2→
+     3→import { useState, useCallback, useRef } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Check,
+     7→  CalendarDays,
+     8→  User,
+     9→  Mail,
+    10→  Phone,
+    11→  BedDouble,
+    12→  AlertCircle,
+    13→  Shield,
+    14→  Camera,
+    15→  X,
+    16→  CreditCard,
+    17→  Smartphone,
+    18→  Landmark,
+    19→  Wallet,
+    20→  Tag,
+    21→  ChevronRight,
+    22→  ChevronLeft,
+    23→  ImageIcon,
+    24→  Clock,
+    25→  Copy,
+    26→  CheckCircle2,
+    27→  Ticket,
+    28→  LogIn,
+    29→  Sparkles,
+    30→  Zap,
+    31→  IndianRupee,
+    32→} from 'lucide-react';
+    33→import { format } from 'date-fns';
+    34→import {
+    35→  Dialog,
+    36→  DialogContent,
+    37→  DialogHeader,
+    38→  DialogTitle,
+    39→  DialogDescription,
+    40→} from '@/components/ui/dialog';
+    41→import { Button } from '@/components/ui/button';
+    42→import { Input } from '@/components/ui/input';
+    43→import { Label } from '@/components/ui/label';
+    44→import { Checkbox } from '@/components/ui/checkbox';
+    45→import { Separator } from '@/components/ui/separator';
+    46→import { Calendar } from '@/components/ui/calendar';
+    47→import { Badge } from '@/components/ui/badge';
+    48→import {
+    49→  Select,
+    50→  SelectContent,
+    51→  SelectItem,
+    52→  SelectTrigger,
+    53→  SelectValue,
+    54→} from '@/components/ui/select';
+    55→import {
+    56→  Popover,
+    57→  PopoverContent,
+    58→  PopoverTrigger,
+    59→} from '@/components/ui/popover';
+    60→import { useAppStore } from '@/store/use-app-store';
+    61→import { authFetch } from '@/lib/api-client';
+    62→import { AVAILABLE_COUPONS, BADGE } from '@/lib/constants';
+    63→import type { PaymentMethod } from '@/lib/types';
+    64→
+    65→interface BookingModalProps {
+    66→  open: boolean;
+    67→  onOpenChange: (open: boolean) => void;
+    68→}
+    69→
+    70→const STEPS = ['Room Images', 'Personal Details', 'Review & Pay'] as const;
+    71→
+    72→const PAYMENT_OPTIONS: { value: PaymentMethod; label: string; icon: React.ElementType }[] = [
+    73→  { value: 'CREDIT_CARD', label: 'Credit Card', icon: CreditCard },
+    74→  { value: 'DEBIT_CARD', label: 'Debit Card', icon: CreditCard },
+    75→  { value: 'UPI', label: 'UPI', icon: Smartphone },
+    76→  { value: 'NET_BANKING', label: 'Net Banking', icon: Landmark },
+    77→  { value: 'WALLET', label: 'Wallet', icon: Wallet },
+    78→];
+    79→
+    80→const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+    81→
+    82→const BANKS = [
+    83→  'SBI', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra',
+    84→  'Punjab National Bank', 'Bank of Baroda', 'Canara Bank', 'Union Bank', 'IndusInd Bank',
+    85→];
+    86→
+    87→const WALLET_OPTIONS = ['Paytm', 'PhonePe', 'Amazon Pay', 'Freecharge', 'MobiKwik'];
+    88→
+    89→const SHIFT_OPTIONS = [
+    90→  { value: 'MORNING', label: 'Morning (6 AM - 12 PM)' },
+    91→  { value: 'AFTERNOON', label: 'Afternoon (12 PM - 6 PM)' },
+    92→  { value: 'EVENING', label: 'Evening (6 PM - 12 AM)' },
+    93→  { value: 'ANY', label: 'Any Time / Flexible' },
+    94→];
+    95→
+    96→const confettiPieces = Array.from({ length: 24 }).map((_, i) => ({
+    97→  id: i,
+    98→  x: Math.random() * 100,
+    99→  delay: Math.random() * 0.5,
+   100→  color: ['#f97316', '#f59e0b', '#ef4444', '#22c55e', '#3b82f6', '#a855f7'][i % 6],
+   101→  size: 6 + Math.random() * 8,
+   102→  rotation: Math.random() * 360,
+   103→}));
+   104→
+   105→export default function BookingModal({ open, onOpenChange }: BookingModalProps) {
+   106→  const {
+   107→    selectedPG,
+   108→    selectedBed,
+   109→    selectedRoom,
+   110→    currentUser,
+   111→    isLoggedIn,
+   112→    setCurrentView,
+   113→    appliedCoupon,
+   114→    setAppliedCoupon,
+   115→    showToast,
+   116→  } = useAppStore();
+   117→
+   118→  const [step, setStep] = useState(0);
+   119→  const [checkInDate, setCheckInDate] = useState<Date | undefined>(undefined);
+   120→  const [isSubmitting, setIsSubmitting] = useState(false);
+   121→  const [error, setError] = useState<string | null>(null);
+   122→  const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+   123→  const [couponCode, setCouponCode] = useState('');
+   124→  const [couponError, setCouponError] = useState('');
+   125→  const [couponDiscount, setCouponDiscount] = useState(0);
+   126→  const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
+   127→  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('RAZORPAY');
+   128→  const [razorpayLoading, setRazorpayLoading] = useState(false);
+   129→  const fileInputRef = useRef<HTMLInputElement>(null);
+   130→
+   131→  const [formData, setFormData] = useState({
+   132→    name: currentUser?.name || '',
+   133→    email: currentUser?.email || '',
+   134→    phone: currentUser?.phone || '',
+   135→    gender: currentUser?.gender || '',
+   136→    shiftTiming: '',
+   137→    agreedToTerms: false,
+   138→  });
+   139→
+   140→  const [cardDetails, setCardDetails] = useState({
+   141→    number: '',
+   142→    expiry: '',
+   143→    cvv: '',
+   144→    name: '',
+   145→  });
+   146→
+   147→  const [upiId, setUpiId] = useState('');
+   148→  const [selectedBank, setSelectedBank] = useState('');
+   149→  const [selectedWallet, setSelectedWallet] = useState('');
+   150→
+   151→  const monthRent = selectedBed?.price || selectedPG?.price || 0;
+   152→  const securityDeposit = selectedPG?.securityDeposit || Math.round(monthRent * 2);
+   153→  const advanceAmount = Math.round((selectedPG?.price || 0) * 0.5);
+   154→  const totalBeforeDiscount = advanceAmount + securityDeposit;
+   155→  const totalAmount = Math.max(0, totalBeforeDiscount - couponDiscount);
+   156→  const bookingId = `SEG${Date.now().toString(36).toUpperCase()}`;
+   157→
+   158→  // Coupon validation
+   159→  const handleApplyCoupon = () => {
+   160→    setCouponError('');
+   161→    setCouponDiscount(0);
+   162→
+   163→    if (!couponCode.trim()) {
+   164→      setCouponError('Please enter a coupon code');
+   165→      return;
+   166→    }
+   167→
+   168→    const coupon = AVAILABLE_COUPONS.find(
+   169→      (c) => c.code.toUpperCase() === couponCode.trim().toUpperCase()
+   170→    );
+   171→
+   172→    if (!coupon) {
+   173→      setCouponError('Invalid coupon code');
+   174→      return;
+   175→    }
+   176→
+   177→    const now = new Date();
+   178→    if (new Date(coupon.validTill) < now) {
+   179→      setCouponError('This coupon has expired');
+   180→      return;
+   181→    }
+   182→
+   183→    if (totalBeforeDiscount < coupon.minAmount) {
+   184→      setCouponError(`Minimum amount ₹${coupon.minAmount.toLocaleString('en-IN')} required`);
+   185→      return;
+   186→    }
+   187→
+   188→    // Calculate discount
+   189→    let discount = 0;
+   190→    if (coupon.discountPercent > 0) {
+   191→      discount = Math.round((totalBeforeDiscount * coupon.discountPercent) / 100);
+   192→    }
+   193→    if ((coupon as { flatDiscount?: number }).flatDiscount) {
+   194→      discount = (coupon as { flatDiscount?: number }).flatDiscount!;
+   195→    }
+   196→    discount = Math.min(discount, coupon.maxDiscount);
+   197→
+   198→    setCouponDiscount(discount);
+   199→    setAppliedCoupon(coupon.code.toUpperCase());
+   200→    showToast(`Coupon applied! You save ₹${discount.toLocaleString('en-IN')}`);
+   201→  };
+   202→
+   203→  const handleRemoveCoupon = () => {
+   204→    setCouponCode('');
+   205→    setCouponDiscount(0);
+   206→    setAppliedCoupon(null);
+   207→    setCouponError('');
+   208→  };
+   209→
+   210→  // Image upload simulation
+   211→  const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+   212→    const files = e.target.files;
+   213→    if (!files) return;
+   214→
+   215→    Array.from(files).forEach((file) => {
+   216→      const reader = new FileReader();
+   217→      reader.onload = (event) => {
+   218→        if (event.target?.result) {
+   219→          setUploadedImages((prev) => [...prev, event.target!.result as string]);
+   220→        }
+   221→      };
+   222→      reader.readAsDataURL(file);
+   223→    });
+   224→
+   225→    // Reset input
+   226→    if (fileInputRef.current) {
+   227→      fileInputRef.current.value = '';
+   228→    }
+   229→  }, []);
+   230→
+   231→  const handleRemoveImage = (index: number) => {
+   232→    setUploadedImages((prev) => prev.filter((_, i) => i !== index));
+   233→  };
+   234→
+   235→  // Get room images - safely handle string or array format
+   236→  const roomImages = (() => {
+   237→    if (!selectedPG?.images) return [];
+   238→    // Already an array (parsed by React Query or other component)
+   239→    if (Array.isArray(selectedPG.images)) return selectedPG.images;
+   240→    // It's a string
+   241→    const str = String(selectedPG.images);
+   242→    if (!str.trim()) return [];
+   243→    try {
+   244→      const parsed = JSON.parse(str);
+   245→      if (Array.isArray(parsed)) return parsed;
+   246→    } catch {
+   247→      // Not JSON - try comma-separated or single URL
+   248→    }
+   249→    const imgs = str.split(',').map((s) => s.trim()).filter(Boolean);
+   250→    return imgs.length > 0 ? imgs : [str];
+   251→  })();
+   252→
+   253→  const handleInputChange = (field: string, value: string) => {
+   254→    setFormData((prev) => ({ ...prev, [field]: value }));
+   255→  };
+   256→
+   257→  // Step validation
+   258→  const canProceedFromStep1 = () => {
+   259→    if (!formData.name || !formData.email || !formData.phone) {
+   260→      setError('Please fill in all required fields.');
+   261→      return false;
+   262→    }
+   263→    if (!formData.gender) {
+   264→      setError('Please select your gender.');
+   265→      return false;
+   266→    }
+   267→    if (!checkInDate) {
+   268→      setError('Please select a move-in date.');
+   269→      return false;
+   270→    }
+   271→    setError(null);
+   272→    return true;
+   273→  };
+   274→
+   275→  const handleNext = () => {
+   276→    if (step === 1 && !canProceedFromStep1()) return;
+   277→    setError(null);
+   278→    setStep((prev) => prev + 1);
+   279→  };
+   280→
+   281→  const handleBack = () => {
+   282→    setError(null);
+   283→    setStep((prev) => Math.max(0, prev - 1));
+   284→  };
+   285→
+   286→  const handleConfirmBooking = async () => {
+   287→    if (!selectedPG || !selectedBed || !currentUser || !checkInDate) return;
+   288→
+   289→    setIsSubmitting(true);
+   290→    try {
+   291→      const res = await authFetch('/api/bookings', {
+   292→        method: 'POST',
+   293→        headers: { 'Content-Type': 'application/json' },
+   294→        body: JSON.stringify({
+   295→          userId: currentUser.id,
+   296→          pgId: selectedPG.id,
+   297→          bedId: selectedBed.id,
+   298→          checkInDate: format(checkInDate, 'yyyy-MM-dd'),
+   299→          advancePaid: totalAmount,
+   300→          couponCode: appliedCoupon,
+   301→          discount: couponDiscount,
+   302→          paymentMethod,
+   303→          images: uploadedImages,
+   304→        }),
+   305→      });
+   306→
+   307→      if (!res.ok) {
+   308→        const data = await res.json();
+   309→        throw new Error(data.error || 'Booking failed');
+   310→      }
+   311→
+   312→      setStep(4); // success
+   313→    } catch (err: unknown) {
+   314→      setError(err instanceof Error ? err.message : 'Something went wrong');
+   315→    } finally {
+   316→      setIsSubmitting(false);
+   317→    }
+   318→  };
+   319→
+   320→  // Razorpay checkout handler
+   321→  const openRazorpayCheckout = (options: Record<string, unknown>) => {
+   322→    const rzp = new (window as unknown as { Razorpay: new (o: Record<string, unknown>) => { open: () => void } }).Razorpay(options);
+   323→    rzp.open();
+   324→  };
+   325→
+   326→  const handleRazorpayPay = async () => {
+   327→    if (!selectedPG || !selectedBed || !currentUser || !checkInDate) return;
+   328→    if (!formData.agreedToTerms) {
+   329→      setError('Please agree to the terms and conditions.');
+   330→      return;
+   331→    }
+   332→
+   333→    setRazorpayLoading(true);
+   334→    setError(null);
+   335→
+   336→    try {
+   337→      // Step 1: Create Razorpay order
+   338→      const orderRes = await authFetch('/api/payments/razorpay', {
+   339→        method: 'POST',
+   340→        headers: { 'Content-Type': 'application/json' },
+   341→        body: JSON.stringify({
+   342→          amount: totalAmount,
+   343→          userId: currentUser.id,
+   344→          pgId: selectedPG.id,
+   345→          bedId: selectedBed.id,
+   346→          type: 'ADVANCE',
+   347→          userName: formData.name,
+   348→          userEmail: formData.email,
+   349→          userPhone: formData.phone,
+   350→        }),
+   351→      });
+   352→
+   353→      const orderData = await orderRes.json();
+   354→      if (!orderRes.ok) {
+   355→        throw new Error(orderData.error || 'Failed to create payment order');
+   356→      }
+   357→
+   358→      // Step 2: Define checkout options
+   359→      const rzpOptions: Record<string, unknown> = {
+   360→        key: orderData.key,
+   361→        amount: orderData.amount,
+   362→        currency: orderData.currency,
+   363→        name: orderData.name,
+   364→        description: orderData.description,
+   365→        order_id: orderData.orderId,
+   366→        handler: async (response: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) => {
+   367→          // Step 3: Verify payment with backend
+   368→          try {
+   369→            const verifyRes = await authFetch('/api/payments/verify', {
+   370→              method: 'POST',
+   371→              headers: { 'Content-Type': 'application/json' },
+   372→              body: JSON.stringify({
+   373→                razorpayOrderId: response.razorpay_order_id,
+   374→                razorpayPaymentId: response.razorpay_payment_id,
+   375→                razorpaySignature: response.razorpay_signature,
+   376→                userId: currentUser!.id,
+   377→                pgId: selectedPG!.id,
+   378→                amount: totalAmount,
+   379→                type: 'ADVANCE',
+   380→              }),
+   381→            });
+   382→
+   383→            if (!verifyRes.ok) {
+   384→              throw new Error('Payment verification failed');
+   385→            }
+   386→
+   387→            // Step 4: Create the booking after successful payment
+   388→            const res = await authFetch('/api/bookings', {
+   389→              method: 'POST',
+   390→              headers: { 'Content-Type': 'application/json' },
+   391→              body: JSON.stringify({
+   392→                userId: currentUser!.id,
+   393→                pgId: selectedPG!.id,
+   394→                bedId: selectedBed!.id,
+   395→                checkInDate: format(checkInDate!, 'yyyy-MM-dd'),
+   396→                advancePaid: totalAmount,
+   397→                couponCode: appliedCoupon,
+   398→                discount: couponDiscount,
+   399→                paymentMethod: 'RAZORPAY',
+   400→                images: uploadedImages,
+   401→              }),
+   402→            });
+   403→
+   404→            if (!res.ok) {
+   405→              const data = await res.json();
+   406→              throw new Error(data.error || 'Booking failed after payment');
+   407→            }
+   408→
+   409→            showToast('Payment successful! Booking confirmed.');
+   410→            setStep(4); // success
+   411→          } catch (err: unknown) {
+   412→            setError(err instanceof Error ? err.message : 'Payment was received but booking failed. Please contact support.');
+   413→          }
+   414→        },
+   415→        prefill: orderData.prefill,
+   416→        theme: orderData.theme,
+   417→        modal: {
+   418→          ondismiss: () => {
+   419→            showToast('Payment cancelled');
+   420→          },
+   421→        },
+   422→      };
+   423→
+   424→      // Step 5: Load Razorpay script and open checkout
+   425→      if (!(window as unknown as Record<string, unknown>).Razorpay) {
+   426→        const script = document.createElement('script');
+   427→        script.src = RAZORPAY_SCRIPT_URL;
+   428→        script.async = true;
+   429→        script.onload = () => {
+   430→          openRazorpayCheckout(rzpOptions);
+   431→          setRazorpayLoading(false);
+   432→        };
+   433→        script.onerror = () => {
+   434→          setError('Failed to load payment gateway. Please try again.');
+   435→          setRazorpayLoading(false);
+   436→        };
+   437→        document.body.appendChild(script);
+   438→      } else {
+   439→        openRazorpayCheckout(rzpOptions);
+   440→        setRazorpayLoading(false);
+   441→      }
+   442→    } catch (err: unknown) {
+   443→      setError(err instanceof Error ? err.message : 'Payment failed. Please try again.');
+   444→      setRazorpayLoading(false);
+   445→    }
+   446→  };
+   447→
+   448→  const handleClose = () => {
+   449→    setStep(0);
+   450→    setError(null);
+   451→    setUploadedImages([]);
+   452→    setCouponCode('');
+   453→    setCouponDiscount(0);
+   454→    setAppliedCoupon(null);
+   455→    onOpenChange(false);
+   456→  };
+   457→
+   458→  const handleSuccessClose = () => {
+   459→    setStep(0);
+   460→    setError(null);
+   461→    setUploadedImages([]);
+   462→    setCouponCode('');
+   463→    setCouponDiscount(0);
+   464→    onOpenChange(false);
+   465→    setCurrentView('MY_BOOKINGS');
+   466→  };
+   467→
+   468→  const handleLoginRedirect = () => {
+   469→    handleClose();
+   470→    setCurrentView('LOGIN');
+   471→  };
+   472→
+   473→  const handleCopyCoupon = (code: string) => {
+   474→    navigator.clipboard.writeText(code).then(() => {
+   475→      setCopiedCoupon(code);
+   476→      setCouponCode(code);
+   477→      setTimeout(() => setCopiedCoupon(null), 2000);
+   478→    });
+   479→  };
+   480→
+   481→  // Progress calculation
+   482→  const progressPercent = step === 4 ? 100 : (step / 2) * 100;
+   483→
+   484→  // Not logged in state
+   485→  if (!isLoggedIn) {
+   486→    return (
+   487→      <Dialog open={open} onOpenChange={handleClose}>
+   488→        <DialogContent className="sm:max-w-md">
+   489→          <DialogTitle className="sr-only">Login to Book</DialogTitle>
+   490→          <div className="py-8 text-center">
+   491→            <motion.div
+   492→              initial={{ scale: 0.8, opacity: 0 }}
+   493→              animate={{ scale: 1, opacity: 1 }}
+   494→              className="mb-4"
+   495→            >
+   496→              <div className="size-20 bg-brand-teal/15 rounded-full flex items-center justify-center mx-auto mb-4">
+   497→                <LogIn className="size-8 text-brand-teal" />
+   498→              </div>
+   499→              <h3 className="text-xl font-bold text-foreground mb-2">Login to Book</h3>
+   500→              <p className="text-muted-foreground text-sm mb-6 px-4">
+   501→                You need to be logged in to book a room. Sign in to continue with your booking.
+   502→              </p>
+   503→            </motion.div>
+   504→            <Button
+   505→              onClick={handleLoginRedirect}
+   506→              className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   507→            >
+   508→              <LogIn className="size-4 mr-2" />
+   509→              Login / Sign Up
+   510→            </Button>
+   511→          </div>
+   512→        </DialogContent>
+   513→      </Dialog>
+   514→    );
+   515→  }
+   516→
+   517→  return (
+   518→    <Dialog open={open} onOpenChange={handleClose}>
+   519→      <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto border border-gold/30 shadow-gold-md">
+   520→        {/* Success State */}
+   521→        {step === 4 && (
+   522→          <div className="py-8 text-center relative">
+   523→            <div className="absolute inset-0 pointer-events-none overflow-hidden">
+   524→              {confettiPieces.map((piece) => (
+   525→                <motion.div
+   526→                  key={piece.id}
+   527→                  initial={{ y: -20, opacity: 0, x: '50%' }}
+   528→                  animate={{
+   529→                    y: 400,
+   530→                    opacity: [0, 1, 1, 0],
+   531→                    x: `${piece.x}%`,
+   532→                    rotate: piece.rotation,
+   533→                  }}
+   534→                  transition={{ duration: 2, delay: piece.delay, ease: 'easeOut' }}
+   535→                  className="absolute top-0 rounded-sm"
+   536→                  style={{
+   537→                    width: piece.size,
+   538→                    height: piece.size,
+   539→                    backgroundColor: piece.color,
+   540→                  }}
+   541→                />
+   542→              ))}
+   543→            </div>
+   544→
+   545→            <motion.div
+   546→              initial={{ scale: 0 }}
+   547→              animate={{ scale: 1 }}
+   548→              transition={{ type: 'spring', stiffness: 200, damping: 15 }}
+   549→              className="relative z-10"
+   550→            >
+   551→              <div className="size-20 bg-brand-lime/20 rounded-full flex items-center justify-center mx-auto mb-4">
+   552→                <motion.div
+   553→                  initial={{ scale: 0 }}
+   554→                  animate={{ scale: 1 }}
+   555→                  transition={{ delay: 0.3, type: 'spring', stiffness: 200 }}
+   556→                >
+   557→                  <Check className="size-10 text-brand-lime" strokeWidth={3} />
+   558→                </motion.div>
+   559→              </div>
+   560→              <motion.h3
+   561→                initial={{ opacity: 0, y: 10 }}
+   562→                animate={{ opacity: 1, y: 0 }}
+   563→                transition={{ delay: 0.5 }}
+   564→                className="text-xl font-bold text-foreground mb-2"
+   565→              >
+   566→                Booking Confirmed! 🎉
+   567→              </motion.h3>
+   568→              <motion.div
+   569→                initial={{ opacity: 0, y: 10 }}
+   570→                animate={{ opacity: 1, y: 0 }}
+   571→                transition={{ delay: 0.7 }}
+   572→                className="mb-4"
+   573→              >
+   574→                <div className="inline-flex items-center gap-2 bg-muted px-4 py-2 rounded-lg mb-2">
+   575→                  <span className="text-xs text-muted-foreground">Booking ID</span>
+   576→                  <span className="text-sm font-mono font-bold text-foreground">{bookingId}</span>
+   577→                </div>
+   578→                <p className="text-muted-foreground text-sm">
+   579→                  Your booking at <span className="font-medium text-foreground">{selectedPG?.name}</span> has been confirmed.
+   580→                </p>
+   581→                <p className="text-sm text-muted-foreground mt-1">
+   582→                  Check-in: {checkInDate ? format(checkInDate, 'dd MMM yyyy') : 'N/A'}
+   583→                </p>
+   584→                {appliedCoupon && (
+   585→                  <Badge className={`mt-2 ${BADGE.green} hover:opacity-80`}>
+   586→                    <Tag className="size-3 mr-1" />
+   587→                    Coupon {appliedCoupon} saved ₹{couponDiscount.toLocaleString('en-IN')}
+   588→                  </Badge>
+   589→                )}
+   590→              </motion.div>
+   591→              <motion.div
+   592→                initial={{ opacity: 0 }}
+   593→                animate={{ opacity: 1 }}
+   594→                transition={{ delay: 1.1 }}
+   595→                className="flex gap-3 justify-center"
+   596→              >
+   597→                <Button
+   598→                  variant="outline"
+   599→                  onClick={handleClose}
+   600→                >
+   601→                  Close
+   602→                </Button>
+   603→                <Button
+   604→                  onClick={handleSuccessClose}
+   605→                  className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   606→                >
+   607→                  View My Bookings
+   608→                </Button>
+   609→              </motion.div>
+   610→            </motion.div>
+   611→          </div>
+   612→        )}
+   613→
+   614→        {/* Steps 0-2 */}
+   615→        {step < 4 && (
+   616→          <>
+   617→            {/* Stepper Header */}
+   618→            <DialogHeader>
+   619→              <DialogTitle className="text-xl">
+   620→                {step === 0 ? 'Upload Room Photos' : step === 1 ? 'Personal Details' : 'Review & Pay'}
+   621→              </DialogTitle>
+   622→              <DialogDescription>
+   623→                {step === 0
+   624→                  ? 'Capture room condition before move-in'
+   625→                  : step === 1
+   626→                  ? 'Fill in your details to book a bed'
+   627→                  : `Complete payment for ${selectedPG?.name}`}
+   628→              </DialogDescription>
+   629→            </DialogHeader>
+   630→
+   631→            {/* Progress Bar */}
+   632→            <div className="mt-3 mb-6">
+   633→              <div className="flex items-center justify-between mb-2">
+   634→                {STEPS.map((label, i) => (
+   635→                  <button
+   636→                    key={label}
+   637→                    onClick={() => i < step && setStep(i)}
+   638→                    disabled={i >= step}
+   639→                    className="flex items-center gap-1.5 text-xs transition-colors"
+   640→                  >
+   641→                    <div
+   642→                      className={`size-6 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+   643→                        i < step
+   644→                          ? 'bg-brand-teal/100 text-white'
+   645→                          : i === step
+   646→                          ? 'bg-brand-teal/15 text-brand-teal ring-2 ring-brand-teal/50'
+   647→                          : 'bg-muted text-muted-foreground'
+   648→                      }`}
+   649→                    >
+   650→                      {i < step ? <Check className="size-3.5" /> : i + 1}
+   651→                    </div>
+   652→                    <span
+   653→                      className={`hidden sm:inline ${
+   654→                        i <= step ? 'text-foreground font-medium' : 'text-muted-foreground'
+   655→                      }`}
+   656→                    >
+   657→                      {label}
+   658→                    </span>
+   659→                  </button>
+   660→                ))}
+   661→              </div>
+   662→              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+   663→                <motion.div
+   664→                  className="h-full bg-gradient-to-r from-brand-deep to-brand-teal rounded-full"
+   665→                  initial={{ width: 0 }}
+   666→                  animate={{ width: `${progressPercent}%` }}
+   667→                  transition={{ duration: 0.4, ease: 'easeOut' }}
+   668→                />
+   669→              </div>
+   670→            </div>
+   671→
+   672→            <AnimatePresence mode="wait">
+   673→              {/* Step 0: Room Images */}
+   674→              {step === 0 && (
+   675→                <motion.div
+   676→                  key="step-0"
+   677→                  initial={{ opacity: 0, x: 20 }}
+   678→                  animate={{ opacity: 1, x: 0 }}
+   679→                  exit={{ opacity: 0, x: -20 }}
+   680→                  className="space-y-4"
+   681→                >
+   682→                  {/* Selected PG & Bed */}
+   683→                  <div className="flex items-center gap-3 bg-brand-teal/10 rounded-xl p-3">
+   684→                    <div className="size-10 bg-brand-teal/15 rounded-lg flex items-center justify-center shrink-0">
+   685→                      <BedDouble className="size-5 text-brand-teal" />
+   686→                    </div>
+   687→                    <div className="min-w-0 flex-1">
+   688→                      <div className="font-medium text-sm text-foreground truncate">{selectedPG?.name}</div>
+   689→                      <div className="text-xs text-muted-foreground">
+   690→                        {selectedRoom?.roomCode || selectedBed?.room?.roomCode} • Bed {selectedBed?.bedNumber} • ₹{monthRent.toLocaleString('en-IN')}/mo
+   691→                      </div>
+   692→                    </div>
+   693→                    <Badge variant="secondary" className="shrink-0 text-brand-lime bg-brand-lime/20">
+   694→                      Available
+   695→                    </Badge>
+   696→                  </div>
+   697→
+   698→                  {/* Existing Room Images */}
+   699→                  {roomImages.length > 0 && (
+   700→                    <div className="space-y-2">
+   701→                      <Label className="text-sm font-medium flex items-center gap-2">
+   702→                        <ImageIcon className="size-4 text-muted-foreground" />
+   703→                        Room Photos ({roomImages.length})
+   704→                      </Label>
+   705→                      <div className="grid grid-cols-3 gap-2">
+   706→                        {roomImages.map((img, i) => (
+   707→                          <div
+   708→                            key={i}
+   709→                            className="aspect-video rounded-lg overflow-hidden bg-muted border border-border"
+   710→                          >
+   711→                            <img
+   712→                              src={img}
+   713→                              alt={`Room ${i + 1}`}
+   714→                              className="w-full h-full object-cover"
+   715→                            />
+   716→                          </div>
+   717→                        ))}
+   718→                      </div>
+   719→                    </div>
+   720→                  )}
+   721→
+   722→                  {/* Upload Section */}
+   723→                  <div className="space-y-2">
+   724→                    <Label className="text-sm font-medium flex items-center gap-2">
+   725→                      <Camera className="size-4 text-brand-teal" />
+   726→                      Room Condition Photos
+   727→                    </Label>
+   728→                    <p className="text-xs text-muted-foreground">
+   729→                      Take photos of the room condition during move-in for your records.
+   730→                    </p>
+   731→
+   732→                    {/* Upload Grid */}
+   733→                    <div className="grid grid-cols-4 gap-2">
+   734→                      {uploadedImages.map((img, i) => (
+   735→                        <motion.div
+   736→                          key={i}
+   737→                          initial={{ scale: 0.8, opacity: 0 }}
+   738→                          animate={{ scale: 1, opacity: 1 }}
+   739→                          className="relative aspect-square rounded-lg overflow-hidden border-2 border-brand-teal/20 group"
+   740→                        >
+   741→                          <img
+   742→                            src={img}
+   743→                            alt={`Upload ${i + 1}`}
+   744→                            className="w-full h-full object-cover"
+   745→                          />
+   746→                          <button
+   747→                            onClick={() => handleRemoveImage(i)}
+   748→                            className="absolute top-1 right-1 size-5 bg-red-500 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+   749→                          >
+   750→                            <X className="size-3" />
+   751→                          </button>
+   752→                        </motion.div>
+   753→                      ))}
+   754→                      <button
+   755→                        onClick={() => fileInputRef.current?.click()}
+   756→                        className="aspect-square rounded-lg border-2 border-dashed border-border hover:border-brand-teal/40 hover:bg-brand-teal/10 transition-all flex flex-col items-center justify-center gap-1 group"
+   757→                      >
+   758→                        <Camera className="size-5 text-muted-foreground group-hover:text-brand-teal transition-colors" />
+   759→                        <span className="text-[10px] text-muted-foreground group-hover:text-brand-teal transition-colors">
+   760→                          Add Photos
+   761→                        </span>
+   762→                      </button>
+   763→                    </div>
+   764→
+   765→                    <input
+   766→                      ref={fileInputRef}
+   767→                      type="file"
+   768→                      accept="image/*"
+   769→                      multiple
+   770→                      onChange={handleImageUpload}
+   771→                      className="hidden"
+   772→                    />
+   773→                  </div>
+   774→
+   775→                  {/* Tip */}
+   776→                  <div className="flex items-start gap-2 bg-brand-teal/10 p-3 rounded-lg">
+   777→                    <Sparkles className="size-4 text-brand-teal mt-0.5 shrink-0" />
+   778→                    <p className="text-xs text-brand-teal">
+   779→                      Tip: Photograph walls, furniture, fixtures, and any existing damage. This protects you during move-out.
+   780→                    </p>
+   781→                  </div>
+   782→
+   783→                  <Button
+   784→                    onClick={handleNext}
+   785→                    className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white h-11"
+   786→                  >
+   787→                    Continue
+   788→                    <ChevronRight className="size-4 ml-1" />
+   789→                  </Button>
+   790→                </motion.div>
+   791→              )}
+   792→
+   793→              {/* Step 1: Personal Details */}
+   794→              {step === 1 && (
+   795→                <motion.div
+   796→                  key="step-1"
+   797→                  initial={{ opacity: 0, x: 20 }}
+   798→                  animate={{ opacity: 1, x: 0 }}
+   799→                  exit={{ opacity: 0, x: -20 }}
+   800→                  className="space-y-4"
+   801→                >
+   802→                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground mb-1">
+   803→                    <User className="size-4" />
+   804→                    Your Details
+   805→                  </div>
+   806→
+   807→                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   808→                    <div className="space-y-2">
+   809→                      <Label htmlFor="booking-name">
+   810→                        Full Name <span className="text-red-500">*</span>
+   811→                      </Label>
+   812→                      <div className="relative">
+   813→                        <User className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   814→                        <Input
+   815→                          id="booking-name"
+   816→                          placeholder="Enter your full name"
+   817→                          value={formData.name}
+   818→                          onChange={(e) => handleInputChange('name', e.target.value)}
+   819→                          className="pl-9"
+   820→                        />
+   821→                      </div>
+   822→                    </div>
+   823→
+   824→                    <div className="space-y-2">
+   825→                      <Label htmlFor="booking-phone">
+   826→                        Phone Number <span className="text-red-500">*</span>
+   827→                      </Label>
+   828→                      <div className="relative">
+   829→                        <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   830→                        <Input
+   831→                          id="booking-phone"
+   832→                          type="tel"
+   833→                          placeholder="+91 98765 43210"
+   834→                          value={formData.phone}
+   835→                          onChange={(e) => handleInputChange('phone', e.target.value)}
+   836→                          className="pl-9"
+   837→                        />
+   838→                      </div>
+   839→                    </div>
+   840→                  </div>
+   841→
+   842→                  <div className="space-y-2">
+   843→                    <Label htmlFor="booking-email">
+   844→                      Email <span className="text-red-500">*</span>
+   845→                    </Label>
+   846→                    <div className="relative">
+   847→                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   848→                      <Input
+   849→                        id="booking-email"
+   850→                        type="email"
+   851→                        placeholder="your.email@example.com"
+   852→                        value={formData.email}
+   853→                        onChange={(e) => handleInputChange('email', e.target.value)}
+   854→                        className="pl-9"
+   855→                      />
+   856→                    </div>
+   857→                  </div>
+   858→
+   859→                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+   860→                    <div className="space-y-2">
+   861→                      <Label>Gender <span className="text-red-500">*</span></Label>
+   862→                      <Select
+   863→                        value={formData.gender}
+   864→                        onValueChange={(val) => handleInputChange('gender', val)}
+   865→                      >
+   866→                        <SelectTrigger>
+   867→                          <SelectValue placeholder="Select gender" />
+   868→                        </SelectTrigger>
+   869→                        <SelectContent>
+   870→                          <SelectItem value="MALE">Male</SelectItem>
+   871→                          <SelectItem value="FEMALE">Female</SelectItem>
+   872→                          <SelectItem value="OTHER">Other</SelectItem>
+   873→                        </SelectContent>
+   874→                      </Select>
+   875→                    </div>
+   876→
+   877→                    <div className="space-y-2">
+   878→                      <Label>Preferred Shift Timing</Label>
+   879→                      <Select
+   880→                        value={formData.shiftTiming}
+   881→                        onValueChange={(val) => handleInputChange('shiftTiming', val)}
+   882→                      >
+   883→                        <SelectTrigger>
+   884→                          <SelectValue placeholder="Select shift timing" />
+   885→                        </SelectTrigger>
+   886→                        <SelectContent>
+   887→                          {SHIFT_OPTIONS.map((opt) => (
+   888→                            <SelectItem key={opt.value} value={opt.value}>
+   889→                              {opt.label}
+   890→                            </SelectItem>
+   891→                          ))}
+   892→                        </SelectContent>
+   893→                      </Select>
+   894→                    </div>
+   895→                  </div>
+   896→
+   897→                  <div className="space-y-2">
+   898→                    <Label className="text-sm font-medium">
+   899→                      Move-in Date <span className="text-red-500">*</span>
+   900→                    </Label>
+   901→                    <Popover>
+   902→                      <PopoverTrigger asChild>
+   903→                        <Button
+   904→                          variant="outline"
+   905→                          className={`w-full justify-start text-left font-normal ${!checkInDate && 'text-muted-foreground'}`}
+   906→                        >
+   907→                          <CalendarDays className="mr-2 h-4 w-4" />
+   908→                          {checkInDate ? format(checkInDate, 'dd MMMM yyyy') : 'Pick a date'}
+   909→                        </Button>
+   910→                      </PopoverTrigger>
+   911→                      <PopoverContent className="w-auto p-0" align="start">
+   912→                        <Calendar
+   913→                          mode="single"
+   914→                          selected={checkInDate}
+   915→                          onSelect={setCheckInDate}
+   916→                          disabled={(date) => date < new Date()}
+   917→                        />
+   918→                      </PopoverContent>
+   919→                    </Popover>
+   920→                  </div>
+   921→
+   922→                  {error && (
+   923→                    <div className="flex items-center gap-2 bg-destructive/10 text-destructive px-3 py-2 rounded-lg text-sm">
+   924→                      <AlertCircle className="size-4 shrink-0" />
+   925→                      {error}
+   926→                    </div>
+   927→                  )}
+   928→
+   929→                  <div className="flex gap-3">
+   930→                    <Button
+   931→                      variant="outline"
+   932→                      onClick={handleBack}
+   933→                      className="flex-1"
+   934→                    >
+   935→                      <ChevronLeft className="size-4 mr-1" />
+   936→                      Back
+   937→                    </Button>
+   938→                    <Button
+   939→                      onClick={handleNext}
+   940→                      className="flex-1 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
+   941→                    >
+   942→                      Review & Pay
+   943→                      <ChevronRight className="size-4 ml-1" />
+   944→                    </Button>
+   945→                  </div>
+   946→                </motion.div>
+   947→              )}
+   948→
+   949→              {/* Step 2: Review & Pay */}
+   950→              {step === 2 && (
+   951→                <motion.div
+   952→                  key="step-2"
+   953→                  initial={{ opacity: 0, x: 20 }}
+   954→                  animate={{ opacity: 1, x: 0 }}
+   955→                  exit={{ opacity: 0, x: -20 }}
+   956→                  className="space-y-4"
+   957→                >
+   958→                  {/* PG & Bed Summary */}
+   959→                  <div className="bg-brand-teal/10 rounded-xl p-4 space-y-2">
+   960→                    <h4 className="text-sm font-semibold text-foreground mb-1">Booking Summary</h4>
+   961→                    <div className="flex justify-between">
+   962→                      <span className="text-sm text-muted-foreground">PG Name</span>
+   963→                      <span className="text-sm font-medium">{selectedPG?.name}</span>
+   964→                    </div>
+   965→                    <div className="flex justify-between">
+   966→                      <span className="text-sm text-muted-foreground">Room / Bed</span>
+   967→                      <span className="text-sm font-medium">
+   968→                        {selectedRoom?.roomCode || selectedBed?.room?.roomCode || 'N/A'} - Bed {selectedBed?.bedNumber}
+   969→                      </span>
+   970→                    </div>
+   971→                    <div className="flex justify-between">
+   972→                      <span className="text-sm text-muted-foreground">Check-in Date</span>
+   973→                      <span className="text-sm font-medium">
+   974→                        {checkInDate ? format(checkInDate, 'dd MMM yyyy') : 'N/A'}
+   975→                      </span>
+   976→                    </div>
+   977→                    {formData.shiftTiming && (
+   978→                      <div className="flex justify-between">
+   979→                        <span className="text-sm text-muted-foreground">Shift Timing</span>
+   980→                        <span className="text-sm font-medium flex items-center gap-1">
+   981→                          <Clock className="size-3" />
+   982→                          {SHIFT_OPTIONS.find((s) => s.value === formData.shiftTiming)?.label}
+   983→                        </span>
+   984→                      </div>
+   985→                    )}
+   986→                  </div>
+   987→
+   988→                  {/* Tenant Info Summary */}
+   989→                  <div className="bg-muted rounded-xl p-4 space-y-2">
+   990→                    <h4 className="text-sm font-semibold text-foreground">Tenant Details</h4>
+   991→                    <div className="flex justify-between">
+   992→                      <span className="text-sm text-muted-foreground">Name</span>
+   993→                      <span className="text-sm">{formData.name}</span>
+   994→                    </div>
+   995→                    <div className="flex justify-between">
+   996→                      <span className="text-sm text-muted-foreground">Email</span>
+   997→                      <span className="text-sm">{formData.email}</span>
+   998→                    </div>
+   999→                    <div className="flex justify-between">
+  1000→                      <span className="text-sm text-muted-foreground">Phone</span>
+  1001→                      <span className="text-sm">{formData.phone}</span>
+  1002→                    </div>
+  1003→                    <div className="flex justify-between">
+  1004→                      <span className="text-sm text-muted-foreground">Gender</span>
+  1005→                      <span className="text-sm capitalize">{formData.gender?.toLowerCase()}</span>
+  1006→                    </div>
+  1007→                  </div>
+  1008→
+  1009→                  {/* Cost Breakdown */}
+  1010→                  <div className="bg-brand-sage/10 border border-brand-sage/20 rounded-xl p-4 space-y-2">
+  1011→                    <h4 className="text-sm font-semibold text-foreground mb-1 flex items-center gap-2">
+  1012→                      <Shield className="size-4" />
+  1013→                      Cost Breakdown
+  1014→                    </h4>
+  1015→                    <div className="flex justify-between">
+  1016→                      <span className="text-sm text-muted-foreground">Monthly Rent</span>
+  1017→                      <span className="text-sm font-medium text-foreground">₹{monthRent.toLocaleString('en-IN')}</span>
+  1018→                    </div>
+  1019→                    <div className="flex justify-between">
+  1020→                      <span className="text-sm text-muted-foreground">Advance Payment (50%)</span>
+  1021→                      <span className="text-sm font-medium text-foreground">₹{advanceAmount.toLocaleString('en-IN')}</span>
+  1022→                    </div>
+  1023→                    <div className="flex justify-between">
+  1024→                      <span className="text-sm text-muted-foreground">Security Deposit</span>
+  1025→                      <span className="text-sm font-medium text-foreground">₹{securityDeposit.toLocaleString('en-IN')}</span>
+  1026→                    </div>
+  1027→                    <Separator className="bg-brand-sage/20/50" />
+  1028→                    <div className="flex justify-between">
+  1029→                      <span className="text-sm font-semibold text-foreground">Subtotal</span>
+  1030→                      <span className="text-sm font-bold text-foreground">₹{totalBeforeDiscount.toLocaleString('en-IN')}</span>
+  1031→                    </div>
+  1032→
+  1033→                    {/* Coupon Section */}
+  1034→                    {appliedCoupon ? (
+  1035→                      <div className="flex items-center justify-between bg-brand-lime/15 border border-brand-lime/20 rounded-lg p-2.5">
+  1036→                        <div className="flex items-center gap-2">
+  1037→                          <Tag className="size-4 text-brand-lime" />
+  1038→                          <div>
+  1039→                            <span className="text-sm font-medium text-foreground">{appliedCoupon}</span>
+  1040→                            <span className="text-xs text-brand-lime ml-2">-₹{couponDiscount.toLocaleString('en-IN')}</span>
+  1041→                          </div>
+  1042→                        </div>
+  1043→                        <button
+  1044→                          onClick={handleRemoveCoupon}
+  1045→                          className="text-xs text-red-500 hover:text-red-700 font-medium"
+  1046→                        >
+  1047→                          Remove
+  1048→                        </button>
+  1049→                      </div>
+  1050→                    ) : (
+  1051→                      <div className="space-y-2">
+  1052→                        <div className="flex gap-2">
+  1053→                          <div className="relative flex-1">
+  1054→                            <Ticket className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+  1055→                            <Input
+  1056→                              placeholder="Have a coupon? Enter code"
+  1057→                              value={couponCode}
+  1058→                              onChange={(e) => {
+  1059→                                setCouponCode(e.target.value);
+  1060→                                setCouponError('');
+  1061→                              }}
+  1062→                              className="pl-9 h-9 text-sm"
+  1063→                            />
+  1064→                          </div>
+  1065→                          <Button
+  1066→                            variant="outline"
+  1067→                            size="sm"
+  1068→                            onClick={handleApplyCoupon}
+  1069→                            className="h-9 px-4 border-brand-teal/20 text-brand-teal hover:bg-brand-teal/10"
+  1070→                          >
+  1071→                            Apply
+  1072→                          </Button>
+  1073→                        </div>
+  1074→                        {couponError && (
+  1075→                          <p className="text-xs text-red-500 flex items-center gap-1">
+  1076→                            <AlertCircle className="size-3" />
+  1077→                            {couponError}
+  1078→                          </p>
+  1079→                        )}
+  1080→
+  1081→                        {/* Quick coupon suggestions */}
+  1082→                        {!couponCode && (
+  1083→                          <div className="flex flex-wrap gap-1.5">
+  1084→                            <span className="text-xs text-muted-foreground">Try:</span>
+  1085→                            {AVAILABLE_COUPONS.filter((c) => c.applicableFor.includes('ADVANCE')).map((c) => (
+  1086→                              <button
+  1087→                                key={c.code}
+  1088→                                onClick={() => handleCopyCoupon(c.code)}
+  1089→                                className="text-xs bg-brand-teal/10 text-brand-teal px-2 py-0.5 rounded-full hover:bg-brand-teal/15 transition-colors flex items-center gap-1"
+  1090→                              >
+  1091→                                {copiedCoupon === c.code ? (
+  1092→                                  <CheckCircle2 className="size-3" />
+  1093→                                ) : (
+  1094→                                  <Copy className="size-3" />
+  1095→                                )}
+  1096→                                {c.code}
+  1097→                              </button>
+  1098→                            ))}
+  1099→                          </div>
+  1100→                        )}
+  1101→                      </div>
+  1102→                    )}
+  1103→
+  1104→                    {couponDiscount > 0 && (
+  1105→                      <div className="flex justify-between text-brand-lime">
+  1106→                        <span className="text-sm font-medium">Coupon Discount</span>
+  1107→                        <span className="text-sm font-bold">-₹{couponDiscount.toLocaleString('en-IN')}</span>
+  1108→                      </div>
+  1109→                    )}
+  1110→
+  1111→                    <Separator className="bg-brand-sage/20/50" />
+  1112→                    <div className="flex justify-between">
+  1113→                      <span className="text-base font-bold text-foreground">Total</span>
+  1114→                      <div className="flex items-baseline gap-1">
+  1115→                        <IndianRupee className="size-5 text-brand-teal" />
+  1116→                        <span className="text-xl font-bold text-foreground">{totalAmount.toLocaleString('en-IN')}</span>
+  1117→                      </div>
+  1118→                    </div>
+  1119→                  </div>
+  1120→
+  1121→                  {/* Payment Method Selection */}
+  1122→                  <div className="space-y-3">
+  1123→                    <Label className="text-sm font-semibold text-foreground flex items-center gap-2">
+  1124→                      <CreditCard className="size-4" />
+  1125→                      Payment Method
+  1126→                    </Label>
+  1127→
+  1128→                    {/* Razorpay - Recommended */}
+  1129→                    <button
+  1130→                      onClick={() => setPaymentMethod('RAZORPAY')}
+  1131→                      className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl border-2 transition-all ${
+  1132→                        paymentMethod === 'RAZORPAY'
+  1133→                          ? 'border-brand-teal/50 bg-brand-teal/10'
+  1134→                          : 'border-border bg-card hover:border-brand-teal/20 hover:bg-brand-teal/5'
+  1135→                      }`}
+  1136→                    >
+  1137→                      <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
+  1138→                        <Zap className="size-5 text-brand-teal" />
+  1139→                      </div>
+  1140→                      <div className="flex-1 text-left">
+  1141→                        <div className="flex items-center gap-2">
+  1142→                          <span className="text-sm font-semibold text-foreground">Pay with Razorpay</span>
+  1143→                          <Badge className="text-[10px] px-1.5 py-0 bg-brand-teal/20 text-brand-teal border-0">Recommended</Badge>
+  1144→                        </div>
+  1145→                        <span className="text-xs text-muted-foreground">Cards, UPI, Net Banking & Wallets — 100% secure</span>
+  1146→                      </div>
+  1147→                      <div className={`size-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+  1148→                        paymentMethod === 'RAZORPAY' ? 'border-brand-teal bg-brand-teal' : 'border-muted-foreground/30'
+  1149→                      }`}>
+  1150→                        {paymentMethod === 'RAZORPAY' && <Check className="size-3 text-white" />}
+  1151→                      </div>
+  1152→                    </button>
+  1153→
+  1154→                    {/* Divider */}
+  1155→                    <div className="flex items-center gap-3">
+  1156→                      <div className="flex-1 h-px bg-border" />
+  1157→                      <span className="text-xs text-muted-foreground">or pay directly</span>
+  1158→                      <div className="flex-1 h-px bg-border" />
+  1159→                    </div>
+  1160→
+  1161→                    <div className="flex flex-wrap gap-2">
+  1162→                      {PAYMENT_OPTIONS.map((opt) => {
+  1163→                        const Icon = opt.icon;
+  1164→                        return (
+  1165→                          <button
+  1166→                            key={opt.value}
+  1167→                            onClick={() => setPaymentMethod(opt.value)}
+  1168→                            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border-2 transition-all ${
+  1169→                              paymentMethod === opt.value
+  1170→                                ? 'border-brand-teal/50 bg-brand-teal/10 text-brand-teal'
+  1171→                                : 'border-border bg-card text-muted-foreground hover:border-brand-teal/20 hover:bg-brand-teal/10'
+  1172→                            }`}
+  1173→                          >
+  1174→                            <Icon className="size-4" />
+  1175→                            <span className="text-xs font-medium">{opt.label}</span>
+  1176→                          </button>
+  1177→                        );
+  1178→                      })}
+  1179→                    </div>
+  1180→
+  1181→                    {/* Payment Method Specific Inputs */}
+  1182→                    <AnimatePresence mode="wait">
+  1183→                      {paymentMethod === 'RAZORPAY' && (
+  1184→                        <motion.div
+  1185→                          key="razorpay-info"
+  1186→                          initial={{ opacity: 0, height: 0 }}
+  1187→                          animate={{ opacity: 1, height: 'auto' }}
+  1188→                          exit={{ opacity: 0, height: 0 }}
+  1189→                          className="space-y-2 bg-brand-teal/5 border border-brand-teal/20 rounded-xl p-4 overflow-hidden"
+  1190→                        >
+  1191→                          <div className="flex items-start gap-3">
+  1192→                            <div className="size-8 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0 mt-0.5">
+  1193→                              <Zap className="size-4 text-brand-teal" />
+  1194→                            </div>
+  1195→                            <div className="flex-1">
+  1196→                              <p className="text-sm font-medium text-foreground">Secure Checkout by Razorpay</p>
+  1197→                              <p className="text-xs text-muted-foreground mt-1">
+  1198→                                Click &quot;Pay with Razorpay&quot; below to open the secure payment window. 
+  1199→                                You can pay using Credit/Debit Card, UPI, Net Banking, or Wallet.
+  1200→                              </p>
+  1201→                              <div className="flex items-center gap-3 mt-2">
+  1202→                                <div className="flex items-center gap-1 text-xs text-muted-foreground">
+  1203→                                  <Shield className="size-3" />
+  1204→                                  256-bit SSL
+  1205→                                </div>
+  1206→                                <div className="flex items-center gap-1 text-xs text-muted-foreground">
+  1207→                                  <Check className="size-3" />
+  1208→                                  PCI DSS Compliant
+  1209→                                </div>
+  1210→                              </div>
+  1211→                            </div>
+  1212→                          </div>
+  1213→                        </motion.div>
+  1214→                      )}
+  1215→
+  1216→                      {(paymentMethod === 'CREDIT_CARD' || paymentMethod === 'DEBIT_CARD') && (
+  1217→                        <motion.div
+  1218→                          key="card-inputs"
+  1219→                          initial={{ opacity: 0, height: 0 }}
+  1220→                          animate={{ opacity: 1, height: 'auto' }}
+  1221→                          exit={{ opacity: 0, height: 0 }}
+  1222→                          className="space-y-3 bg-muted rounded-xl p-4 overflow-hidden"
+  1223→                        >
+  1224→                          <div className="space-y-2">
+  1225→                            <Label className="text-xs text-muted-foreground">Card Number</Label>
+  1226→                            <Input
+  1227→                              placeholder="1234 5678 9012 3456"
+  1228→                              value={cardDetails.number}
+  1229→                              onChange={(e) =>
+  1230→                                setCardDetails((p) => ({ ...p, number: e.target.value }))
+  1231→                              }
+  1232→                              maxLength={19}
+  1233→                              className="text-sm"
+  1234→                            />
+  1235→                          </div>
+  1236→                          <div className="grid grid-cols-2 gap-3">
+  1237→                            <div className="space-y-2">
+  1238→                              <Label className="text-xs text-muted-foreground">Expiry Date</Label>
+  1239→                              <Input
+  1240→                                placeholder="MM/YY"
+  1241→                                value={cardDetails.expiry}
+  1242→                                onChange={(e) =>
+  1243→                                  setCardDetails((p) => ({ ...p, expiry: e.target.value }))
+  1244→                                }
+  1245→                                maxLength={5}
+  1246→                                className="text-sm"
+  1247→                              />
+  1248→                            </div>
+  1249→                            <div className="space-y-2">
+  1250→                              <Label className="text-xs text-muted-foreground">CVV</Label>
+  1251→                              <Input
+  1252→                                placeholder="123"
+  1253→                                value={cardDetails.cvv}
+  1254→                                onChange={(e) =>
+  1255→                                  setCardDetails((p) => ({ ...p, cvv: e.target.value }))
+  1256→                                }
+  1257→                                maxLength={4}
+  1258→                                type="password"
+  1259→                                className="text-sm"
+  1260→                              />
+  1261→                            </div>
+  1262→                          </div>
+  1263→                          <div className="space-y-2">
+  1264→                            <Label className="text-xs text-muted-foreground">Name on Card</Label>
+  1265→                            <Input
+  1266→                              placeholder="Enter name on card"
+  1267→                              value={cardDetails.name}
+  1268→                              onChange={(e) =>
+  1269→                                setCardDetails((p) => ({ ...p, name: e.target.value }))
+  1270→                              }
+  1271→                              className="text-sm"
+  1272→                            />
+  1273→                          </div>
+  1274→                        </motion.div>
+  1275→                      )}
+  1276→
+  1277→                      {paymentMethod === 'UPI' && (
+  1278→                        <motion.div
+  1279→                          key="upi-input"
+  1280→                          initial={{ opacity: 0, height: 0 }}
+  1281→                          animate={{ opacity: 1, height: 'auto' }}
+  1282→                          exit={{ opacity: 0, height: 0 }}
+  1283→                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
+  1284→                        >
+  1285→                          <Label className="text-xs text-muted-foreground">UPI ID</Label>
+  1286→                          <div className="relative">
+  1287→                            <Smartphone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+  1288→                            <Input
+  1289→                              placeholder="yourname@upi"
+  1290→                              value={upiId}
+  1291→                              onChange={(e) => setUpiId(e.target.value)}
+  1292→                              className="pl-9 text-sm"
+  1293→                            />
+  1294→                          </div>
+  1295→                          <p className="text-xs text-muted-foreground">You will receive a payment request on your UPI app</p>
+  1296→                        </motion.div>
+  1297→                      )}
+  1298→
+  1299→                      {paymentMethod === 'NET_BANKING' && (
+  1300→                        <motion.div
+  1301→                          key="bank-input"
+  1302→                          initial={{ opacity: 0, height: 0 }}
+  1303→                          animate={{ opacity: 1, height: 'auto' }}
+  1304→                          exit={{ opacity: 0, height: 0 }}
+  1305→                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
+  1306→                        >
+  1307→                          <Label className="text-xs text-muted-foreground">Select Your Bank</Label>
+  1308→                          <Select value={selectedBank} onValueChange={setSelectedBank}>
+  1309→                            <SelectTrigger className="text-sm">
+  1310→                              <SelectValue placeholder="Choose bank" />
+  1311→                            </SelectTrigger>
+  1312→                            <SelectContent>
+  1313→                              {BANKS.map((bank) => (
+  1314→                                <SelectItem key={bank} value={bank}>
+  1315→                                  {bank}
+  1316→                                </SelectItem>
+  1317→                              ))}
+  1318→                            </SelectContent>
+  1319→                          </Select>
+  1320→                          <p className="text-xs text-muted-foreground">You will be redirected to your bank&apos;s payment page</p>
+  1321→                        </motion.div>
+  1322→                      )}
+  1323→
+  1324→                      {paymentMethod === 'WALLET' && (
+  1325→                        <motion.div
+  1326→                          key="wallet-input"
+  1327→                          initial={{ opacity: 0, height: 0 }}
+  1328→                          animate={{ opacity: 1, height: 'auto' }}
+  1329→                          exit={{ opacity: 0, height: 0 }}
+  1330→                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
+  1331→                        >
+  1332→                          <Label className="text-xs text-muted-foreground">Select Wallet</Label>
+  1333→                          <div className="grid grid-cols-2 gap-2">
+  1334→                            {WALLET_OPTIONS.map((w) => (
+  1335→                              <button
+  1336→                                key={w}
+  1337→                                onClick={() => setSelectedWallet(w)}
+  1338→                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-all ${
+  1339→                                  selectedWallet === w
+  1340→                                    ? 'border-brand-teal/50 bg-brand-teal/10 text-brand-teal'
+  1341→                                    : 'border-border text-muted-foreground hover:border-brand-teal/20'
+  1342→                                }`}
+  1343→                              >
+  1344→                                <Wallet className="size-3.5" />
+  1345→                                {w}
+  1346→                              </button>
+  1347→                            ))}
+  1348→                          </div>
+  1349→                        </motion.div>
+  1350→                      )}
+  1351→                    </AnimatePresence>
+  1352→                  </div>
+  1353→
+  1354→                  {/* Terms */}
+  1355→                  <div className="flex items-start gap-3">
+  1356→                    <Checkbox
+  1357→                      id="terms"
+  1358→                      checked={formData.agreedToTerms}
+  1359→                      onCheckedChange={(checked) =>
+  1360→                        setFormData((prev) => ({ ...prev, agreedToTerms: checked === true }))
+  1361→                      }
+  1362→                      className="mt-0.5"
+  1363→                    />
+  1364→                    <Label htmlFor="terms" className="text-xs text-muted-foreground font-normal leading-relaxed cursor-pointer">
+  1365→                      I agree to StayEg&apos;s terms of service, cancellation policy, and house rules.
+  1366→                      I understand that the advance payment is non-refundable if cancelled within 7 days of check-in.
+  1367→                    </Label>
+  1368→                  </div>
+  1369→
+  1370→                  {error && (
+  1371→                    <div className="flex items-center gap-2 bg-destructive/10 text-destructive px-3 py-2 rounded-lg text-sm">
+  1372→                      <AlertCircle className="size-4 shrink-0" />
+  1373→                      {error}
+  1374→                    </div>
+  1375→                  )}
+  1376→
+  1377→                  <div className="flex gap-3">
+  1378→                    <Button
+  1379→                      variant="outline"
+  1380→                      onClick={handleBack}
+  1381→                      className="flex-1"
+  1382→                    >
+  1383→                      <ChevronLeft className="size-4 mr-1" />
+  1384→                      Back
+  1385→                    </Button>
+  1386→                    <Button
+  1387→                      onClick={handleConfirmBooking}
+  1388→                      disabled={isSubmitting || !formData.agreedToTerms}
+  1389→                      className="flex-1 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white h-11"
+  1390→                    >
+  1391→                      {isSubmitting ? (
+  1392→                        <motion.div
+  1393→                          animate={{ rotate: 360 }}
+  1394→                          transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+  1395→                          className="size-5 border-2 border-white/30 border-t-white rounded-full"
+  1396→                        />
+  1397→                      ) : (
+  1398→                        <>Confirm & Pay ₹{totalAmount.toLocaleString('en-IN')}</>
+  1399→                      )}
+  1400→                    </Button>
+  1401→                    {paymentMethod === 'RAZORPAY' && (
+  1402→                      <Button
+  1403→                        onClick={handleRazorpayPay}
+  1404→                        disabled={razorpayLoading || !formData.agreedToTerms}
+  1405→                        className="flex-1 bg-gradient-to-r from-brand-teal to-brand-lime hover:from-brand-teal/90 hover:to-brand-lime/90 text-white h-11"
+  1406→                      >
+  1407→                        {razorpayLoading ? (
+  1408→                          <motion.div
+  1409→                            animate={{ rotate: 360 }}
+  1410→                            transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+  1411→                            className="size-5 border-2 border-white/30 border-t-white rounded-full"
+  1412→                          />
+  1413→                        ) : (
+  1414→                          <>
+  1415→                            <Zap className="size-4 mr-1.5" />
+  1416→                            Pay ₹{totalAmount.toLocaleString('en-IN')} with Razorpay
+  1417→                          </>
+  1418→                        )}
+  1419→                      </Button>
+  1420→                    )}
+  1421→                  </div>
+  1422→                </motion.div>
+  1423→              )}
+  1424→            </AnimatePresence>
+  1425→          </>
+  1426→        )}
+  1427→      </DialogContent>
+  1428→    </Dialog>
+  1429→  );
+  1430→}
+  1431→

@@ -17,8 +17,12 @@ export async function PUT(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { name, phone, gender, age, occupation, city, bio, avatar, aadhaarNumber, panNumber, kycDoc } = body;
+    const { name, phone, gender, age, occupation, city, bio, avatar } = body;
 
+    // SECURITY FIX (v2.1): aadhaarNumber / panNumber / kycDoc are NO LONGER
+    // accepted here — a user could previously self-write a kyc_doc blob with
+    // status:'VERIFIED' (KYC self-forgery). KYC data flows exclusively
+    // through /api/kyc which masks PII and tracks status transitions.
     const updateData: Record<string, unknown> = {};
     if (name !== undefined) updateData.name = name;
     if (phone !== undefined) updateData.phone = phone;
@@ -28,9 +32,6 @@ export async function PUT(request: NextRequest) {
     if (city !== undefined) updateData.city = city;
     if (bio !== undefined) updateData.bio = bio;
     if (avatar !== undefined) updateData.avatar = avatar;
-    if (aadhaarNumber !== undefined) updateData.aadhaar_number = aadhaarNumber;
-    if (panNumber !== undefined) updateData.pan_number = panNumber;
-    if (kycDoc !== undefined) updateData.kyc_doc = kycDoc;
 
     if (Object.keys(updateData).length === 0) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
