@@ -138,7 +138,7 @@ export default function TenantHome() {
   // ---------------------------------------------------------------------------
   if (loading) {
     return (
-      <div className="px-4 pt-4 pb-24 space-y-5">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-5">
         <Skeleton className="h-10 w-3/4 rounded-xl" />
         <div className="grid grid-cols-4 gap-3">
           {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)}
@@ -156,7 +156,7 @@ export default function TenantHome() {
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <div className="px-4 pt-4 pb-24 space-y-5">
+    <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-5">
       {/* ---- Greeting ---- */}
       <motion.div
         variants={fadeIn}

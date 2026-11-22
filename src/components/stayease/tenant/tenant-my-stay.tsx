@@ -120,7 +120,7 @@ export default function TenantMyStay() {
   // ---------------------------------------------------------------------------
   if (loading) {
     return (
-      <div className="px-4 pt-4 pb-24 space-y-4">
+      <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-4">
         <Skeleton className="h-8 w-32 rounded-lg" />
         <Skeleton className="h-48 w-full rounded-2xl" />
         <Skeleton className="h-32 w-full rounded-2xl" />
@@ -166,7 +166,7 @@ export default function TenantMyStay() {
   const daysSinceCheckIn = differenceInDays(new Date(), parseISO(booking.check_in_date));
 
   return (
-    <div className="px-4 pt-4 pb-24 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-4">
       {/* ---- Header ---- */}
       <motion.h1
         variants={fadeIn}
