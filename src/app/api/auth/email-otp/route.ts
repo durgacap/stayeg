@@ -90,6 +90,7 @@ export async function POST(request: NextRequest) {
       // 2) Resend fallback (secondary REAL delivery, used when Supabase quota
       //    is exhausted and RESEND_API_KEY is configured)
       if (!real.ok && process.env.RESEND_API_KEY) {
+        let resendDelivered = false;
         try {
           const ledgerAssign = await assignEmailOTP(email, 'LOGIN');
           const rres = await fetch('https://api.resend.com/emails', {
