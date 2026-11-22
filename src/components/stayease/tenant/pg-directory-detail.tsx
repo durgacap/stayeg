@@ -29,7 +29,7 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch, isDemoMode } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import type { CostEstimate } from '@/lib/cost-estimation';
-import DirectoryCard, { type DirectoryListingLite } from './directory-card';
+import DirectoryCard, { CardOverflowMenu, type DirectoryListingLite } from './directory-card';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -411,6 +411,11 @@ export default function PGDirectoryDetail() {
               <Button variant="outline" size="sm" onClick={() => setReviewOpen(true)} className="gap-1.5">
                 <MessageSquareQuote className="size-4" /> Write review
               </Button>
+              <CardOverflowMenu
+                listing={listing}
+                interested={!!myInterestState}
+                onInterest={() => setInterestOpen(true)}
+              />
             </div>
           </div>
         </section>

@@ -3,11 +3,21 @@
 /**
  * DirectoryCard — professional OYO/Zolo-style card for the unverified 2400+
  * PG directory. Real photo, rating badge, price, gender chip, availability.
+ * Includes a working 3-dot (⋮) overflow menu: Share, Save, Map, Call, Report.
  */
 
 import { motion } from 'framer-motion';
-import { Heart, MapPin, Star, Users, BadgeCheck, ShieldAlert, TrendingUp } from 'lucide-react';
+import { Heart, MapPin, Star, Users, BadgeCheck, ShieldAlert, TrendingUp, EllipsisVertical, Share2, Phone, Flag, Navigation } from 'lucide-react';
 import { useState } from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { toast } from '@/lib/toast';
+import { useAppStore } from '@/store/use-app-store';
 
 export interface DirectoryListingLite {
   id: string;
@@ -46,6 +56,91 @@ const GENDER_STYLES: Record<string, string> = {
   MALE: 'bg-sky-50 text-sky-700 border-sky-200',
   UNISEX: 'bg-emerald-50 text-emerald-700 border-emerald-200',
 };
+
+/**
+ * CardOverflowMenu — the 3-dot (⋮) menu on every card.
+ * Actions: Share, Save (heart), Directions (Google Maps), Call, Report.
+ * Fully keyboard accessible; stops propagation so the card does not open.
+ */
+export function CardOverflowMenu({ listing, interested, onInterest }: {
+  listing: DirectoryListingLite;
+  interested: boolean;
+  onInterest: () => void;
+}) {
+  const setCurrentView = useAppStore((s) => s.setCurrentView);
+
+  const doShare = async () => {
+    const url = typeof window !== 'undefined'
+      ? `${window.location.origin}/?view=PG_DIRECTORY_DETAIL`
+      : '/';
+    const text = `${listing.name} — PG in ${listing.area}, Bangalore (StayEg)`;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({ title: listing.name, text, url });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(`${text} ${url}`);
+        toast.success('Listing link copied to clipboard');
+      } else {
+        toast.success('Share this PG: ' + listing.name);
+      }
+    } catch {
+      /* user cancelled share */
+    }
+  };
+
+  const openMaps = () => {
+    const q = encodeURIComponent(`${listing.name}, ${listing.address || ''}, ${listing.area}, Bangalore`);
+    window.open(`https://www.google.com/maps/search/?api=1&query=${q}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const callOwner = () => {
+    if (listing.phone) {
+      window.location.href = `tel:${listing.phone}`;
+    } else {
+      toast.info('Owner phone is being verified — use "Show interest" and StayEg will connect you.');
+    }
+  };
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`More options for ${listing.name}`}
+          aria-haspopup="menu"
+          className="rounded-full bg-white/95 p-2 shadow-md transition-colors hover:bg-white text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <EllipsisVertical className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        side="top"
+        className="w-52 z-50"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <DropdownMenuItem onSelect={() => { void doShare(); }} className="gap-2">
+          <Share2 className="size-4 text-muted-foreground" /> Share this PG
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onInterest()} className="gap-2">
+          <Heart className={`size-4 text-muted-foreground ${interested ? 'fill-rose-500 text-rose-500' : ''}`} />
+          {interested ? 'Remove interest' : 'Save / Show interest'}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={openMaps} className="gap-2">
+          <Navigation className="size-4 text-muted-foreground" /> Directions on Google Maps
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={callOwner} className="gap-2">
+          <Phone className="size-4 text-muted-foreground" /> {listing.phone ? 'Call owner' : 'Owner phone pending'}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => setCurrentView('FEEDBACK')} className="gap-2">
+          <Flag className="size-4 text-muted-foreground" /> Report an issue
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export default function DirectoryCard({ listing, index = 0, onOpen, onInterest, isInterested }: DirectoryCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -119,6 +214,11 @@ export default function DirectoryCard({ listing, index = 0, onOpen, onInterest, 
             <Heart className={`size-4 ${isInterested ? 'fill-current' : ''}`} />
           </button>
         )}
+
+        {/* 3-dot overflow menu (⋮) */}
+        <div className="absolute bottom-2.5 right-11">
+          <CardOverflowMenu listing={listing} interested={!!isInterested} onInterest={() => onInterest?.(listing)} />
+        </div>
 
         {/* Availability strip */}
         {listing.availableBeds !== undefined && listing.availableBeds > 0 && (
