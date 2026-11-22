@@ -56,7 +56,7 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
   const showSplash = splashState.showSplash && !splashState.splashDone;
 
   return (
-    <div className="relative min-h-[100dvh] w-full max-w-md mx-auto bg-background overflow-hidden">
+    <div className="relative min-h-[100dvh] w-full max-w-md md:max-w-none mx-auto bg-background">
       {/* ── Splash Screen ── */}
       <AnimatePresence>
         {showSplash && (
@@ -73,9 +73,9 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
             transition={{ duration: 0.35, ease: 'easeOut' }}
             className="flex flex-col min-h-[100dvh]"
           >
-            {/* ── Android-style Status Bar Area ── */}
+            {/* ── Android-style Status Bar Area (mobile only — hidden on desktop) ── */}
             <div
-              className="shrink-0"
+              className="shrink-0 md:hidden"
               style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
             >
               <div
@@ -94,13 +94,9 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
             <main className="flex-1 overflow-y-auto overflow-x-clip overscroll-y-contain">
               {viewKey ? (
                 <PageTransition viewKey={viewKey}>
-                  <motion.div
-                    whileTap={{ scale: 0.97 }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-                    className="min-h-full"
-                  >
+                  <div className="min-h-full">
                     {children}
-                  </motion.div>
+                  </div>
                 </PageTransition>
               ) : (
                 <>{children}</>

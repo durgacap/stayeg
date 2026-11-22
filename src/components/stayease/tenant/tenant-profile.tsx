@@ -472,7 +472,7 @@ export default function TenantProfile() {
   // Render
   // ---------------------------------------------------------------------------
   return (
-    <div className="px-4 pt-4 pb-24 space-y-4">
+    <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-4">
       {/* ---- Profile Header ---- */}
       <motion.div
         variants={fadeIn}
