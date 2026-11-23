@@ -100,25 +100,51 @@ export default function TenantExplore() {
       if (category) sp.set('category', category);
       if (minRating > 0) sp.set('minRating', String(minRating));
       if (verifiedOnly) sp.set('verifiedOnly', 'true');
+      // MALE/FEMALE are filtered SERVER-SIDE (pagination-correct totals).
+      // UNISEX needs "NOT female AND NOT male" which PostgREST or() cannot
+      // express — that one stays client-side and is topped up below.
+      if (gender === 'MALE' || gender === 'FEMALE') sp.set('gender', gender);
       if (page === 1) sp.set('facets', 'true');
 
-      const res = await fetch(`/api/pg-directory?${sp.toString()}`);
-      if (!res.ok) throw new Error('Failed to load PGs');
-      const data = await res.json();
-      const rows = (data.listings || []) as ApiListing[];
+      const fetchServerPage = async (p: number) => {
+        const qp = new URLSearchParams(sp);
+        qp.set('page', String(p));
+        qp.delete('facets');
+        const res = await fetch(`/api/pg-directory?${qp.toString()}`);
+        if (!res.ok) throw new Error('Failed to load PGs');
+        return (await res.json()) as { listings: ApiListing[]; total: number; pages: number; facets?: Facets };
+      };
 
-      // Gender + price are derived fields — filtered client-side on the page;
-      // verified filter is applied server-side (correct totals + pagination)
-      const filtered = rows.filter((l) => {
+      // Exact client-side re-filter (trims MALE over-fetch, applies the
+      // derived Co-living + max-price filters that the API cannot do)
+      const matches = (l: ApiListing) => {
         if (gender !== 'ALL' && l.genderPolicy !== gender) return false;
         if (maxPrice < 20000 && (l.priceFrom || 0) > maxPrice) return false;
         return true;
-      });
+      };
 
-      setListings(filtered);
-      setTotal(data.total || 0);
-      setPages(data.pages || 1);
-      if (data.facets) setFacets(data.facets);
+      const first = await fetchServerPage(page);
+      let rows = (first.listings || []).filter(matches);
+
+      // Top-up loop: derived-field filters (Co-living / max price) shrink
+      // each server page AFTER pagination, which previously made matching
+      // PGs "not load" on sparse pages. Fetch up to 2 extra server pages so
+      // the user sees a full page of matching PGs.
+      const needsTopUp = gender === 'UNISEX' || maxPrice < 20000;
+      if (needsTopUp && rows.length < PAGE_SIZE) {
+        for (let extra = 1; extra <= 2; extra++) {
+          const nextServerPage = page + extra;
+          if (nextServerPage > (first.pages || 1)) break;
+          const more = await fetchServerPage(nextServerPage);
+          rows = rows.concat(((more.listings || []) as ApiListing[]).filter(matches));
+          if (rows.length >= PAGE_SIZE) break;
+        }
+      }
+
+      setListings(rows.slice(0, PAGE_SIZE));
+      setTotal(first.total || 0);
+      setPages(first.pages || 1);
+      if (first.facets) setFacets(first.facets);
     } catch {
       toast.error('Could not load PG listings. Please retry.');
     } finally {

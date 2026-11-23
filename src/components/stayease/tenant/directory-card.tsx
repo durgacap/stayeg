@@ -9,6 +9,7 @@
 import { motion } from 'framer-motion';
 import { Heart, MapPin, Star, Users, BadgeCheck, ShieldAlert, TrendingUp, EllipsisVertical, Share2, Phone, Flag, Navigation } from 'lucide-react';
 import { useState } from 'react';
+import Image from 'next/image';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -163,11 +164,12 @@ export default function DirectoryCard({ listing, index = 0, onOpen, onInterest, 
       {/* Photo */}
       <div className="relative h-44 w-full overflow-hidden bg-muted">
         {listing.coverImage && !imgFailed ? (
-          <img
+          <Image
             src={listing.coverImage}
             alt={`${listing.name} property photo`}
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            fill
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 384px"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
             onError={() => setImgFailed(true)}
           />
         ) : (

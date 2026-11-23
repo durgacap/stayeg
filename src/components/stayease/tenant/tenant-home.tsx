@@ -389,7 +389,7 @@ export default function TenantHome() {
                   <div className="flex h-28">
                     <div className="relative w-28 shrink-0 bg-muted">
                       {pg.coverImage && (
-                        <img src={pg.coverImage} alt={pg.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+                        <Image src={pg.coverImage} alt={pg.name} fill sizes="112px" className="object-cover" />
                       )}
                       {pg.isVerified ? (
                         <div className="absolute top-1.5 left-1.5 bg-brand-teal rounded-full p-0.5">

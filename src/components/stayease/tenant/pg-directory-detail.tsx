@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Image from 'next/image';
 import {
   ArrowLeft, Star, MapPin, BadgeCheck, ShieldAlert, Phone, Heart, Building2,
   Users, Wallet, CalendarClock, UtensilsCrossed, Wifi, Shield, Sparkles,
@@ -335,13 +336,20 @@ export default function PGDirectoryDetail() {
         <section aria-label="Photos">
           <div className="relative rounded-2xl overflow-hidden bg-muted h-56 md:h-80 shadow-sm">
             <AnimatePresence mode="wait">
-              <motion.img
+              <motion.div
                 key={activeImage}
-                src={enrichment.images[activeImage]?.url}
-                alt={enrichment.images[activeImage]?.caption || `${listing.name} photo ${activeImage + 1}`}
-                className="h-full w-full object-cover"
+                className="absolute inset-0"
                 initial={{ opacity: 0.4 }} animate={{ opacity: 1 }} transition={{ duration: 0.25 }}
-              />
+              >
+                <Image
+                  src={enrichment.images[activeImage]?.url || ''}
+                  alt={enrichment.images[activeImage]?.caption || `${listing.name} photo ${activeImage + 1}`}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 768px"
+                  className="object-cover"
+                  priority={activeImage === 0}
+                />
+              </motion.div>
             </AnimatePresence>
             <button
               onClick={goBack}
@@ -369,7 +377,9 @@ export default function PGDirectoryDetail() {
                 role="tab"
                 aria-selected={activeImage === i}
               >
-                <img src={img.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                <span className="relative block h-full w-full">
+                  <Image src={img.url} alt="" fill sizes="80px" className="object-cover" />
+                </span>
               </button>
             ))}
           </div>

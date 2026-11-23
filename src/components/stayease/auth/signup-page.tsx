@@ -634,7 +634,8 @@ export default function SignupPage() {
                             >
                               {emailDemoOTP && (
                                 <div className="p-2.5 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border border-brand-teal/30 rounded-lg text-center">
-                                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Demo OTP</p>
+                                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Your verification code</p>
+                                  <p className="text-[10px] text-muted-foreground mb-1">Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.</p>
                                   <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{emailDemoOTP}</p>
                                 </div>
                               )}

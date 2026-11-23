@@ -611,7 +611,9 @@ function isFemaleOnly(name: string, cat: string): boolean {
   return /ladies|women|girls|female|st\.?\s*mary|mahila/i.test(name) || /women|girls|female/.test(cat);
 }
 function isMaleOnly(name: string, cat: string): boolean {
-  return /\bboys\b|\bmen\b|male|purush/i.test(name) || /boys|male/.test(cat);
+  // \bgents?\b catches "Gents"/"Gent" PG names (very common in Bangalore)
+  // which were previously misclassified as UNISEX (Co-living).
+  return /\bboys\b|\bmen\b|\bgents?\b|male|purush/i.test(name) || /boys|male/.test(cat);
 }
 
 function categoryProfile(cat: string): { mult: number; foodIncluded: boolean; label: string } {
