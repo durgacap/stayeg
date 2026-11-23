@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 const SUPABASE_PROJECT_ID = 'rgkbkdxfekslaygvjngm';
 
@@ -30,14 +31,10 @@ async function tryConnect(connectionString: string): Promise<{ client: any; pool
   }
 }
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'stayeg-v1.2-secure-2025';
-
 export async function POST(request: NextRequest) {
   try {
-    const adminSecret = request.headers.get('x-admin-secret');
-    if (adminSecret !== ADMIN_SECRET) {
-      return NextResponse.json({ error: 'Forbidden: Invalid or missing admin secret' }, { status: 403 });
-    }
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
 
     const body = await request.json();
     const { dbPassword, connectionString: userConnStr } = body;

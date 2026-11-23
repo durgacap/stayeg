@@ -19,8 +19,15 @@ export async function GET(request: NextRequest) {
     const city = searchParams.get('city') || 'Bangalore';
     const amenities = searchParams.get('amenities')?.split(',').filter(Boolean) || [];
 
-    // Owner view: show all their PGs regardless of status
+    // Owner view: show all their PGs regardless of status.
+    // Security: requires a session; non-ADMIN users may only list their OWN PGs
+    // (prevents leaking PENDING/REJECTED listings of arbitrary owners).
     if (ownerId) {
+      const auth = await requireSession(request);
+      if ('error' in auth) return auth.error;
+      if (auth.user.role !== 'ADMIN' && ownerId !== auth.user.id) {
+        return NextResponse.json({ error: 'Forbidden: you can only view your own PGs' }, { status: 403 });
+      }
       query = query.eq('owner_id', ownerId);
     } else {
       query = query.eq('status', 'APPROVED').eq('city', city);

@@ -2,8 +2,6 @@ import { supabase } from '@/lib/supabase';
 import { NextResponse } from 'next/server';
 import { requireAdminSecret } from '@/lib/api-auth';
 
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'stayeg-v1.2-secure-2025';
-
 export async function POST(request: Request) {
   try {
     // ============================================================

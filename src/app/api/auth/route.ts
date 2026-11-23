@@ -10,7 +10,7 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
-import { hashPassword, verifyPassword } from '@/lib/password';
+import { hashPassword } from '@/lib/password';
 import { signToken } from '@/lib/jwt';
 import { setAuthPassword, saveUserCredentials, validatePassword } from '@/lib/supabase-auth';
 
@@ -25,42 +25,27 @@ export async function GET(request: NextRequest) {
     const phone = searchParams.get('phone');
     const role = searchParams.get('role');
     const pgId = searchParams.get('pgId');
-    const password = searchParams.get('password');
+    // SECURITY (v2.2): password-based login via ?password= in the query string
+    // has been REMOVED — credentials in URLs leak into server/proxy logs.
+    // All password logins must use POST /api/auth/login (Supabase Auth GoTrue).
 
-    // --- Login: fetch user by email or phone ---
+    // --- Lookup: fetch user by email or phone (session-gated) ---
     if (email || phone) {
       const baseSelect = 'id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at';
 
-      // Try with password_hash first (if column exists)
       let users: any[] | null = null;
       let error: any = null;
-      let hasPasswordHash = false;
 
-      const queryWithHash = supabase
+      const query = supabase
         .from('users')
-        .select(baseSelect + ',password_hash');
+        .select(baseSelect);
 
-      if (email) queryWithHash.eq('email', email.toLowerCase().trim());
-      if (phone) queryWithHash.eq('phone', phone.trim());
+      if (email) query.eq('email', email.toLowerCase().trim());
+      if (phone) query.eq('phone', phone.trim());
 
-      const result = await queryWithHash.limit(1);
+      const result = await query.limit(1);
       users = result.data;
       error = result.error;
-
-      // If password_hash column doesn't exist, retry without it
-      if (error && error.message?.includes('password_hash')) {
-        hasPasswordHash = false;
-        const queryNoHash = supabase
-          .from('users')
-          .select(baseSelect);
-        if (email) queryNoHash.eq('email', email.toLowerCase().trim());
-        if (phone) queryNoHash.eq('phone', phone.trim());
-        const retry = await queryNoHash.limit(1);
-        users = retry.data;
-        error = retry.error;
-      } else {
-        hasPasswordHash = true;
-      }
 
       if (error) {
         console.error('GET /api/auth lookup error:', error.message);
@@ -73,48 +58,20 @@ export async function GET(request: NextRequest) {
 
       const user = users[0];
 
-      // ── SECURITY FIX (v2.1) ────────────────────────────────────────────
-      // A token is minted ONLY after a credential check:
-      //   • password provided  → verified against users.password_hash
-      //   • no password        → caller must hold a valid session (used by
-      //     owner tenant-management to resolve a tenant's user id);
-      //     the response NEVER contains a token in this case.
-      const wantsLogin = Boolean(password);
-
-      if (wantsLogin) {
-        if (!hasPasswordHash || !user.password_hash) {
-          // Passwordless accounts (tenant-signup users) must use OTP login.
-          return NextResponse.json(
-            { error: 'This account uses email/phone OTP login. Password is not set.', code: 'PASSWORD_REQUIRED' },
-            { status: 401 }
-          );
-        }
-        const isValid = await verifyPassword(password, user.password_hash);
-        if (!isValid) {
-          return NextResponse.json({ error: 'Invalid password', code: 'INVALID_PASSWORD' }, { status: 401 });
-        }
-
-        // Generate JWT token (only for a verified credential)
-        const token = await signToken({
-          userId: user.id,
-          email: user.email,
-          role: user.role,
-        });
-        const { password_hash: _ph, ...safeUser } = user as Record<string, unknown>;
-        return NextResponse.json({ user: safeUser, token });
-      }
-
-      // No password → session-gated directory lookup (no token minted)
+      // ── SECURITY (v2.2) ────────────────────────────────────────────────
+      // Lookup endpoints are strictly session-gated (used by owner
+      // tenant-management to resolve a tenant's user id). No token is ever
+      // minted here and no password comparison happens on this route —
+      // password logins go through POST /api/auth/login (GoTrue).
       const sessResult = await requireSession(request).catch(() => ({ error: undefined, user: null }) as never);
       const sessUser = (sessResult as { user?: { id: string } | null }).user;
       if (!sessUser) {
         return NextResponse.json(
-          { error: 'Password required to sign in', code: 'PASSWORD_REQUIRED' },
+          { error: 'Authentication required for user lookup', code: 'AUTH_REQUIRED' },
           { status: 401 }
         );
       }
-      const { password_hash: _ph2, ...safeLookup } = user as Record<string, unknown>;
-      return NextResponse.json({ user: safeLookup });
+      return NextResponse.json({ user });
     }
 
     // If pgId provided, get tenants for that PG

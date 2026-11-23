@@ -1,11 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 /**
  * GET /api/db-sql
  * Returns the complete SQL DDL + seed data script as plain text.
- * Users can paste this directly into the Supabase SQL Editor.
+ * ADMIN ONLY (x-admin-secret header) — contains full schema.
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = requireAdminSecret(request);
+  if (authError) return authError;
+
   const sql = `-- ================================================================
 -- STAYEG — COMPLETE DATABASE SETUP SCRIPT
 -- Run this in your Supabase SQL Editor (https://supabase.com/dashboard → SQL Editor)

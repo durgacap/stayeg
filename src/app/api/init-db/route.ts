@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdminSecret } from '@/lib/api-auth';
 import fs from 'fs';
 import path from 'path';
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'stayeg-v1.2-secure-2025';
 const PROJECT_REF = 'rgkbkdxfekslaygvjngm';
 
 const REQUIRED_TABLES = [
@@ -80,8 +80,8 @@ async function createTablesViaPg(dbPassword: string): Promise<{ success: boolean
   return { success: false, error: lastError };
 }
 
-/** GET: Check database status and return SQL if needed */
-export async function GET() {
+/** GET: Check database status (schema SQL requires x-admin-secret) */
+export async function GET(request: NextRequest) {
   try {
     const results = await Promise.all(
       REQUIRED_TABLES.map(async (name) => {
@@ -97,6 +97,14 @@ export async function GET() {
     const sqlPath = path.join(process.cwd(), 'supabase-schema.sql');
     const sqlContent = fs.existsSync(sqlPath) ? fs.readFileSync(sqlPath, 'utf-8') : null;
 
+    // The raw DDL is only exposed to holders of the admin secret —
+    // anonymous callers get status/counts only (no schema disclosure).
+    let adminSql: string | null = null;
+    try {
+      const authError = requireAdminSecret(request as unknown as NextRequest);
+      if (!authError) adminSql = sqlContent;
+    } catch { /* ignore */ }
+
     return NextResponse.json({
       status: allReady ? 'ready' : 'needs_setup',
       connected: true,
@@ -108,7 +116,7 @@ export async function GET() {
       details: results,
       totalExisting: existing.length,
       totalMissing: missing.length,
-      sql: sqlContent,
+      sql: adminSql,
       guide: allReady ? null : {
         step1: 'Option A: Provide your DB password to POST /api/init-db',
         step2: 'Option B: Copy the SQL from the "sql" field and run it in Supabase Dashboard → SQL Editor',
@@ -128,10 +136,8 @@ export async function GET() {
 /** POST: Create tables (requires dbPassword) or get SQL */
 export async function POST(request: NextRequest) {
   try {
-    const adminSecret = request.headers.get('x-admin-secret');
-    if (adminSecret !== ADMIN_SECRET) {
-      return NextResponse.json({ error: 'Forbidden: Invalid or missing admin secret' }, { status: 403 });
-    }
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
 
     const body = await request.json().catch(() => ({}));
     const { dbPassword } = body;

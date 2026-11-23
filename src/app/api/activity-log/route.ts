@@ -53,20 +53,23 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/activity-log — Create a new activity log entry
+// Security: users can only write rows attributed to themselves; ADMIN may attribute to any owner.
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireSession(request);
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { ownerId, action, details, entityType, entityId } = body;
+    const { ownerId: requestedOwnerId, action, details, entityType, entityId } = body;
 
-    if (!ownerId || !action) {
+    if (!requestedOwnerId || !action) {
       return NextResponse.json(
         { error: 'ownerId and action are required' },
         { status: 400 }
       );
     }
+
+    const ownerId = authResult.user.role === 'ADMIN' ? requestedOwnerId : authResult.user.id;
 
     const { data: log, error } = await supabase
       .from('activity_log')

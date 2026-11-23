@@ -98,6 +98,10 @@ export async function POST(request: NextRequest) {
           authUserId: pwd.data.authUserId,
           email,
         });
+        // Email verified in this flow — reflect it on the user row too
+        if (!u.is_verified) {
+          await supabase.from('users').update({ is_verified: true }).eq('id', u.id);
+        }
         const token = await signToken({ userId: u.id, email: u.email, role: u.role });
         return NextResponse.json({
           user: {
@@ -156,7 +160,9 @@ export async function POST(request: NextRequest) {
         city: city ? String(city).trim() : null,
         occupation: occupation ? String(occupation).trim() : null,
         avatar: `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(email)}`,
-        is_verified: false,
+        // Email was just verified via the one-time OTP purpose token —
+        // mark the account verified at creation (100% real mail verification).
+        is_verified: true,
         is_approved: true,
       })
       .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
