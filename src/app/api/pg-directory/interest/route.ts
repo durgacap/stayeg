@@ -66,6 +66,7 @@ export async function POST(request: NextRequest) {
         status: 'NEW',
       });
       await writeStructuredLead(user, listing, type, body);
+      await notifyTenantAndOwner(user, listing, type, body, active.id, directoryId);
       return NextResponse.json({ ok: true, interestId: active.id, updated: true });
     }
 
@@ -87,14 +88,8 @@ export async function POST(request: NextRequest) {
     // Structured tables (pg_interest_leads / pg_visit_schedules) + telemetry
     await writeStructuredLead(user, listing, type, body);
 
-    // Notification for the tenant (auto-generated receipt)
-    await notifyUser(
-      user.id,
-      type === 'BOOKING' ? 'Booking request received' : type === 'VISIT' ? 'Visit request received' : 'Interest recorded',
-      `StayEg received your ${type === 'BOOKING' ? 'booking request' : type === 'VISIT' ? 'visit request' : 'interest'} for ${listing.pg_name} (${listing.area}). Our team will contact you after owner verification is complete.`,
-      'SUCCESS',
-      { directoryId, interestId: inserted.id, kind: 'INTEREST' }
-    );
+    // Tenant receipt + owner lead notification
+    await notifyTenantAndOwner(user, listing, type, body, inserted.id, directoryId);
 
     return NextResponse.json({ ok: true, interestId: inserted.id });
   } catch (error) {
@@ -163,6 +158,83 @@ export async function DELETE(request: NextRequest) {
     console.error('DELETE /api/pg-directory/interest error:', error);
     return NextResponse.json({ error: 'Failed to withdraw interest' }, { status: 500 });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Notifications: tenant receipt + owner lead alert (both non-fatal)
+// ---------------------------------------------------------------------------
+
+async function notifyTenantAndOwner(
+  user: { id: string; name?: string; email?: string; phone?: string },
+  listing: { id: string; pg_name: string; area: string },
+  type: 'INTEREST' | 'VISIT' | 'BOOKING',
+  body: InterestBody,
+  interestId: string,
+  directoryId: string
+): Promise<void> {
+  // 1) Tenant receipt
+  try {
+    await notifyUser(
+      user.id,
+      type === 'BOOKING' ? 'Booking request received' : type === 'VISIT' ? 'Visit request received' : 'Interest recorded',
+      `StayEg received your ${type === 'BOOKING' ? 'booking request' : type === 'VISIT' ? 'visit request' : 'interest'} for ${listing.pg_name} (${listing.area}). Our team will contact you after owner verification is complete.`,
+      'SUCCESS',
+      { directoryId, interestId, kind: 'INTEREST' }
+    );
+  } catch (e) {
+    console.error('tenant interest notification failed (non-fatal):', e);
+  }
+
+  // 2) Owner lead alert — resolve the owner from the access grants (directory
+  //    id) or the promoted `pgs` row (source_directory_id). Skipped when the
+  //    claimant IS the owner (self-test on own listing).
+  try {
+    const resolved = await resolveListingOwner(directoryId);
+    if (resolved.ownerId && resolved.ownerId !== user.id) {
+      const kindLabel = type === 'BOOKING' ? 'Booking request' : type === 'VISIT' ? 'Visit request' : 'New interest';
+      const moveIn = body.moveInDate ? ` · Move-in: ${body.moveInDate}` : '';
+      const sharing = body.sharing ? ` · Sharing: ${body.sharing}` : '';
+      await notifyUser(
+        resolved.ownerId,
+        `${kindLabel} for ${listing.pg_name}`,
+        `${body.name || user.name || 'A tenant'} (${body.phone || user.phone || 'no phone'}) sent a ${kindLabel.toLowerCase()} for your PG ${listing.pg_name}${moveIn}${sharing}.${body.message ? ` Message: "${String(body.message).slice(0, 160)}"` : ''} Open your dashboard → Tenants to follow up.`,
+        type === 'BOOKING' ? 'SUCCESS' : 'INFO',
+        { directoryId, interestId, kind: 'OWNER_LEAD', leadType: type }
+      );
+    }
+  } catch (e) {
+    console.error('owner lead notification failed (non-fatal):', e);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Owner resolution: find the owner of a directory listing (claimed or promoted)
+// ---------------------------------------------------------------------------
+
+async function resolveListingOwner(directoryId: string): Promise<{ ownerId: string | null; source: string }> {
+  // 1) Active access grant on the directory id (claim fast-track writes both ids)
+  const { data: grants } = await supabase
+    .from('pg_owner_access_grants')
+    .select('owner_user_id')
+    .eq('pg_id', directoryId)
+    .eq('is_active', true)
+    .limit(1);
+  if (grants?.[0]?.owner_user_id) {
+    return { ownerId: String(grants[0].owner_user_id), source: 'grant' };
+  }
+
+  // 2) Promoted `pgs` row (source_directory_id → owner_id)
+  const { data: pgs } = await supabase
+    .from('pgs')
+    .select('owner_id')
+    .eq('source_directory_id', directoryId)
+    .not('owner_id', 'is', null)
+    .limit(1);
+  if (pgs?.[0]?.owner_id) {
+    return { ownerId: String(pgs[0].owner_id), source: 'promoted-pg' };
+  }
+
+  return { ownerId: null, source: 'none' };
 }
 
 // ---------------------------------------------------------------------------

@@ -74,11 +74,11 @@ export async function GET(request: NextRequest) {
         const blob = parseBlob(u.kyc_doc as string);
         if (!blob || blob.status === 'NOT_STARTED') return null;
         return {
-          userId: u.id,
-          name: u.name,
-          email: u.email,
-          phone: u.phone,
-          role: u.role,
+          userId: u.id as string,
+          name: u.name as string,
+          email: u.email as string,
+          phone: u.phone as string | null,
+          role: u.role as string,
           kycStatus: blob.status,
           fullName: blob.fullName || '',
           dateOfBirth: blob.dateOfBirth || null,
@@ -98,14 +98,14 @@ export async function GET(request: NextRequest) {
           updatedAt: u.updated_at,
         };
       })
-      .filter(Boolean)
-      .sort((a: { kycStatus: string; submittedAt: string | null }, b: { kycStatus: string; submittedAt: string | null }) => {
+      .filter((s): s is NonNullable<typeof s> => s !== null)
+      .sort((a, b) => {
         const rank = (s: string) => (s === 'PENDING' ? 0 : s === 'REJECTED' ? 1 : 2);
         if (rank(a.kycStatus) !== rank(b.kycStatus)) return rank(a.kycStatus) - rank(b.kycStatus);
         return (b.submittedAt || '').localeCompare(a.submittedAt || '');
       });
 
-    const pending = submissions.filter((s: { kycStatus: string }) => s.kycStatus === 'PENDING').length;
+    const pending = submissions.filter((s) => s.kycStatus === 'PENDING').length;
 
     return NextResponse.json({ success: true, pending, total: submissions.length, submissions });
   } catch (error) {
