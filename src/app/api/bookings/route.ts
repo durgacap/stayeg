@@ -120,7 +120,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create booking first
+    // Atomic compare-and-swap: claim the bed FIRST. If two concurrent requests
+    // race, exactly one wins the update (affected rows = 1); the loser gets 409
+    // instead of creating a duplicate booking (fixes TOCTOU double-booking).
+    const { data: claimedBed, error: claimError } = await supabase
+      .from('beds')
+      .update({ status: 'OCCUPIED' })
+      .eq('id', bedId)
+      .neq('status', 'OCCUPIED')
+      .select('id')
+      .maybeSingle();
+
+    if (claimError) throw claimError;
+
+    if (!claimedBed) {
+      return NextResponse.json(
+        { error: 'This bed is already booked. Please select another bed.' },
+        { status: 409 }
+      );
+    }
+
+    // Create booking (bed successfully claimed by this request)
     const { data: booking, error: bookingError } = await supabase
       .from('bookings')
       .insert({
@@ -133,10 +153,11 @@ export async function POST(request: NextRequest) {
       .select('*, pg:pgs(name), bed:beds(*)')
       .single();
 
-    if (bookingError) throw bookingError;
-
-    // Then update bed status
-    await supabase.from('beds').update({ status: 'OCCUPIED' }).eq('id', bedId);
+    if (bookingError) {
+      // Roll back the bed claim so the bed is not stranded as OCCUPIED
+      await supabase.from('beds').update({ status: 'AVAILABLE' }).eq('id', bedId).eq('status', 'OCCUPIED');
+      throw bookingError;
+    }
 
     return NextResponse.json(booking, { status: 201 });
   } catch (error) {

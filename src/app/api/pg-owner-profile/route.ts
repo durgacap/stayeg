@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { isSupabaseUnavailable } from '@/lib/supabase-helpers';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession } from '@/lib/api-auth';
 
 // In-memory demo store for pg_owner_profiles (fallback when Supabase table doesn't exist)
 const demoOwnerProfiles = new Map<string, Record<string, unknown>>();
@@ -23,9 +24,12 @@ function formatProfile(row: Record<string, unknown>) {
   };
 }
 
-// GET /api/pg-owner-profile?userId=xxx — Fetch owner profile
+// GET /api/pg-owner-profile?userId=xxx — Fetch owner profile (self or ADMIN only)
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireSession(request);
+    if ('error' in auth) return auth.error;
+
     const { searchParams } = request.nextUrl;
     const userId = searchParams.get('userId');
 
@@ -33,6 +37,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'userId is required' },
         { status: 400 }
+      );
+    }
+
+    // Security: users may only read their own profile; ADMIN can read any
+    if (auth.user.role !== 'ADMIN' && userId !== auth.user.id) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: you can only view your own owner profile' },
+        { status: 403 }
       );
     }
 
@@ -77,11 +89,16 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/pg-owner-profile — Create owner profile
+// POST /api/pg-owner-profile — Create owner profile (self or ADMIN only)
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireSession(request);
+    if ('error' in auth) return auth.error;
+
     const body = await request.json();
-    const { userId } = body;
+    const { userId: requestedUserId } = body;
+    // Security: the profile owner is always the authenticated user (ADMIN may act for others)
+    const userId = auth.user.role === 'ADMIN' && requestedUserId ? requestedUserId : auth.user.id;
 
     if (!userId) {
       return NextResponse.json(
@@ -146,11 +163,15 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PUT /api/pg-owner-profile — Update owner profile
+// PUT /api/pg-owner-profile — Update owner profile (self or ADMIN only)
 export async function PUT(request: NextRequest) {
   try {
+    const auth = await requireSession(request);
+    if ('error' in auth) return auth.error;
+
     const body = await request.json();
-    const { userId } = body;
+    const { userId: requestedUserId } = body;
+    const userId = auth.user.role === 'ADMIN' && requestedUserId ? requestedUserId : auth.user.id;
 
     if (!userId) {
       return NextResponse.json(

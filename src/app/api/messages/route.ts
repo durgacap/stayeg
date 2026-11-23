@@ -4,13 +4,17 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, isSupabaseReady } from '@/lib/supabase';
+import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
 
 const VALID_CHANNELS = ['WHATSAPP', 'IN_APP'] as const;
 const VALID_STATUSES = ['SENT', 'DELIVERED', 'FAILED', 'READ'] as const;
 
-// GET: List message logs for a sender
+// GET: List message logs for a sender (owner-self or admin only)
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireSession(request);
+    if ('error' in auth) return auth.error;
+
     if (!isSupabaseReady) {
       return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
     }
@@ -24,6 +28,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'senderId query parameter is required' },
         { status: 400 }
+      );
+    }
+
+    // Security: a user may only read their own message logs unless ADMIN
+    const isAdmin = auth.user.role === 'ADMIN';
+    if (!isAdmin && senderId !== auth.user.id) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: you can only view your own message logs' },
+        { status: 403 }
       );
     }
 

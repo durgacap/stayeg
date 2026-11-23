@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase, isSupabaseReady } from '@/lib/supabase';
 import { getWhatsAppLink } from '@/lib/whatsapp';
+import { requireSessionWithRole } from '@/lib/api-auth';
 
 // Valid recipient types
 const VALID_RECIPIENT_TYPES = ['individual', 'by_pg', 'all'] as const;
@@ -53,16 +54,19 @@ function replaceTemplateVars(
   return result;
 }
 
-// POST: Send messages to tenants
+// POST: Send messages to tenants (OWNER/ADMIN only; senderId forced to session user)
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
+    if ('error' in auth) return auth.error;
+
     if (!isSupabaseReady) {
       return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
     }
 
     const body = await request.json();
     const {
-      senderId,
+      senderId: requestedSenderId,
       recipientType,
       recipientIds,
       pgId,
@@ -80,6 +84,9 @@ export async function POST(request: NextRequest) {
       channel: string;
       pgName?: string;
     };
+
+    // Security: the sender is always the authenticated user (ADMIN may impersonate)
+    const senderId = auth.user.role === 'ADMIN' && requestedSenderId ? requestedSenderId : auth.user.id;
 
     if (!senderId) {
       return NextResponse.json({ success: false, error: 'senderId is required' }, { status: 400 });

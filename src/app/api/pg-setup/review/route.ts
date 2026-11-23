@@ -1,9 +1,13 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 // GET /api/pg-setup/review?all=true&status=PENDING — Admin list all pending setups
 export async function GET(request: NextRequest) {
   try {
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
+
     const { searchParams } = request.nextUrl;
     const status = searchParams.get('status');
 
@@ -31,6 +35,9 @@ export async function GET(request: NextRequest) {
 // Body: { id, status: 'APPROVED' | 'REJECTED', adminNotes?: string }
 export async function PUT(request: NextRequest) {
   try {
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
+
     const body = await request.json();
     const { id, status: newStatus, adminNotes } = body;
 

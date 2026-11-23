@@ -1,16 +1,13 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
-
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'stayeg-v1.2-secure-2025';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 // GET - List pending owner signups (role='OWNER' AND is_approved=false)
 export async function GET(request: NextRequest) {
   try {
-    // Verify admin secret
-    const adminSecret = request.headers.get('x-admin-secret');
-    if (adminSecret !== ADMIN_SECRET) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    // Verify admin secret (fail-closed)
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
 
     const { data, error } = await supabase
       .from('users')
@@ -36,10 +33,8 @@ export async function GET(request: NextRequest) {
 // PUT - Approve or reject an owner signup
 export async function PUT(request: NextRequest) {
   try {
-    const adminSecret = request.headers.get('x-admin-secret');
-    if (adminSecret !== ADMIN_SECRET) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
 
     const { userId, action, reason } = await request.json();
 

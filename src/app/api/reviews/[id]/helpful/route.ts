@@ -1,12 +1,16 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession } from '@/lib/api-auth';
 
-// PATCH /api/reviews/[id]/helpful — Mark review as helpful
+// PATCH /api/reviews/[id]/helpful — Mark review as helpful (requires login)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireSession(request);
+    if ('error' in auth) return auth.error;
+
     const { id: reviewId } = await params;
 
     if (!reviewId) {
