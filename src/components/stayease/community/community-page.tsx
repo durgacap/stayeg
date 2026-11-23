@@ -469,11 +469,47 @@ export default function CommunityPage() {
   const [localPosts, setLocalPosts] = useState<CommunityPost[]>([]);
   const [localGroups, setLocalGroups] = useState<CommunityGroup[]>([]);
 
-  // Initialize data
+  // Load real posts from the community_posts backend table (sample fallback)
   useEffect(() => {
-    if (communityPosts.length === 0) {
-      setCommunityPosts(SAMPLE_COMMUNITY_POSTS);
-    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
+        const res = await fetch('/api/community?limit=50', {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (!res.ok) throw new Error('community api unavailable');
+        const json = await res.json();
+        const posts = (json.posts || []) as Array<Record<string, unknown>>;
+        if (cancelled || posts.length === 0) return;
+        const mapped: CommunityPost[] = posts.map((p) => ({
+          id: String(p.id || `cp-${Math.random().toString(36).slice(2, 9)}`),
+          authorId: String(p.id || 'author'),
+          authorName: String(p.author || 'StayEg Resident'),
+          authorAvatar: `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(String(p.author || 'StayEg Resident'))}`,
+          title: String(p.title || ''),
+          content: String(p.content || ''),
+          category: String(p.category || 'PG Experience'),
+          likes: Number(p.likes || 0),
+          comments: 0,
+          createdAt: String(p.createdAt || new Date().toISOString()),
+          tags: [] as string[],
+        }));
+        setCommunityPosts(mapped);
+      } catch {
+        // API unavailable → keep sample data
+        if (!cancelled && communityPosts.length === 0) {
+          setCommunityPosts(SAMPLE_COMMUNITY_POSTS);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Initialize groups
+  useEffect(() => {
     if (communityGroups.length === 0) {
       setCommunityGroups(SAMPLE_COMMUNITY_GROUPS);
     }
@@ -563,6 +599,28 @@ export default function CommunityPage() {
       setLocalPosts(updated);
       setCommunityPosts(updated);
       showToast('Post created successfully!');
+
+      // Persist to the backend (community_posts). Reconcile with the saved
+      // row when it returns so ids/timestamps are the server's truth.
+      (async () => {
+        try {
+          const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
+          if (!token) return;
+          const res = await fetch('/api/community', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ title, content, category }),
+          });
+          if (!res.ok) return;
+          const json = await res.json();
+          if (json?.post?.id) {
+            const prevPosts = useAppStore.getState().communityPosts;
+            setCommunityPosts(
+              prevPosts.map((p) => (p.id === newPost.id ? { ...p, id: String(json.post.id), createdAt: String(json.post.created_at || p.createdAt) } : p))
+            );
+          }
+        } catch { /* optimistic post stays */ }
+      })();
     },
     [localPosts, setCommunityPosts, showToast]
   );

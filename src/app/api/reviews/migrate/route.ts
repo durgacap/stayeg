@@ -1,9 +1,14 @@
 import { supabase } from '@/lib/supabase';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 // POST /api/reviews/migrate — Run the reviews table migration
-export async function POST() {
+export async function POST(request: NextRequest) {
   try {
+    // SECURITY: DDL via rpc must never be publicly invocable — admin secret required.
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
+
     const sql = `
 CREATE TABLE IF NOT EXISTS reviews (
   id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

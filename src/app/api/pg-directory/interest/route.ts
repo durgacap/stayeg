@@ -3,7 +3,10 @@
  * GET  /api/pg-directory/interest — my submitted interests
  *
  * Types: 'INTEREST' (general), 'VISIT' (schedule visit), 'BOOKING' (booking request)
- * Stored in activity_log ledger (entity_type=PG_INTEREST, entity_id=<directory id>).
+ * Storage:
+ *   - activity_log ledger (entity_type=PG_INTEREST) — legacy inbox compatibility
+ *   - pg_interest_leads (structured lead pipeline: NEW_LEAD → CONTACTED → …)
+ *   - pg_visit_schedules (structured visit scheduling for VISIT requests)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -11,21 +14,26 @@ import { supabase } from '@/lib/supabase';
 import { requireSession } from '@/lib/api-auth';
 import { ledgerFetch, ledgerInsert, ledgerUpdateDetails } from '@/lib/directory-ledger';
 import { notifyUser } from '@/lib/user-notifications';
+import { recordTelemetry } from '@/lib/backend/activity';
 
 interface InterestBody {
   directoryId?: string;
   type?: 'INTEREST' | 'VISIT' | 'BOOKING';
   name?: string;
   phone?: string;
+  email?: string;
   moveInDate?: string;
   sharing?: string;
   message?: string;
+  visitTime?: string;
+  pickupMode?: string;
+  pickupLocation?: string;
 }
 
 export async function POST(request: NextRequest) {
   const auth = await requireSession(request);
   if ('error' in auth && auth.error) return auth.error;
-  const user = (auth as { user: { id: string; name?: string; email: string } }).user;
+  const user = (auth as { user: { id: string; name?: string; email: string; phone?: string } }).user;
   if (!user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   try {
@@ -57,6 +65,7 @@ export async function POST(request: NextRequest) {
         message: body.message || active.details.message || '',
         status: 'NEW',
       });
+      await writeStructuredLead(user, listing, type, body);
       return NextResponse.json({ ok: true, interestId: active.id, updated: true });
     }
 
@@ -74,6 +83,9 @@ export async function POST(request: NextRequest) {
       pgArea: listing.area,
     });
     if (!inserted) return NextResponse.json({ error: 'Failed to record interest' }, { status: 500 });
+
+    // Structured tables (pg_interest_leads / pg_visit_schedules) + telemetry
+    await writeStructuredLead(user, listing, type, body);
 
     // Notification for the tenant (auto-generated receipt)
     await notifyUser(
@@ -150,5 +162,80 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     console.error('DELETE /api/pg-directory/interest error:', error);
     return NextResponse.json({ error: 'Failed to withdraw interest' }, { status: 500 });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Structured writes: pg_interest_leads + pg_visit_schedules + telemetry
+// Soft-fail — the ledger write above is the source of truth for the inbox.
+// ---------------------------------------------------------------------------
+
+async function writeStructuredLead(
+  user: { id: string; name?: string; email?: string; phone?: string },
+  listing: { id: string; pg_name: string; area: string },
+  type: 'INTEREST' | 'VISIT' | 'BOOKING',
+  body: InterestBody
+): Promise<void> {
+  try {
+    const phone10 = (body.phone || user.phone || '').replace(/\D/g, '').slice(-10);
+
+    // 1) pg_interest_leads — one active lead per (user, listing); upsert keeps
+    //    the pipeline (NEW_LEAD → CONTACTED → CONVERTED) intact on re-submits
+    const leadId = `pil-${user.id.slice(0, 18)}-${listing.id}`;
+    await supabase.from('pg_interest_leads').upsert(
+      {
+        id: leadId,
+        pg_id: listing.id,
+        pg_name: listing.pg_name,
+        area: listing.area || 'Bengaluru',
+        tenant_name: body.name || user.name || 'StayEg Tenant',
+        tenant_phone: phone10 || '',
+        tenant_email: body.email || user.email || '',
+        preferred_sharing: body.sharing || null,
+        expected_move_in: body.moveInDate || null,
+        notes: `${type}: ${body.message || '(no message)'}`.slice(0, 400),
+        status: 'NEW_LEAD',
+        user_id: user.id,
+      },
+      { onConflict: 'id' }
+    );
+
+    // 2) pg_visit_schedules — only for scheduled visit requests
+    if (type === 'VISIT') {
+      const visitDate = body.moveInDate || new Date().toISOString().slice(0, 10);
+      const visitId = `vis-${user.id.slice(0, 18)}-${listing.id}`;
+      await supabase.from('pg_visit_schedules').upsert(
+        {
+          id: visitId,
+          pg_id: listing.id,
+          pg_name: listing.pg_name,
+          user_id: user.id,
+          visitor_name: body.name || user.name || 'StayEg Visitor',
+          visitor_phone: phone10 || '',
+          visitor_email: body.email || user.email || '',
+          visit_date: visitDate,
+          visit_time: body.visitTime || 'FLEXIBLE',
+          pickup_mode: body.pickupMode || 'BIKE_PICKUP',
+          pickup_location: body.pickupLocation || null,
+          status: 'CONFIRMED',
+          area: listing.area || 'Bengaluru',
+        },
+        { onConflict: 'id' }
+      );
+    }
+
+    // 3) Journey telemetry
+    await recordTelemetry({
+      userId: user.id,
+      userName: user.name || null,
+      userEmail: user.email || null,
+      actionType: type === 'BOOKING' ? 'SUBMIT_BOOKING' : type === 'VISIT' ? 'SUBMIT_VISIT' : 'SUBMIT_INTEREST',
+      screenName: 'PG_DIRECTORY_DETAIL',
+      targetPgId: listing.id,
+      targetPgName: listing.pg_name,
+      details: body.moveInDate ? `move-in ${body.moveInDate}` : null,
+    });
+  } catch (e) {
+    console.error('writeStructuredLead failed (non-fatal):', e instanceof Error ? e.message : e);
   }
 }
