@@ -135,6 +135,14 @@ export async function POST(request: NextRequest) {
         // Ledger failure — the real email may still work
       }
 
+      // Audit trail → otp_verifications (structured registry, non-fatal)
+      if (otp) {
+        try {
+          const { recordOtpIssued } = await import('@/lib/backend/activity');
+          await recordOtpIssued(email, otp, 'EMAIL');
+        } catch { /* non-fatal */ }
+      }
+
       const delivered = real.ok && real.data.sent;
 
       return NextResponse.json({

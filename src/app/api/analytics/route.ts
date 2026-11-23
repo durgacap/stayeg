@@ -113,6 +113,40 @@ export async function GET(request: NextRequest) {
     // 5. Recent activity (from activity_log table)
     // ----------------------------------------------------------------
     let recentActivity: { action: string; description: string; createdAt: string }[] = [];
+
+    /**
+     * activity_log.details is a JSONB object — render a short human-readable
+     * line per action family instead of leaking raw JSON into the dashboard.
+     */
+    const describeActivityLog = (action: string, details: unknown): string => {
+      let d: Record<string, unknown> = {};
+      if (details) {
+        try {
+          d = typeof details === 'string' ? JSON.parse(details) : (details as Record<string, unknown>);
+        } catch {
+          return typeof details === 'string' ? details.slice(0, 120) : '';
+        }
+      }
+      const s = (k: string): string => (typeof d[k] === 'string' ? (d[k] as string) : d[k] != null ? String(d[k]) : '');
+      switch (action) {
+        case 'PG_CLAIM':
+          return `Ownership claim submitted for ${s('directoryName') || 'a PG'}`;
+        case 'PG_INTEREST':
+          return `${s('name') || 'A tenant'} expressed ${String(s('type') || 'INTEREST').toLowerCase()} interest`;
+        case 'PG_DIRECTORY_REVIEW':
+          return s('title') || 'New directory review posted';
+        case 'USER_CREDENTIAL':
+          return 'Login credentials updated';
+        case 'USER_NOTIFICATION':
+          return s('title') || 'Notification sent';
+        case 'APP_FEEDBACK':
+          return `App feedback received (${s('category') || 'GENERAL'})`;
+        default: {
+          const name = s('pgName') || s('name') || s('directoryName') || s('title');
+          return name ? `${action.replace(/_/g, ' ').toLowerCase()} — ${name}` : action.replace(/_/g, ' ').toLowerCase();
+        }
+      }
+    };
     try {
       const logsRes = await supabase
         .from('activity_log')
@@ -123,7 +157,7 @@ export async function GET(request: NextRequest) {
 
       recentActivity = (logsRes.data ?? []).map((log: { action: string; details: string | null; created_at: string }) => ({
         action: log.action,
-        description: log.details ?? '',
+        description: describeActivityLog(log.action, log.details),
         createdAt: log.created_at,
       }));
     } catch {

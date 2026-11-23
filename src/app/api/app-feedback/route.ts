@@ -56,6 +56,27 @@ export async function POST(request: NextRequest) {
     });
     if (!inserted) return NextResponse.json({ error: 'Failed to submit feedback' }, { status: 500 });
 
+    // Structured dual-write → app_feature_feedbacks (product analytics table)
+    try {
+      const { supabaseAdmin } = await import('@/lib/supabase');
+      const { safeId } = await import('@/lib/backend/activity');
+      await supabaseAdmin.from('app_feature_feedbacks').insert({
+        id: safeId('fb', inserted.id),
+        user_name: userName || 'Anonymous',
+        user_role: 'TENANT',
+        feature_category: category,
+        rating: rating || 5,
+        feedback_text: message,
+        city: 'Bengaluru',
+        user_id: userId || 'guest-user',
+        user_email: userEmail || null,
+        user_phone: null,
+        area: 'Bengaluru',
+      });
+    } catch (e) {
+      console.error('app-feedback structured dual-write failed (non-fatal):', e);
+    }
+
     // Thank-you notification for logged-in users
     if (userId) {
       await notifyUser(userId, 'Feedback received — thank you!', 'Thanks for helping StayEg improve. Our product team reviews every response and the most requested features ship first.', 'INFO', { kind: 'FEEDBACK' });

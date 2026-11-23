@@ -1,5 +1,6 @@
 import { supabase, isSupabaseReady } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession, requireAdminSecret } from '@/lib/api-auth';
 
 // In-memory demo store (fallback when Supabase is unavailable)
 const demoPGSetups = new Map<string, Record<string, unknown>>();
@@ -34,8 +35,30 @@ function formatSetup(row: Record<string, unknown>) {
 
 // GET /api/pg-setup?userId=xxx — Get setup for a specific user
 // GET /api/pg-setup?all=true — Admin: get all setups (optionally ?status=PENDING)
+// SECURITY: session required. A user may only read their own setup unless
+// they are ADMIN; an optional valid x-admin-secret header overrides (same
+// pattern as /api/kyc/admin).
 export async function GET(request: NextRequest) {
   try {
+    // ── Optional admin override via x-admin-secret (fail-closed) ──
+    let isAdminRequest = false;
+    if (request.headers.get('x-admin-secret')) {
+      const adminError = requireAdminSecret(request);
+      if (adminError) return adminError;
+      isAdminRequest = true;
+    }
+
+    // ── Session auth (unless already authorized as admin via secret) ──
+    let sessionUserId: string | null = null;
+    let sessionIsAdmin = false;
+    if (!isAdminRequest) {
+      const authResult = await requireSession(request);
+      if ('error' in authResult) return authResult.error;
+      sessionUserId = authResult.user.id;
+      sessionIsAdmin = authResult.user.role === 'ADMIN';
+    }
+    const isAdmin = isAdminRequest || sessionIsAdmin;
+
     const { searchParams } = request.nextUrl;
     const userId = searchParams.get('userId');
     const all = searchParams.get('all');
@@ -43,6 +66,14 @@ export async function GET(request: NextRequest) {
 
     // ── Single user lookup ──
     if (userId) {
+      // Ownership: users may only read their own setup (admins may read any)
+      if (!isAdmin && sessionUserId !== userId) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: you can only read your own PG setup' },
+          { status: 403 }
+        );
+      }
+
       try {
         const { data, error } = await supabase
             .from('pg_setups')
@@ -67,6 +98,13 @@ export async function GET(request: NextRequest) {
 
     // ── Admin: list all setups ──
     if (all === 'true') {
+      if (!isAdmin) {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: admin access required' },
+          { status: 403 }
+        );
+      }
+
       try {
         let query = supabase.from('pg_setups').select('*').order('submitted_at', { ascending: false });
         if (status) query = query.eq('status', status);
@@ -95,14 +133,22 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/pg-setup — Create / submit PG setup for verification
+// SECURITY: session required. The submitted userId is forced to the
+// authenticated user's id (body-provided userId is ignored unless ADMIN),
+// and new submissions are set to status 'PENDING' for admin review —
+// never auto-APPROVED.
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { userId } = body;
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
+    const sessionUser = authResult.user;
 
-    if (!userId) {
-      return NextResponse.json({ success: false, error: 'userId is required' }, { status: 400 });
-    }
+    const body = await request.json();
+
+    // Force ownership of the submission: only ADMIN may file on behalf of
+    // another user; everyone else is pinned to their own id.
+    const userId =
+      sessionUser.role === 'ADMIN' && body.userId ? String(body.userId) : sessionUser.id;
 
     const required = ['businessName', 'businessAddress', 'emergencyContact', 'emergencyPhone', 'idProofNumber'];
     for (const field of required) {
@@ -133,7 +179,7 @@ export async function POST(request: NextRequest) {
       emergencyPhone: body.emergencyPhone,
       idProofType: body.idProofType || 'AADHAAR',
       idProofNumber: body.idProofNumber,
-      status: 'APPROVED',
+      status: 'PENDING',
       reviewedAt: now,
     };
 
@@ -156,7 +202,7 @@ export async function POST(request: NextRequest) {
         emergency_phone: record.emergencyPhone,
         id_proof_type: record.idProofType,
         id_proof_number: record.idProofNumber,
-        status: 'APPROVED',
+        status: 'PENDING',
         reviewed_at: now.toISOString(),
       };
 
@@ -166,7 +212,7 @@ export async function POST(request: NextRequest) {
       if (existing) {
         const { data, error } = await supabase.from('pg_setups').update({
           ...supabaseRow,
-          status: 'APPROVED',
+          status: 'PENDING',
           submitted_at: new Date().toISOString(),
           reviewed_at: now.toISOString(),
           admin_notes: null,
@@ -203,7 +249,7 @@ export async function POST(request: NextRequest) {
       emergency_phone: record.emergencyPhone,
       id_proof_type: record.idProofType,
       id_proof_number: record.idProofNumber,
-      status: 'APPROVED',
+      status: 'PENDING',
       submitted_at: now.toISOString(),
       reviewed_at: now.toISOString(),
       admin_notes: null,

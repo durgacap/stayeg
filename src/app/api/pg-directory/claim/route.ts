@@ -29,6 +29,13 @@ import { supabase } from '@/lib/supabase';
 import { requireSession } from '@/lib/api-auth';
 import { ledgerFetch, ledgerInsert } from '@/lib/directory-ledger';
 import { createVerificationRequest } from '@/lib/verification-requests';
+import { notifyUser } from '@/lib/user-notifications';
+import {
+  resolveOwnerUser,
+  provisionOwnerClaimGrant,
+  promoteListingToPg,
+  normalizeOwnerPhone,
+} from '@/lib/backend/owner-onboarding';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -240,11 +247,78 @@ export async function POST(request: NextRequest) {
       console.error('claim → verification-request bridge failed (claim still recorded):', e);
     }
 
+    // -------------------------------------------------------------------
+    // Structured backend writes (pg_owner_claims + pg_owner_access_grants)
+    //
+    // FAST-TRACK (claim_code provided and valid): the code is the ownership
+    // proof — claim activates IMMEDIATELY: owner account provisioned/linked,
+    // access grant created, listing promoted to a live `pgs` row. The owner
+    // can manage their PG right away (automatic access per product plan).
+    //
+    // WITHOUT a valid code: if the claimant is logged in, we still record the
+    // structured claim as PENDING_REVIEW (no access yet — ops approves it).
+    // -------------------------------------------------------------------
+    const phoneNormFast = normalizeOwnerPhone(phone);
+    let fastTrack = false;
+
+    if (listing.claim_code && claimCode && listing.claim_code === claimCode) {
+      const owner = await resolveOwnerUser({
+        ownerName,
+        phoneNorm: phoneNormFast,
+        email: email || null,
+        sessionUserId: userId,
+      });
+      if (owner) {
+        const provisioned = await provisionOwnerClaimGrant({
+          listing,
+          owner,
+          claimCode,
+          status: 'APPROVED_ACTIVE',
+          phoneMatch,
+        });
+        if (provisioned.ok) {
+          const promoted = await promoteListingToPg(listing, owner, {
+            name: ownerName,
+            phone,
+            email: email || null,
+          });
+          fastTrack = true;
+          notifyUser(
+            owner.id,
+            'Your PG is live on StayEg',
+            `Your claim for ${listing.pg_name} was verified with your owner code. The listing is now in your dashboard — manage rooms, beds, tenants and rent from "My PGs".`,
+            'SUCCESS',
+            { pgId: promoted.pgId || null, directoryId: listing.id }
+          ).catch(() => null);
+        }
+      }
+    } else if (userId) {
+      // Logged-in claimant without a code → structured PENDING_REVIEW claim
+      const owner = await resolveOwnerUser({
+        ownerName,
+        phoneNorm: phoneNormFast,
+        email: email || null,
+        sessionUserId: userId,
+      });
+      if (owner) {
+        await provisionOwnerClaimGrant({
+          listing: { id: listing.id, pg_name: listing.pg_name, area: listing.area, claim_code: listing.claim_code },
+          owner,
+          claimCode: claimCode || null,
+          status: 'PENDING_REVIEW',
+          phoneMatch,
+        });
+      }
+    }
+
     return NextResponse.json({
       ok: true,
       claimId: inserted.id,
-      listing: { id: listing.id, name: listing.pg_name, area: listing.area, status: listing.directory_status },
-      message: 'Claim submitted. The StayEg team will verify your ownership and contact you within 2–3 working days.',
+      fastTrack,
+      listing: { id: listing.id, name: listing.pg_name, area: listing.area, status: fastTrack ? 'CLAIMED' : listing.directory_status },
+      message: fastTrack
+        ? 'Ownership verified with your owner code! Your PG is now live in your StayEg owner dashboard — manage rooms, beds and tenants right away.'
+        : 'Claim submitted. The StayEg team will verify your ownership and contact you within 2–3 working days.',
     });
   } catch (error) {
     console.error('POST /api/pg-directory/claim error:', error);

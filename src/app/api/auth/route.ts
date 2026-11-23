@@ -10,7 +10,7 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
-import { hashPassword } from '@/lib/password';
+import { hashPassword, verifyPassword } from '@/lib/password';
 import { signToken } from '@/lib/jwt';
 import { setAuthPassword, saveUserCredentials, validatePassword } from '@/lib/supabase-auth';
 

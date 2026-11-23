@@ -173,6 +173,21 @@ export const useAppStore = create<AppState>()(
         }
       },
       logout: () => {
+        // SECURITY (v2.1): fire-and-forget server logout — tell the API to
+        // blacklist the JWT (token blacklist). Must run BEFORE the local
+        // token is cleared below; guarded so SSR is never touched.
+        if (typeof window !== 'undefined') {
+          try {
+            const token = localStorage.getItem('stayeg-jwt-token');
+            if (token) {
+              fetch('/api/auth/logout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                keepalive: true,
+              }).catch(() => {});
+            }
+          } catch { /* ignore */ }
+        }
         clearAuthToken();
         if (typeof window !== 'undefined') {
           localStorage.removeItem('stayeg-demo-mode');

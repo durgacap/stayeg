@@ -481,6 +481,25 @@ export async function PUT(request: NextRequest) {
       adminNote,
     });
 
+    // 7) Structured access records (pg_owner_claims + pg_owner_access_grants)
+    //    Keeps the owner-claim/access-grant tables in sync with ledger approvals.
+    try {
+      const { provisionOwnerClaimGrant } = await import('@/lib/backend/owner-onboarding');
+      await provisionOwnerClaimGrant({
+        listing: {
+          id: listing.id,
+          pg_name: listing.pg_name,
+          area: listing.area,
+          claim_code: listing.claim_code,
+        },
+        owner: { id: owner.id, name: owner.name, email: owner.email, phone: owner.phone, role: owner.role },
+        claimCode: listing.claim_code || null,
+        status: 'APPROVED_ACTIVE',
+      });
+    } catch (e) {
+      console.error('claim admin structured-grant sync failed (approval still recorded):', e);
+    }
+
     await notifyUser(
       owner.id,
       'Your PG is now live on StayEg',

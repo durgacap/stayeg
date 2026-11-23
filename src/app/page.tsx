@@ -15,6 +15,7 @@ import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useAppStore } from '@/store/use-app-store';
 import type { AppView } from '@/lib/types';
+import { trackActivity } from '@/lib/telemetry-client';
 
 // Tenant app shell for mobile-first experience
 const TenantAppShell = dynamic(() => import('@/components/tenant-app/app-shell'), { ssr: false, loading: () => null });
@@ -353,6 +354,14 @@ function MainContent() {
         case 'OWNER_COMPLAINTS': return <ComplaintManagement />;
         case 'OWNER_QR': return <QROnboarding />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
+        // Owners can browse the public surfaces too (footer links, discovery)
+        case 'LANDING': return <HeroSection />;
+        case 'PG_LISTING': return <PGListing />;
+        case 'PG_DETAIL': return <PGDetail />;
+        case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+        case 'COMMUNITY': return <CommunityPage />;
+        case 'FEEDBACK': return <FeedbackPage />;
+        case 'POLLS': return <PollsPage />;
         default: return <OwnerDashboard />;
       }
     }
@@ -435,6 +444,18 @@ export default function StayeGApp() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
+
+  // Journey telemetry: every view change lands in user_activity_telemetry
+  // (guests are tracked with a stable visitor id; users are resolved from JWT).
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      trackActivity({
+        actionType: currentView === 'TENANT_EXPLORE' ? 'SEARCH_PGS' : 'PAGE_VIEW',
+        screenName: String(currentView),
+      });
+    } catch { /* never block navigation */ }
+  }, [currentView, hydrated]);
 
   // Auto-logout on JWT token expiry (401 responses from API)
   useEffect(() => {

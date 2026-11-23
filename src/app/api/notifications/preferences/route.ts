@@ -3,6 +3,7 @@
 // ================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession } from '@/lib/api-auth';
 
 const VALID_TYPES = [
   'RENT_DUE',
@@ -34,6 +35,10 @@ function getDefaultPrefs(): NotificationPref {
 // GET: Retrieve notification preferences for a user
 export async function GET(request: NextRequest) {
   try {
+    // SECURITY: preferences are per-user data — require a valid session JWT.
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
+
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get('userId');
 
@@ -62,6 +67,10 @@ export async function GET(request: NextRequest) {
 // PUT: Update notification preferences for a user
 export async function PUT(request: NextRequest) {
   try {
+    // SECURITY: preferences are per-user data — require a valid session JWT.
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
+
     const body = await request.json();
     const { userId, preferences } = body as {
       userId: string;

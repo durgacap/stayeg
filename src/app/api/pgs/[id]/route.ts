@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireSession } from '@/lib/api-auth';
 
 export async function GET(
   request: NextRequest,
@@ -26,6 +27,23 @@ export async function GET(
       return NextResponse.json({ error: 'PG not found' }, { status: 404 });
     }
 
+    // ── SECURITY: public visibility gate ────────────────────────────────
+    // PENDING/REJECTED PGs must not be exposed to anonymous callers. Detect
+    // the requester via the Authorization header (same requireSession pattern
+    // as /api/bookings) — a failed/absent session simply means "not privileged".
+    const authResult = await requireSession(request);
+    const viewer = 'user' in authResult ? authResult.user : null;
+
+    const isOwner = !!viewer && viewer.role === 'OWNER' && viewer.id === pg.owner_id;
+    const isAdmin = !!viewer && viewer.role === 'ADMIN';
+    const isPrivileged = isOwner || isAdmin;
+
+    const isPubliclyVisible = pg.status === 'APPROVED' || pg.is_verified === true;
+    if (!isPubliclyVisible && !isPrivileged) {
+      // Do not reveal the existence of non-approved PGs to the public.
+      return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+    }
+
     // Sort rooms by floor then room_code, and beds by bed_number
     const sortedRooms = (pg.rooms || [])
       .sort((a: any, b: any) => {
@@ -49,6 +67,13 @@ export async function GET(
         })),
       })),
     };
+
+    // ── SECURITY: strip owner contact PII from public responses ─────────
+    // Owner email/phone are only returned to the PG's owner or an admin.
+    if (!isPrivileged && formatted.owner) {
+      const { email: _ownerEmail, phone: _ownerPhone, ...ownerWithoutContact } = formatted.owner as Record<string, unknown>;
+      formatted.owner = ownerWithoutContact;
+    }
 
     return NextResponse.json(formatted);
   } catch (error) {

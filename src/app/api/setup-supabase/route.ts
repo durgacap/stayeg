@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 // Use service_role key for admin operations
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -44,8 +45,12 @@ async function checkTable(name: TableName): Promise<{ exists: boolean; count: nu
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    // SECURITY: schema SQL must not be publicly readable — admin secret required.
+    const authError = requireAdminSecret(request);
+    if (authError) return authError;
+
     // ---- Phase 1: Read the SQL file ----
     const sqlPath = path.join(process.cwd(), 'supabase-schema.sql');
     const sqlContent = fs.existsSync(sqlPath)

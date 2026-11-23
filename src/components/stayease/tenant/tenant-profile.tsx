@@ -455,6 +455,26 @@ export default function TenantProfile() {
         toast.success('KYC submitted — verification usually completes within 24-48 hours');
         setKycDialogOpen(false);
         setKycInfo((prev) => ({ ...(prev || ({} as KycInfo)), kycStatus: 'PENDING', submittedAt: data.submittedAt }));
+        // Mirror into the structured KYC registry (user_kyc_verifications) —
+        // fire-and-forget; the primary /api/kyc write above is the source of truth.
+        try {
+          fetch('/api/kyc/verification', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+            },
+            body: JSON.stringify({
+              fullName: kycForm.fullName,
+              currentArea: kycForm.city || undefined,
+              occupation: kycForm.occupation || undefined,
+              permanentAddress: kycForm.address || undefined,
+              documentType: 'Aadhaar Card',
+              idNumber: kycForm.aadhaarNumber || undefined,
+              panNumber: kycForm.panNumber || undefined,
+            }),
+          }).catch(() => {});
+        } catch { /* non-fatal */ }
       } else {
         setKycError(data.error || 'Could not submit KYC');
       }

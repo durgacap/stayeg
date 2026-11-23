@@ -87,6 +87,12 @@ export async function POST(request: NextRequest) {
 
       const { otp, expiresAt, slot } = await assignPhoneOTP(cleanPhone);
 
+      // Audit trail → otp_verifications (structured registry, non-fatal)
+      try {
+        const { recordOtpIssued } = await import('@/lib/backend/activity');
+        await recordOtpIssued(cleanPhone, otp, 'SMS');
+      } catch { /* non-fatal */ }
+
       return NextResponse.json({
         success: true,
         data: {
