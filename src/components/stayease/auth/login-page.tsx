@@ -276,7 +276,9 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok && data.success && data.data?.user) {
-        if (data.data.user.role === 'OWNER' && !data.data.user.is_approved) {
+        // API may return camelCase (isApproved) or snake_case (is_approved) — accept both.
+        const ownerApproved = data.data.user.isApproved ?? data.data.user.is_approved;
+        if (data.data.user.role === 'OWNER' && ownerApproved === false) {
           showToast('Your PG Owner account is pending approval.');
           setShowOTP(false);
           setOtp('');
