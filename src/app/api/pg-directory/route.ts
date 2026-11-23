@@ -11,6 +11,8 @@
  *   area      — exact area filter (from facets)
  *   category  — exact category filter (from facets)
  *   minRating — minimum rating (0-5)
+ *   gender    — 'MALE' | 'FEMALE' (server-side keyword filter matching the
+ *               enrichment derivation; keeps pagination correct)
  *   sortBy    — 'rating' | 'reviews' | 'name' | 'area' (default 'rating')
  *   page      — 1-based page number (default 1)
  *   limit     — page size (default 12, max 48)
@@ -120,6 +122,7 @@ export async function GET(request: NextRequest) {
     const area = (sp.get('area') || '').trim();
     const category = (sp.get('category') || '').trim();
     const minRating = parseFloat(sp.get('minRating') || '');
+    const gender = (sp.get('gender') || '').trim().toUpperCase();
     const verifiedOnly = sp.get('verifiedOnly') === 'true';
     const sortBy = sp.get('sortBy') || 'rating';
     const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
@@ -141,6 +144,22 @@ export async function GET(request: NextRequest) {
     if (category) query = query.eq('category', category);
     if (!Number.isNaN(minRating) && minRating > 0) {
       query = query.gte('rating_numeric', minRating);
+    }
+    // Gender is a DERIVED field (keyword match on name/category, see
+    // pg-enrichment.ts). Filtering it server-side keeps pagination totals
+    // correct — previously filtering happened client-side AFTER pagination,
+    // which made matching PGs "disappear" on some pages.
+    // FEMALE: exact keyword set. MALE: deliberately over-inclusive ("men"
+    // also matches "women") — the client re-filters with the exact regex,
+    // so over-fetching is safe while under-fetching would hide PGs.
+    if (gender === 'FEMALE') {
+      query = query.or(
+        'pg_name.ilike.*ladies*,pg_name.ilike.*women*,pg_name.ilike.*girls*,pg_name.ilike.*female*,pg_name.ilike.*mahila*,category.ilike.*women*,category.ilike.*girls*,category.ilike.*female*'
+      );
+    } else if (gender === 'MALE') {
+      query = query.or(
+        'pg_name.ilike.*boys*,pg_name.ilike.*male*,pg_name.ilike.*purush*,pg_name.ilike.*gents*,pg_name.ilike.*men*,category.ilike.*boys*,category.ilike.*male*'
+      );
     }
     if (verifiedOnly) {
       query = query.in('directory_status', ['VERIFIED', 'CLAIMED', 'VERIFY_REQUESTED']);

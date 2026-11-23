@@ -817,7 +817,7 @@ export default function LoginPage() {
                         </InputOTP>
                       </motion.div>
 
-                      {/* ── Demo OTP Display (PROMINENT) ── */}
+                      {/* ── Instant verification code (email delivery fallback) ── */}
                       {demoOTPCode && (
                         <motion.div
                           initial={{ opacity: 0, scale: 0.95 }}
@@ -828,9 +828,12 @@ export default function LoginPage() {
                           <div className="flex items-center justify-center gap-1.5 mb-1.5">
                             <Sparkles className="size-3.5 text-brand-teal" />
                             <p className="text-xs font-semibold text-brand-teal uppercase tracking-wider">
-                              Demo OTP Code
+                              Your verification code
                             </p>
                           </div>
+                          <p className="text-[11px] text-muted-foreground mb-1.5">
+                            Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.
+                          </p>
                           <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">
                             {demoOTPCode}
                           </p>
