@@ -8,7 +8,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
-import { signInWithPassword, changeAuthPassword, validatePassword, getUserCredentials, findAuthUserByEmail } from '@/lib/supabase-auth';
+import { signInWithPassword, changeAuthPassword, validatePassword, getUserCredentials, findAuthUserByEmail, setAuthPassword } from '@/lib/supabase-auth';
+import { supabaseAdmin, supabase } from '@/lib/supabase';
+
+const db = supabaseAdmin || supabase;
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,6 +34,25 @@ export async function POST(request: NextRequest) {
     }
 
     const email = String(authResult.user.email || '').toLowerCase();
+
+    const hasAuthAccount = !!(await findAuthUserByEmail(email));
+
+    if (!hasAuthAccount) {
+      // Claim-created owners (fast-track PG claim) have NO GoTrue auth account
+      // yet — this request IS their first password setup. The Bearer session
+      // already proves identity, so provisioning here is safe.
+      const provisioned = await setAuthPassword(email, String(newPassword));
+      if (provisioned.ok) {
+        try {
+          await db.from('users').update({ updated_at: new Date().toISOString() }).eq('id', authResult.user.id);
+        } catch { /* non-fatal */ }
+        return NextResponse.json({ success: true, message: 'Password set successfully. Use it next time you sign in.' });
+      }
+      return NextResponse.json(
+        { error: 'Could not set up your password right now. Please try again.', code: provisioned.code },
+        { status: 500 }
+      );
+    }
 
     // REAL current-password verification via Supabase Auth
     const check = await signInWithPassword(email, String(currentPassword));

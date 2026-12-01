@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { useAppStore } from '@/store/use-app-store';
 
 interface Message {
@@ -178,7 +178,6 @@ export default function TenantAIAssistant() {
     // Demo mode: authFetch short-circuits with a synthetic empty body (no real
     // API round-trip), so the live AI is unreachable — use local answers
     // instead of always replying "I'm sorry, I couldn't process that".
-    if (isDemoMode()) return getFallbackResponse(question);
     try {
       const res = await authFetch('/api/ai-chat', {
         method: 'POST',

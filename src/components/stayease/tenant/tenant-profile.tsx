@@ -33,7 +33,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/store/use-app-store';
-import { isDemoMode, authFetch } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { fadeIn } from '@/lib/animations';
 import type { AppView } from '@/lib/types';
@@ -168,7 +168,7 @@ export default function TenantProfile() {
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
-      if (isDemoMode() || !currentUser?.id) return [];
+      if (!currentUser?.id) return [];
       try {
         const res = await authFetch('/api/pg-directory/interest');
         if (!res.ok) return [];
@@ -186,13 +186,12 @@ export default function TenantProfile() {
     setSelectedDirectoryId(directoryId);
     setCurrentView('PG_DIRECTORY_DETAIL');
   };
-  const demo = isDemoMode();
 
   const user = currentUser;
 
   /* ── KYC state ── */
   const [kycInfo, setKycInfo] = useState<KycInfo | null>(null);
-  const [kycFetching, setKycFetching] = useState(!demo && !!user);
+  const [kycFetching, setKycFetching] = useState(!!user);
   const [kycDialogOpen, setKycDialogOpen] = useState(false);
   const [kycForm, setKycForm] = useState<KycFormState>(KYC_FORM_DEFAULT);
   const [kycDocs, setKycDocs] = useState<{ aadhaarFront: string | null; aadhaarBack: string | null; panFront: string | null }>({
@@ -209,7 +208,8 @@ export default function TenantProfile() {
   const [phoneInput, setPhoneInput] = useState('');
   const [phoneOtp, setPhoneOtp] = useState('');
   const [phoneStage, setPhoneStage] = useState<'input' | 'otp'>('input');
-  const [phoneDemoOtp, setPhoneDemoOtp] = useState('');
+  // Verification code shown in-app when SMS delivery is busy
+  const [phoneInstantCode, setPhoneInstantCode] = useState('');
   const [phoneBusy, setPhoneBusy] = useState(false);
   const [phoneError, setPhoneError] = useState('');
 
@@ -220,14 +220,12 @@ export default function TenantProfile() {
   const [editOccupation, setEditOccupation] = useState(user?.occupation || '');
   const [editSaving, setEditSaving] = useState(false);
 
-  const kycStatus = demo
-    ? ((user as Record<string, unknown>)?.kycStatus as string || 'NOT_STARTED')
-    : (kycInfo?.kycStatus || 'NOT_STARTED');
-  const phoneVerified = demo ? !!user?.phone : !!kycInfo?.verification?.phoneVerified;
+  const kycStatus = kycInfo?.kycStatus || 'NOT_STARTED';
+  const phoneVerified = !!kycInfo?.verification?.phoneVerified;
 
   /* Load KYC info */
   useEffect(() => {
-    if (demo || !user) return;
+    if (!user) return;
     let cancelled = false;
     fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
       .then((r) => (r.ok ? r.json() : null))
@@ -237,11 +235,11 @@ export default function TenantProfile() {
       .catch(() => null)
       .finally(() => { if (!cancelled) setKycFetching(false); });
     return () => { cancelled = true; };
-  }, [demo, user?.id]);
+  }, [user?.id]);
 
   /* Refresh KYC info helper */
   const refreshKycInfo = () => {
-    if (demo || !user) return;
+    if (!user) return;
     fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d && setKycInfo(d))
@@ -259,11 +257,6 @@ export default function TenantProfile() {
 
   /* ── Save profile (real) ── */
   const handleSaveProfile = async () => {
-    if (demo) {
-      toast.success('Profile updated successfully! (demo)');
-      setEditDialogOpen(false);
-      return;
-    }
     setEditSaving(true);
     try {
       const res = await fetch('/api/profile', {
@@ -306,7 +299,7 @@ export default function TenantProfile() {
     setPhoneInput(user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
     setPhoneOtp('');
     setPhoneStage('input');
-    setPhoneDemoOtp('');
+    setPhoneInstantCode('');
     setPhoneError('');
     setPhoneDialogOpen(true);
   };
@@ -328,8 +321,12 @@ export default function TenantProfile() {
       const data = await res.json();
       if (res.ok && data.success) {
         setPhoneStage('otp');
-        setPhoneDemoOtp(data.data?.demoOtp || '');
-        toast.success('One of the 10 StayEg OTPs has been assigned to your number');
+        setPhoneInstantCode(data.data?.demoOtp || '');
+        if (data.data?.demoOtp) {
+          toast.success('Your verification code: ' + data.data.demoOtp);
+        } else {
+          toast.success('OTP sent to your mobile number');
+        }
       } else {
         setPhoneError(data.error || 'Could not send OTP');
       }
@@ -407,10 +404,6 @@ export default function TenantProfile() {
   };
 
   const openKycDialog = () => {
-    if (demo) {
-      toast.info('KYC is available in the live app');
-      return;
-    }
     setKycForm({
       ...KYC_FORM_DEFAULT,
       fullName: kycInfo?.fullName || user?.name || '',
@@ -527,11 +520,6 @@ export default function TenantProfile() {
               <BadgeVerified className="size-3" /> Phone Verified
             </Badge>
           )}
-          {demo && (
-            <Badge className="bg-brand-teal/10 text-brand-teal text-[10px] px-2 py-0.5 border-0">
-              Demo Mode
-            </Badge>
-          )}
         </div>
       </motion.div>
 
@@ -554,7 +542,7 @@ export default function TenantProfile() {
               icon={Mail}
               label="Email (verified at signup)"
               value={user?.email}
-              trailing={demo ? undefined : (
+              trailing={(
                 <Badge className="bg-green-100 text-green-700 text-[9px] px-1.5 py-0.5 border-0 shrink-0">
                   <ShieldCheck className="size-2.5" /> Verified
                 </Badge>
@@ -569,9 +557,9 @@ export default function TenantProfile() {
                   <ShieldCheck className="size-2.5" /> Verified
                 </Badge>
               ) : undefined}
-              action={demo ? undefined : openPhoneDialog}
+              action={openPhoneDialog}
             />
-            {!phoneVerified && !demo && (
+            {!phoneVerified && (
               <button
                 onClick={openPhoneDialog}
                 className="w-full mt-1 flex items-center justify-center gap-1.5 h-9 rounded-xl bg-brand-teal/10 text-brand-teal text-xs font-semibold hover:bg-brand-teal/15 transition-colors"
@@ -604,17 +592,13 @@ export default function TenantProfile() {
             <ProfileItem
               icon={KeyRound}
               label="Aadhaar Number"
-              value={demo
-                ? ((user as Record<string, unknown>)?.aadhaarNumber ? `**** **** ${String((user as Record<string, unknown>).aadhaarNumber).slice(-4)}` : 'Not submitted')
-                : (kycInfo?.aadhaarNumber || 'Not submitted')}
+              value={kycInfo?.aadhaarNumber || 'Not submitted'}
               iconColor="text-amber-600"
             />
             <ProfileItem
               icon={FileText}
               label="PAN Number"
-              value={demo
-                ? ((user as Record<string, unknown>)?.panNumber || 'Not submitted')
-                : (kycInfo?.panNumber || 'Not submitted')}
+              value={kycInfo?.panNumber || 'Not submitted'}
               iconColor="text-amber-600"
             />
             {kycStatus === 'PENDING' && (
@@ -648,7 +632,7 @@ export default function TenantProfile() {
                 </div>
               </div>
             )}
-            {kycStatus === 'NOT_STARTED' && !demo && (
+            {kycStatus === 'NOT_STARTED' && (
               <div className="mt-2 p-2.5 rounded-xl bg-muted/50 border border-border/50 flex items-start gap-2">
                 <Info className="size-4 text-muted-foreground shrink-0 mt-0.5" />
                 <div>
@@ -664,7 +648,6 @@ export default function TenantProfile() {
       </motion.div>
 
       {/* ---- My Interests (directory PGs) ---- */}
-      {!isDemoMode() && (
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
         <Card className="border-border/50 shadow-sm">
           <CardContent className="p-4">
@@ -708,7 +691,6 @@ export default function TenantProfile() {
           </CardContent>
         </Card>
       </motion.div>
-      )}
 
       {/* ---- App Settings ---- */}
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
@@ -845,7 +827,7 @@ export default function TenantProfile() {
             <DialogDescription className="text-xs">
               {phoneStage === 'input'
                 ? 'We use your number only for stay-related updates and owner contact.'
-                : `One of the 10 StayEg OTPs has been assigned to +91 ${phoneInput}.`}
+                : `Enter the 6-digit code sent to +91 ${phoneInput}.`}
             </DialogDescription>
           </DialogHeader>
 
@@ -878,10 +860,10 @@ export default function TenantProfile() {
             </div>
           ) : (
             <div className="space-y-3.5 mt-1">
-              {phoneDemoOtp && (
+              {phoneInstantCode && (
                 <div className="p-3 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border-2 border-brand-teal/30 rounded-2xl text-center">
-                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-1">StayEg OTP (demo delivery)</p>
-                  <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">{phoneDemoOtp}</p>
+                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-1">Your verification code</p>
+                  <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">{phoneInstantCode}</p>
                 </div>
               )}
               <div className="flex justify-center">

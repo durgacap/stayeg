@@ -7,7 +7,7 @@ import { format, isToday, isPast, parseISO } from 'date-fns';
 import {
   Sun, Moon, CloudSun, MessageSquare, Search,
   ChevronRight, IndianRupee, Clock, Building2, Star, MapPin,
-  Sparkles, Gift, Zap, ArrowRight, Home, Bell, HelpCircle,
+  ArrowRight, Home, Bell, HelpCircle,
   ShieldCheck, BedDouble,
   BarChart3, IdCard,
 } from 'lucide-react';
@@ -16,8 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import NotificationsPanel from '@/components/stayease/notifications-panel';
 import { useAppStore } from '@/store/use-app-store';
-import { isDemoMode } from '@/lib/api-client';
-import { getDemoBookings, getDemoPayments } from '@/lib/demo-data';
+import { authFetch } from '@/lib/api-client';
 import { staggerContainer, staggerItem, fadeIn, slideUp } from '@/lib/animations';
 import type { AppView } from '@/lib/types';
 
@@ -31,21 +30,7 @@ interface DirectoryLite {
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-interface DemoPG {
-  id: string;
-  name: string;
-  address: string;
-  city: string;
-  gender: string;
-  price: number;
-  rating: number;
-  total_reviews: number;
-  amenities: string[];
-  images: string[];
-  is_verified: boolean;
-}
-
-interface DemoBooking {
+interface TenantBooking {
   id: string;
   pg_id: string;
   status: string;
@@ -55,7 +40,7 @@ interface DemoBooking {
   bed?: { id: string; bed_number: number; status: string; price: number; room?: { room_code: string; room_type: string; floor: number } };
 }
 
-interface DemoPayment {
+interface TenantPayment {
   id: string;
   amount: number;
   type: string;
@@ -80,11 +65,10 @@ function getGreeting(): { text: string; icon: typeof Sun } {
 export default function TenantHome() {
   const { currentUser, setCurrentView, setSelectedDirectoryId } = useAppStore();
   const [loading, setLoading] = useState(true);
-  const [activeBooking, setActiveBooking] = useState<DemoBooking | null>(null);
-  const [pendingPayments, setPendingPayments] = useState<DemoPayment[]>([]);
+  const [activeBooking, setActiveBooking] = useState<TenantBooking | null>(null);
+  const [pendingPayments, setPendingPayments] = useState<TenantPayment[]>([]);
   const [featured, setFeatured] = useState<DirectoryLite[]>([]);
   const [featuredLoading, setFeaturedLoading] = useState(true);
-  const demo = isDemoMode();
 
   // Load real featured PGs from the StayEg directory (top rated)
   useEffect(() => {
@@ -95,24 +79,44 @@ export default function TenantHome() {
       .finally(() => setFeaturedLoading(false));
   }, []);
 
-  // Load demo data
+  // Load the tenant's active booking + pending rent (real API)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (demo) {
-        const userId = currentUser?.id || 'tenant-1';
-        const bookings = getDemoBookings({ userId });
-        const active = bookings.find((b: any) => b.status === 'ACTIVE');
-        setActiveBooking((active || null) as unknown as DemoBooking | null);
-
-        if (active) {
-          const payments = getDemoPayments({ userId, pgId: active.pg_id });
-          setPendingPayments(payments.filter((p: any) => p.status === 'PENDING'));
-        }
+    let cancelled = false;
+    const load = async () => {
+      if (!currentUser?.id) {
+        setLoading(false);
+        return;
       }
-      setLoading(false);
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [demo, currentUser?.id]);
+      try {
+        const res = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+        const bookings = res.ok ? await res.json() : [];
+        if (cancelled) return;
+        const active = Array.isArray(bookings)
+          ? bookings.find((b: TenantBooking) => ['ACTIVE', 'CONFIRMED'].includes(b.status))
+          : null;
+        setActiveBooking(active || null);
+        if (active) {
+          const pres = await authFetch(`/api/payments?userId=${currentUser.id}&pgId=${active.pg_id}`);
+          const payments = pres.ok ? await pres.json() : [];
+          if (cancelled) return;
+          setPendingPayments(
+            Array.isArray(payments)
+              ? payments.filter((p: TenantPayment) => p.status === 'PENDING')
+              : []
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setActiveBooking(null);
+          setPendingPayments([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
 
   const greeting = getGreeting();
   const GreetingIcon = greeting.icon;
@@ -124,13 +128,6 @@ export default function TenantHome() {
     { label: 'My Bookings', icon: Home, view: 'TENANT_MY_STAY' as AppView, color: 'bg-green-100 text-green-700' },
     { label: "What's Next", icon: BarChart3, view: 'POLLS' as AppView, color: 'bg-violet-100 text-violet-700' },
     { label: 'Suggest', icon: MessageSquare, view: 'FEEDBACK' as AppView, color: 'bg-rose-100 text-rose-700' },
-  ];
-
-  // Special offers
-  const offers = [
-    { title: 'First Month 10% Off', subtitle: 'Use code STAYEG500', icon: Gift, gradient: 'from-brand-teal to-brand-deep' },
-    { title: 'Refer & Earn ₹1000', subtitle: 'Share with friends', icon: Sparkles, gradient: 'from-amber-500 to-orange-500' },
-    { title: 'Zero Deposit Month', subtitle: 'Limited time offer', icon: Zap, gradient: 'from-emerald-500 to-teal-600' },
   ];
 
   // ---------------------------------------------------------------------------
@@ -179,7 +176,7 @@ export default function TenantHome() {
       </motion.div>
 
       {/* ---- Profile nudges (KYC / phone) ---- */}
-      {!demo && (!currentUser?.phone || currentUser?.kycStatus !== 'VERIFIED') && (
+      {(!currentUser?.phone || currentUser?.kycStatus !== 'VERIFIED') && (
         <motion.button
           variants={slideUp}
           initial="hidden"
@@ -318,35 +315,6 @@ export default function TenantHome() {
           </Card>
         </motion.div>
       )}
-
-      {/* ---- Special Offers ---- */}
-      <div>
-        <div className="flex items-center justify-between mb-2.5">
-          <h2 className="text-sm font-bold text-foreground">Special Offers</h2>
-          <span className="text-[11px] text-brand-teal font-medium">View all</span>
-        </div>
-        <div className="flex gap-3 overflow-x-auto pb-1 -mx-4 px-4 scrollbar-none">
-          {offers.map((offer, i) => (
-            <motion.div
-              key={offer.title}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.1 }}
-              whileTap={{ scale: 0.97 }}
-              className="shrink-0 w-56"
-            >
-              <div className={`relative overflow-hidden rounded-2xl bg-gradient-to-r ${offer.gradient} p-4 text-white`}>
-                <offer.icon className="absolute top-3 right-3 size-8 text-white/20" />
-                <h4 className="font-bold text-sm leading-tight">{offer.title}</h4>
-                <p className="text-white/80 text-[11px] mt-1">{offer.subtitle}</p>
-                <div className="mt-2.5 inline-flex items-center gap-1 text-[10px] font-medium bg-white/20 rounded-full px-2.5 py-1 backdrop-blur-sm">
-                  Claim <ArrowRight className="size-2.5" />
-                </div>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-      </div>
 
       {/* ---- What's Next poll banner ---- */}
       <motion.button

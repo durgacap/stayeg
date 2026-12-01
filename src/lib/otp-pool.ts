@@ -309,7 +309,9 @@ export async function verifyPhoneOTP(
   const d = parseDetails<AssignmentDetails>(row);
   if (!d) return { ok: false, error: 'Corrupted OTP record', status: 500 };
 
-  if (d.verified) return { ok: true };
+  // SECURITY: a verified OTP is spent — never accept a replay, even with the
+  // original code. The caller must request a fresh OTP.
+  if (d.verified) return { ok: false, error: 'This code has already been used. Please request a new one.', status: 401 };
 
   if (isExpired(d.expiresAt, 0)) {
     return { ok: false, error: 'OTP has expired. Please request a new one.', status: 401 };
@@ -404,7 +406,9 @@ export async function verifyEmailOTP(
   const d = parseDetails<EmailAssignmentDetails>(row);
   if (!d) return { ok: false, error: 'Corrupted OTP record', status: 500 };
 
-  if (d.verified) return { ok: true, purpose: d.purpose };
+  // SECURITY: a verified OTP is spent — never accept a replay, even with the
+  // original code. The caller must request a fresh OTP.
+  if (d.verified) return { ok: false, error: 'This code has already been used. Please request a new one.', status: 401 };
 
   if (isExpired(d.expiresAt, 0)) {
     return { ok: false, error: 'OTP has expired. Please request a new one.', status: 401 };

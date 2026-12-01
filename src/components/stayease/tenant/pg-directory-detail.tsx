@@ -27,7 +27,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import type { CostEstimate } from '@/lib/cost-estimation';
 import DirectoryCard, { CardOverflowMenu, type DirectoryListingLite } from './directory-card';
@@ -190,11 +190,6 @@ export default function PGDirectoryDetail() {
   }, [data]);
 
   const openInterest = (type: 'INTEREST' | 'VISIT' | 'BOOKING') => {
-    if (isDemoMode()) {
-      toast.info('Please sign in with a real account to show interest.');
-      setCurrentView('LOGIN');
-      return;
-    }
     if (!isLoggedIn) {
       toast.info('Please login to show interest in this PG');
       setCurrentView('LOGIN');

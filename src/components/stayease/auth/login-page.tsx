@@ -3,21 +3,20 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Building2, Phone, User as UserIcon, ArrowRight,
+  Building2, Phone, ArrowRight,
   Shield, ArrowLeft, Mail, AlertCircle,
-  Wrench, ChevronRight, Timer, RefreshCw, Sparkles,
+  Timer, RefreshCw, Sparkles,
   KeyRound, Lock, Eye, EyeOff, IdCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import {
   InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator,
 } from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
-import type { UserRole, User } from '@/lib/types';
+import type { User } from '@/lib/types';
 
 /* ───────── gradient button (outside render) ───────── */
 function GradientButton({
@@ -53,42 +52,6 @@ const stagger = {
   animate: { transition: { staggerChildren: 0.06 } },
 };
 
-const staggerChild = {
-  initial: { opacity: 0, y: 12 },
-  animate: { opacity: 1, y: 0 },
-};
-
-/* ───────── role definitions ───────── */
-const ROLES = [
-  {
-    role: 'TENANT' as UserRole,
-    label: 'Tenant',
-    desc: 'Find & book PGs',
-    icon: UserIcon,
-    gradient: 'from-emerald-500 to-teal-600',
-    bg: 'bg-emerald-500/10',
-    border: 'border-emerald-500',
-  },
-  {
-    role: 'OWNER' as UserRole,
-    label: 'PG Owner',
-    desc: 'Manage your PGs',
-    icon: Building2,
-    gradient: 'from-orange-500 to-amber-600',
-    bg: 'bg-orange-500/10',
-    border: 'border-orange-500',
-  },
-  {
-    role: 'VENDOR' as UserRole,
-    label: 'Vendor',
-    desc: 'Offer services',
-    icon: Wrench,
-    gradient: 'from-violet-500 to-purple-600',
-    bg: 'bg-violet-500/10',
-    border: 'border-violet-500',
-  },
-];
-
 /* ───────── spinner component ───────── */
 function Spinner() {
   return (
@@ -107,12 +70,13 @@ export default function LoginPage() {
   const { login, setCurrentView, goBack, showToast } = useAppStore();
 
   /* ── state ── */
-  const [selectedRole, setSelectedRole] = useState<UserRole>('TENANT');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [showOTP, setShowOTP] = useState(false);
   const [otp, setOtp] = useState('');
-  const [demoOTPCode, setDemoOTPCode] = useState('');
+  // Verification code shown in-app when email/SMS delivery is busy —
+  // the same code is also delivered to the user's inbox.
+  const [instantCode, setInstantCode] = useState('');
   const [loginMethod, setLoginMethod] = useState<'password' | 'phone' | 'email'>('password');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resendCountdown, setResendCountdown] = useState(0);
@@ -191,7 +155,7 @@ export default function LoginPage() {
       return;
     }
     setIsSubmitting(true);
-    setDemoOTPCode('');
+    setInstantCode('');
     try {
       const res = await fetch('/api/auth/email-otp', {
         method: 'POST',
@@ -203,8 +167,8 @@ export default function LoginPage() {
         setShowOTP(true);
         setResendCountdown(30);
         if (data.data?.demoOtp) {
-          setDemoOTPCode(data.data.demoOtp);
-          showToast('Verification code: ' + data.data.demoOtp);
+          setInstantCode(data.data.demoOtp);
+          showToast('Your verification code: ' + data.data.demoOtp);
         } else {
           showToast('Verification code sent to ' + email + '. Check your inbox.');
         }
@@ -227,7 +191,7 @@ export default function LoginPage() {
       return;
     }
     setIsSubmitting(true);
-    setDemoOTPCode('');
+    setInstantCode('');
     try {
       const res = await fetch('/api/auth/phone-otp', {
         method: 'POST',
@@ -239,8 +203,8 @@ export default function LoginPage() {
         setShowOTP(true);
         setResendCountdown(30);
         if (data.data?.demoOtp) {
-          setDemoOTPCode(data.data.demoOtp);
-          showToast('OTP assigned from StayEg pool: ' + data.data.demoOtp);
+          setInstantCode(data.data.demoOtp);
+          showToast('Your verification code: ' + data.data.demoOtp);
         } else {
           showToast('OTP sent to ' + phone);
         }
@@ -282,7 +246,7 @@ export default function LoginPage() {
           showToast('Your PG Owner account is pending approval.');
           setShowOTP(false);
           setOtp('');
-          setDemoOTPCode('');
+          setInstantCode('');
           setIsSubmitting(false);
           return;
         }
@@ -310,7 +274,7 @@ export default function LoginPage() {
         }
         setShowOTP(false);
         setOtp('');
-        setDemoOTPCode('');
+        setInstantCode('');
         setIsSubmitting(false);
         return;
       }
@@ -331,54 +295,6 @@ export default function LoginPage() {
     if (resendCountdown > 0) return;
     if (loginMethod === 'phone') handleSendOTP();
     else handleSendEmailOTP();
-  };
-
-  /* keep selectedRole referenced (role picker drives demo + signup default) */
-  void selectedRole;
-
-  /* ────────────────────────────────────────
-     Quick Demo Login — creates demo user directly
-     ──────────────────────────────────────── */
-  const handleDemoLogin = (role: UserRole) => {
-    const demoUsers: Record<string, User> = {
-      TENANT: {
-        id: 'tenant-demo',
-        name: 'Vikram Singh',
-        email: 'vikram@email.com',
-        phone: '+919123456789',
-        role: 'TENANT',
-        isVerified: true,
-        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Vikram',
-        createdAt: new Date().toISOString(),
-      },
-      OWNER: {
-        id: 'owner-demo',
-        name: 'Rajesh Kumar',
-        email: 'rajesh@stayeg.in',
-        phone: '+919876543210',
-        role: 'OWNER',
-        isVerified: true,
-        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Rajesh',
-        createdAt: new Date().toISOString(),
-      },
-      VENDOR: {
-        id: 'vendor-demo',
-        name: 'Amit Patel',
-        email: 'amit@services.in',
-        phone: '+919876543212',
-        role: 'VENDOR',
-        isVerified: true,
-        avatar: 'https://api.dicebear.com/9.x/avataaars/svg?seed=Amit',
-        createdAt: new Date().toISOString(),
-      },
-    };
-
-    const demoUser = demoUsers[role];
-    if (demoUser) {
-      localStorage.setItem('stayeg-demo-mode', 'true');
-      login(demoUser);
-      showToast('Welcome, ' + demoUser.name + '! (Demo Mode)');
-    }
   };
 
   /* ═══════════════════════════════════════
@@ -420,53 +336,6 @@ export default function LoginPage() {
             <p className="text-muted-foreground text-sm ml-[46px]">
               Find your perfect PG stay
             </p>
-          </motion.div>
-
-          {/* ── Role Selection ── */}
-          <motion.div
-            className="mb-6"
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.1 }}
-          >
-            <p className="text-xs font-medium text-muted-foreground mb-2.5 uppercase tracking-wider">
-              I am a
-            </p>
-            <div className="flex gap-3 overflow-x-auto pb-1 -mx-1 px-1 snap-x snap-mandatory scrollbar-none">
-              {ROLES.map((r) => {
-                const isActive = selectedRole === r.role;
-                return (
-                  <motion.button
-                    key={r.role}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => setSelectedRole(r.role)}
-                    className={`snap-start flex-shrink-0 flex items-center gap-3 px-4 py-3 rounded-2xl border-2 transition-all duration-200 min-w-[140px] ${
-                      isActive
-                        ? 'border-brand-teal bg-brand-teal/8 shadow-sm shadow-brand-teal/10'
-                        : 'border-transparent bg-muted/50 hover:bg-muted'
-                    }`}
-                  >
-                    <div
-                      className={`flex items-center justify-center size-10 rounded-xl bg-gradient-to-br ${r.gradient} shadow-sm`}
-                    >
-                      <r.icon className="size-5 text-white" />
-                    </div>
-                    <div className="text-left">
-                      <p
-                        className={`text-sm font-semibold leading-tight ${
-                          isActive ? 'text-brand-teal' : 'text-foreground'
-                        }`}
-                      >
-                        {r.label}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground leading-tight mt-0.5">
-                        {r.desc}
-                      </p>
-                    </div>
-                  </motion.button>
-                );
-              })}
-            </div>
           </motion.div>
 
           {/* ── Main Card ── */}
@@ -728,7 +597,7 @@ export default function LoginPage() {
                           onClick={() => {
                             setShowOTP(false);
                             setOtp('');
-                            setDemoOTPCode('');
+                            setInstantCode('');
                           }}
                           className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground font-medium transition-colors"
                         >
@@ -739,7 +608,7 @@ export default function LoginPage() {
                           onClick={() => {
                             setShowOTP(false);
                             setOtp('');
-                            setDemoOTPCode('');
+                            setInstantCode('');
                           }}
                           className="text-sm text-brand-teal hover:text-brand-deep font-medium transition-colors"
                         >
@@ -817,8 +686,8 @@ export default function LoginPage() {
                         </InputOTP>
                       </motion.div>
 
-                      {/* ── Instant verification code (email delivery fallback) ── */}
-                      {demoOTPCode && (
+                      {/* ── Instant verification code (delivery fallback) ── */}
+                      {instantCode && (
                         <motion.div
                           initial={{ opacity: 0, scale: 0.95 }}
                           animate={{ opacity: 1, scale: 1 }}
@@ -835,7 +704,7 @@ export default function LoginPage() {
                             Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.
                           </p>
                           <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">
-                            {demoOTPCode}
+                            {instantCode}
                           </p>
                         </motion.div>
                       )}
@@ -878,7 +747,7 @@ export default function LoginPage() {
                         <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
                         <p className="text-[11px] text-muted-foreground">
                           {loginMethod === 'phone'
-                            ? 'One of the 10 StayEg OTPs has been assigned to your number. Enter it to verify.'
+                            ? 'Enter the 6-digit code sent to your mobile number.'
                             : 'Enter the 6-digit code from your email inbox (check spam too).'}
                         </p>
                       </div>
@@ -887,51 +756,6 @@ export default function LoginPage() {
                 </AnimatePresence>
               </CardContent>
             </Card>
-          </motion.div>
-
-          {/* ── Quick Demo Access ── */}
-          <motion.div
-            className="mt-6"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.25 }}
-          >
-            {/* Divider */}
-            <div className="flex items-center gap-3 mb-4">
-              <Separator className="flex-1 bg-border/50" />
-              <span className="text-xs text-muted-foreground font-medium whitespace-nowrap">
-                — Quick Demo Access —
-              </span>
-              <Separator className="flex-1 bg-border/50" />
-            </div>
-
-            {/* Demo Buttons */}
-            <div className="grid grid-cols-3 gap-2.5">
-              {ROLES.map((r, i) => (
-                <motion.button
-                  key={r.role}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => handleDemoLogin(r.role)}
-                  disabled={isSubmitting}
-                  className="flex flex-col items-center gap-2 p-3.5 rounded-2xl border border-border/60 bg-card hover:bg-muted/50 active:bg-muted/80 transition-all group"
-                >
-                  <div
-                    className={`flex items-center justify-center size-10 rounded-xl bg-gradient-to-br ${r.gradient} shadow-sm group-hover:shadow-md transition-shadow`}
-                  >
-                    <r.icon className="size-4.5 text-white" />
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xs font-semibold text-foreground leading-tight">
-                      {r.label === 'PG Owner' ? 'Owner' : r.label}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                      Demo
-                    </p>
-                  </div>
-                  <ChevronRight className="size-3.5 text-muted-foreground/60 group-hover:text-brand-teal transition-colors" />
-                </motion.button>
-              ))}
-            </div>
           </motion.div>
 
           {/* ── Footer ── */}

@@ -20,26 +20,20 @@ interface SearchResult {
 }
 
 export default function GlobalSearch() {
-  const { setCurrentView, setSelectedPG } = useAppStore();
+  const { setCurrentView, setSelectedPG, currentUser } = useAppStore();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { data: ownerUser } = useQuery({
-    queryKey: ['owner-user-search'],
-    queryFn: async () => {
-      const res = await fetch('/api/auth?role=OWNER');
-      if (!res.ok) throw new Error('Failed to fetch owner');
-      const users = await res.json();
-      return (Array.isArray(users) ? users : users.users)?.[0] || null;
-    },
-  });
-  const ownerId = ownerUser?.id;
+  // The logged-in owner — never fetch a foreign owner's identity
+  const ownerId = currentUser?.id || null;
 
   const { data: pgs } = useQuery({
     queryKey: ['search-pgs', ownerId],
     queryFn: async () => {
-      const res = await fetch(`/api/pgs?ownerId=${ownerId}`);
+      const res = await fetch(`/api/pgs?ownerId=${ownerId}`, {
+        headers: { authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` },
+      });
       if (!res.ok) throw new Error('Failed to fetch PGs');
       return res.json();
     },
@@ -50,9 +44,12 @@ export default function GlobalSearch() {
     queryKey: ['search-bookings', ownerId],
     queryFn: async () => {
       if (!pgs?.length) return [];
+      const token = localStorage.getItem('stayeg-jwt-token') || '';
       const results = await Promise.all(
         (pgs as { id: string }[]).map((pg) =>
-          fetch(`/api/bookings?pgId=${pg.id}`).then((r) => r.json()).catch(() => [])
+          fetch(`/api/bookings?pgId=${pg.id}`, {
+            headers: { authorization: `Bearer ${token}` },
+          }).then((r) => (r.ok ? r.json() : [])).catch(() => [])
         )
       );
       return results.flat();

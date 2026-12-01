@@ -15,26 +15,20 @@ import { authFetch } from '@/lib/api-client';
 import type { AppView } from '@/lib/types';
 
 export default function QROnboarding() {
-  const { setCurrentView, goBack } = useAppStore();
+  const { setCurrentView, goBack, currentUser } = useAppStore();
   const [selectedPG, setSelectedPG] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const { data: ownerUser } = useQuery({
-    queryKey: ['owner-user'],
-    queryFn: async () => {
-      const res = await authFetch('/api/auth?role=OWNER');
-      if (!res.ok) throw new Error('Failed');
-      const users = await res.json();
-      return (Array.isArray(users) ? users : users.users)?.[0] || null;
-    },
-  });
-  const ownerId = ownerUser?.id;
+  // The logged-in owner — never fetch a foreign owner's identity
+  const ownerId = currentUser?.id || null;
 
   const { data: pgs } = useQuery({
     queryKey: ['owner-pgs-qr', ownerId],
     queryFn: async () => {
       const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
-      return res.json();
+      if (!res.ok) throw new Error('Failed to fetch PGs');
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
     },
     enabled: !!ownerId,
   });

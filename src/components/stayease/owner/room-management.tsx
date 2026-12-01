@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus, BedDouble, Snowflake, Bath, ChevronDown, ChevronUp, Loader2, Check,
-  CheckCircle2, RefreshCw, Bed, Trash2,
+  CheckCircle2, RefreshCw, Bed, Trash2, Clock,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -181,6 +181,7 @@ export default function RoomManagement() {
   const totalOccupied = (rooms || []).reduce((sum: number, r: { beds?: { status: string }[] }) => sum + (r.beds?.filter(b => b.status === 'OCCUPIED').length || 0), 0);
   const totalAvailable = (rooms || []).reduce((sum: number, r: { beds?: { status: string }[] }) => sum + (r.beds?.filter(b => b.status === 'AVAILABLE').length || 0), 0);
   const totalMaintenance = (rooms || []).reduce((sum: number, r: { beds?: { status: string }[] }) => sum + (r.beds?.filter(b => b.status === 'MAINTENANCE').length || 0), 0);
+  const totalReserved = (rooms || []).reduce((sum: number, r: { beds?: { status: string }[] }) => sum + (r.beds?.filter(b => b.status === 'RESERVED').length || 0), 0);
   const occupancyRate = totalBeds > 0 ? Math.round((totalOccupied / totalBeds) * 100) : 0;
 
   return (
@@ -250,10 +251,13 @@ export default function RoomManagement() {
       ) : (
         <>
           {/* Bed Summary Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className={`grid grid-cols-2 ${totalReserved > 0 ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-3`}>
             <Card><CardContent className="p-4"><div className="flex items-center gap-3"><div className="bg-teal-100 p-2 rounded-xl"><BedDouble className="size-4 text-teal-700" /></div><div><p className="text-xs text-muted-foreground">Total Beds</p><p className="text-lg font-bold text-foreground">{totalBeds}</p></div></div></CardContent></Card>
             <Card><CardContent className="p-4"><div className="flex items-center gap-3"><div className="bg-emerald-100 p-2 rounded-xl"><CheckCircle2 className="size-4 text-emerald-700" /></div><div><p className="text-xs text-muted-foreground">Available</p><p className="text-lg font-bold text-emerald-700">{totalAvailable}</p></div></div></CardContent></Card>
             <Card><CardContent className="p-4"><div className="flex items-center gap-3"><div className="bg-red-100 p-2 rounded-xl"><BedDouble className="size-4 text-red-700" /></div><div><p className="text-xs text-muted-foreground">Occupied</p><p className="text-lg font-bold text-red-700">{totalOccupied}</p></div></div></CardContent></Card>
+            {totalReserved > 0 && (
+              <Card><CardContent className="p-4"><div className="flex items-center gap-3"><div className="bg-amber-100 p-2 rounded-xl"><Clock className="size-4 text-amber-700" /></div><div><p className="text-xs text-muted-foreground">Reserved</p><p className="text-lg font-bold text-amber-700">{totalReserved}</p></div></div></CardContent></Card>
+            )}
             <Card><CardContent className="p-4"><div className="flex items-center gap-3"><div className="bg-violet-100 p-2 rounded-xl"><RefreshCw className="size-4 text-violet-700" /></div><div><p className="text-xs text-muted-foreground">Maintenance</p><p className="text-lg font-bold text-violet-700">{totalMaintenance}</p></div></div></CardContent></Card>
           </div>
 

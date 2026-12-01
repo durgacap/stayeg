@@ -1,0 +1,605 @@
+     1→'use client';
+     2→
+     3→import { useEffect, useState, ComponentType } from 'react';
+     4→import dynamic from 'next/dynamic';
+     5→import { motion, AnimatePresence } from 'framer-motion';
+     6→import {
+     7→  Home, Search, CalendarDays, MessageSquare,
+     8→  User, Menu, Building2, LayoutDashboard, BedDouble,
+     9→  Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
+    10→  UsersRound, ChevronRight, IndianRupee, QrCode,
+    11→} from 'lucide-react';
+    12→import { Button } from '@/components/ui/button';
+    13→import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+    14→import { Separator } from '@/components/ui/separator';
+    15→import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+    16→import { useAppStore } from '@/store/use-app-store';
+    17→import type { AppView } from '@/lib/types';
+    18→import { trackActivity } from '@/lib/telemetry-client';
+    19→
+    20→// Tenant app shell for mobile-first experience
+    21→const TenantAppShell = dynamic(() => import('@/components/tenant-app/app-shell'), { ssr: false, loading: () => null });
+    22→
+    23→// Eagerly load ONLY the default landing page view
+    24→import HeroSection from '@/components/stayease/tenant/hero';
+    25→
+    26→// Loading placeholder
+    27→function ViewLoader() {
+    28→  return (
+    29→    <div className="min-h-[60vh] flex items-center justify-center">
+    30→      <div className="flex flex-col items-center gap-3">
+    31→        <div className="size-10 rounded-xl bg-gradient-to-br from-brand-deep to-brand-teal animate-pulse" />
+    32→        <div className="h-3 w-32 rounded-full bg-muted animate-pulse" />
+    33→      </div>
+    34→    </div>
+    35→  );
+    36→}
+    37→
+    38→// Safe dynamic import helper - prevents chunk load errors from crashing the whole app
+    39→const safeDynamic = (importFn: () => Promise<any>) => importFn().catch(() => () => <ViewLoader />);
+    40→
+    41→// Lazy load all other views on-demand (ssr: false to prevent compilation OOM)
+    42→const LoginPage = dynamic(() => import('@/components/stayease/auth/login-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    43→const SignupPage = dynamic(() => import('@/components/stayease/auth/signup-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    44→const ForgotPasswordPage = dynamic(() => import('@/components/stayease/auth/forgot-password-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    45→const SiteFooter = dynamic(() => import('@/components/stayease/site-footer').catch(() => () => null), { ssr: false });
+    46→const PGListing = dynamic(() => import('@/components/stayease/tenant/pg-listing').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    47→const PGDetail = dynamic(() => import('@/components/stayease/tenant/pg-detail').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    48→const BookingModal = dynamic(() => import('@/components/stayease/tenant/booking-modal').catch(() => () => null), { ssr: false, loading: () => <ViewLoader /> });
+    49→const MyBookings = dynamic(() => import('@/components/stayease/tenant/my-bookings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    50→const TenantMyStay = dynamic(() => import('@/components/stayease/tenant/tenant-my-stay').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    51→const PaymentSection = dynamic(() => import('@/components/stayease/tenant/payment-section').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    52→const ComplaintSection = dynamic(() => import('@/components/stayease/tenant/complaint-section').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    53→const NearbyServices = dynamic(() => import('@/components/stayease/tenant/nearby-services').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    54→const OwnerDashboard = dynamic(() => import('@/components/stayease/owner/dashboard-analytics').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    55→const PGManagement = dynamic(() => import('@/components/stayease/owner/pg-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    56→const RoomManagement = dynamic(() => import('@/components/stayease/owner/room-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    57→const TenantManagement = dynamic(() => import('@/components/stayease/owner/tenant-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    58→const RentManagement = dynamic(() => import('@/components/stayease/owner/rent-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    59→const VendorManagement = dynamic(() => import('@/components/stayease/owner/vendor-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    60→const WorkerManagement = dynamic(() => import('@/components/stayease/owner/worker-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    61→const ComplaintManagement = dynamic(() => import('@/components/stayease/owner/complaint-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    62→const AIAssistant = dynamic(() => import('@/components/stayease/owner/ai-assistant').catch(() => () => null), { ssr: false });
+    63→const QROnboarding = dynamic(() => import('@/components/stayease/owner/qr-onboarding').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    64→const OwnerContactSupport = dynamic(() => import('@/components/stayease/owner/contact-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    65→const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    66→const ProfilePage = dynamic(() => import('@/components/stayease/profile/profile-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    67→const TenantProfile = dynamic(() => import('@/components/stayease/tenant/tenant-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    68→const CommunityPage = dynamic(() => import('@/components/stayease/community/community-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    69→const PricingPage = dynamic(() => import('@/components/stayease/pricing/pricing-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    70→const TermsPage = dynamic(() => import('@/components/stayease/policy/terms-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    71→const PrivacyPage = dynamic(() => import('@/components/stayease/policy/privacy-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    72→const SafeUsePage = dynamic(() => import('@/components/stayease/policy/safe-use-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    73→const AboutPage = dynamic(() => import('@/components/stayease/policy/about-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    74→const HelpPage = dynamic(() => import('@/components/stayease/policy/help-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    75→const HowItWorksPage = dynamic(() => import('@/components/stayease/policy/how-it-works-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    76→const ContactPage = dynamic(() => import('@/components/stayease/policy/contact-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    77→const RefundPolicyPage = dynamic(() => import('@/components/stayease/policy/refund-policy-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    78→const OwnerClaimPage = dynamic(() => import('@/components/stayease/owner/owner-claim-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    79→const OwnerGuide = dynamic(() => import('@/components/stayease/owner/owner-guide').catch(() => () => null), { ssr: false });
+    80→const NotificationsPanel = dynamic(() => import('@/components/stayease/notifications-panel').catch(() => () => null), { ssr: false });
+    81→const TenantOnboarding = dynamic(() => import('@/components/stayease/guidance/tenant-onboarding').catch(() => () => null), { ssr: false });
+    82→const TenantAIAssistant = dynamic(() => import('@/components/stayease/guidance/tenant-ai-assistant').catch(() => () => null), { ssr: false });
+    83→const OwnerSetupWizard = dynamic(() => import('@/components/stayease/owner/setup-wizard').catch(() => () => null), { ssr: false });
+    84→const TenantHome = dynamic(() => import('@/components/stayease/tenant/tenant-home').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    85→const TenantExplore = dynamic(() => import('@/components/stayease/tenant/tenant-explore').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    86→const TenantSupport = dynamic(() => import('@/components/stayease/tenant/tenant-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    87→const PGDirectoryDetail = dynamic(() => import('@/components/stayease/tenant/pg-directory-detail').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    88→const FeedbackPage = dynamic(() => import('@/components/stayease/tenant/feedback-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    89→const PollsPage = dynamic(() => import('@/components/stayease/tenant/polls-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    90→const TenantUserGuide = dynamic(() => import('@/components/stayease/guidance/tenant-user-guide').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    91→const DatabaseSetupV2 = dynamic(() => import('@/components/stayease/setup/database-setup-v2').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+    92→
+    93→// Navigation
+    94→const PUBLIC_NAV = [
+    95→  { view: 'LANDING' as const, label: 'Home', icon: Home },
+    96→  { view: 'PG_LISTING' as const, label: 'Explore PGs', icon: Search },
+    97→  { view: 'PRICING' as const, label: 'Pricing', icon: IndianRupee },
+    98→  { view: 'COMMUNITY' as const, label: 'Community', icon: UsersRound },
+    99→];
+   100→const TENANT_NAV = [
+   101→  { view: 'TENANT_HOME' as const, label: 'Home', icon: Home },
+   102→  { view: 'TENANT_EXPLORE' as const, label: 'Explore', icon: Search },
+   103→  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: Building2 },
+   104→  { view: 'TENANT_SUPPORT' as const, label: 'Support', icon: MessageSquare },
+   105→  { view: 'TENANT_PROFILE' as const, label: 'Profile', icon: User },
+   106→];
+   107→const TENANT_MOBILE_NAV = [
+   108→  { view: 'TENANT_HOME' as const, label: 'Home', icon: Home },
+   109→  { view: 'TENANT_EXPLORE' as const, label: 'Explore', icon: Search },
+   110→  { view: 'TENANT_MY_STAY' as const, label: 'My Stay', icon: Building2 },
+   111→  { view: 'TENANT_SUPPORT' as const, label: 'Support', icon: MessageSquare },
+   112→  { view: 'TENANT_PROFILE' as const, label: 'Profile', icon: User },
+   113→];
+   114→const OWNER_NAV = [
+   115→  { view: 'OWNER_DASHBOARD' as const, label: 'Dashboard', icon: LayoutDashboard },
+   116→  { view: 'OWNER_PGS' as const, label: 'My PGs', icon: Building2 },
+   117→  { view: 'OWNER_TENANTS' as const, label: 'Tenants', icon: Users },
+   118→  { view: 'OWNER_RENT' as const, label: 'Rent', icon: Wallet },
+   119→  { view: 'OWNER_ROOMS' as const, label: 'Rooms', icon: BedDouble },
+   120→  { view: 'OWNER_COMPLAINTS' as const, label: 'Complaints', icon: AlertTriangle },
+   121→  { view: 'OWNER_QR' as const, label: 'QR Code', icon: QrCode },
+   122→  { view: 'OWNER_VENDORS' as const, label: 'Vendors', icon: Wrench },
+   123→  { view: 'OWNER_WORKERS' as const, label: 'Staff', icon: HardHat },
+   124→  { view: 'OWNER_SUPPORT' as const, label: 'Support', icon: MessageSquare },
+   125→];
+   126→const OWNER_MOBILE_NAV = [
+   127→  { view: 'OWNER_DASHBOARD' as const, label: 'Dashboard', icon: LayoutDashboard },
+   128→  { view: 'OWNER_PGS' as const, label: 'PGs', icon: Building2 },
+   129→  { view: 'OWNER_RENT' as const, label: 'Rent', icon: Wallet },
+   130→  { view: 'OWNER_COMPLAINTS' as const, label: 'Alerts', icon: AlertTriangle },
+   131→];
+   132→
+   133→const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
+   134→
+   135→/**
+   136→ * Deep-link intent captured ONCE at module load — BEFORE the bootstrap effect
+   137→ * rehydrates the persisted store and rewrites the URL query (fixes: opening
+   138→ * /?view=TENANT_HOME while a stale session exists landed on the old view
+   139→ * because the deep-link effect re-read the already-overwritten URL).
+   140→ */
+   141→const INITIAL_VIEW_PARAM: string | null =
+   142→  typeof window !== 'undefined'
+   143→    ? new URLSearchParams(window.location.search).get('view')
+   144→    : null;
+   145→
+   146→const DEEPLINK_VIEWS = new Set([
+   147→  'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
+   148→  'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
+   149→  'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
+   150→  'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
+   151→] as AppView[]);
+   152→// NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
+   153→const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
+   154→const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
+   155→
+   156→function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
+   157→  const { currentView, setCurrentView } = useAppStore();
+   158→  return (
+   159→    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-background/98 backdrop-blur-xl border-t border-border/30 md:hidden shadow-[0_-1px_12px_rgba(0,0,0,0.06)]">
+   160→      <div className="flex items-center justify-around py-1 pb-[max(0.75rem,env(safe-area-inset-bottom))] max-w-lg mx-auto">
+   161→        {items.map((item) => {
+   162→          const isActive = currentView === item.view;
+   163→          return (
+   164→            <motion.button
+   165→              key={item.view}
+   166→              onClick={() => setCurrentView(item.view)}
+   167→              whileTap={{ scale: 0.9 }}
+   168→              transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+   169→              className="relative flex flex-col items-center gap-0.5 min-w-[64px] py-1.5 transition-all duration-200"
+   170→            >
+   171→              {/* MD3 Active indicator pill with animation */}
+   172→              <motion.div
+   173→                layout
+   174→                className="flex items-center justify-center rounded-2xl transition-colors duration-300"
+   175→                animate={{
+   176→                  width: isActive ? 64 : 48,
+   177→                  height: 32,
+   178→                  backgroundColor: isActive ? 'rgba(14, 116, 144, 0.12)' : 'rgba(0, 0, 0, 0)',
+   179→                }}
+   180→                transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+   181→              >
+   182→                <motion.div
+   183→                  animate={{ scale: isActive ? 1.1 : 1 }}
+   184→                  transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+   185→                >
+   186→                  <item.icon className={`size-[22px] transition-colors duration-200 ${
+   187→                    isActive ? 'text-brand-teal' : 'text-muted-foreground'
+   188→                  }`} strokeWidth={isActive ? 2.2 : 1.8} />
+   189→                </motion.div>
+   190→              </motion.div>
+   191→              <motion.span
+   192→                animate={{ opacity: isActive ? 1 : 0.6 }}
+   193→                className={`text-[10px] font-medium transition-colors duration-200 ${
+   194→                  isActive ? 'text-brand-teal' : 'text-muted-foreground'
+   195→                }`}
+   196→              >
+   197→                {item.label}
+   198→              </motion.span>
+   199→            </motion.button>
+   200→          );
+   201→        })}
+   202→      </div>
+   203→    </nav>
+   204→  );
+   205→}
+   206→
+   207→function TopHeader() {
+   208→  const { currentView, setCurrentView, currentUser, isMobileMenuOpen, setMobileMenuOpen, currentRole, isLoggedIn, logout } = useAppStore();
+   209→  const navItems = !isLoggedIn ? PUBLIC_NAV : currentRole === 'OWNER' ? OWNER_NAV : currentRole === 'ADMIN' ? [] : TENANT_NAV;
+   210→  if (HIDE_HEADER_VIEWS.has(currentView)) return null;
+   211→
+   212→  return (
+   213→    <header className="sticky top-0 z-40 bg-background border-b border-gold/20">
+   214→      <div className="max-w-7xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
+   215→        <button onClick={() => setCurrentView('LANDING')} className="flex items-center gap-2 group">
+   216→          <div className="size-8 bg-gradient-to-br from-brand-deep to-brand-teal rounded-lg flex items-center justify-center shadow-sm">
+   217→            <Building2 className="size-4 text-white" />
+   218→          </div>
+   219→          <span className="font-bold text-lg text-foreground hidden sm:block">Stay<span className="text-brand-teal">Eg</span></span>
+   220→        </button>
+   221→        <nav className="hidden md:flex items-center gap-1">
+   222→          {navItems.map((item) => (
+   223→            <button key={item.view} onClick={() => setCurrentView(item.view)}
+   224→              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
+   225→              <item.icon className="size-4" />{item.label}
+   226→            </button>
+   227→          ))}
+   228→        </nav>
+   229→        <div className="flex items-center gap-1">
+   230→          {isLoggedIn ? (
+   231→            <>
+   232→              <div className="hidden sm:flex"><NotificationsPanel /></div>
+   233→              <button onClick={() => setCurrentView('PROFILE')}>
+   234→                <Avatar className="size-8 cursor-pointer">
+   235→                  <AvatarImage src={currentUser?.avatar} alt={currentUser?.name} />
+   236→                  <AvatarFallback className="bg-brand-teal/10 text-brand-teal text-xs font-semibold">{currentUser?.name?.charAt(0).toUpperCase() || 'U'}</AvatarFallback>
+   237→                </Avatar>
+   238→              </button>
+   239→              <Button variant="ghost" size="icon" className="hidden sm:flex" onClick={logout}><LogOut className="size-4 text-muted-foreground" /></Button>
+   240→            </>
+   241→          ) : (
+   242→            <>
+   243→              <Button variant="ghost" onClick={() => setCurrentView('LOGIN')} className="text-foreground hover:text-brand-teal hidden sm:flex"><LogIn className="size-4 mr-1.5" />Login</Button>
+   244→              <Button onClick={() => setCurrentView('SIGNUP')} className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white shadow-sm">Sign Up<ChevronRight className="size-3.5 ml-1" /></Button>
+   245→            </>
+   246→          )}
+   247→          <Sheet open={isMobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+   248→            <SheetTrigger asChild><Button variant="ghost" size="icon" className="md:hidden"><Menu className="size-5" /></Button></SheetTrigger>
+   249→            <SheetContent side="right" className="w-72">
+   250→              <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
+   251→              <div className="mt-6 space-y-2">
+   252→                {isLoggedIn ? (
+   253→                  <>
+   254→                    <div className="flex items-center gap-3 mb-6 px-2">
+   255→                      <Avatar className="size-10"><AvatarFallback className="bg-brand-teal/10 text-brand-teal font-semibold">{currentUser?.name?.charAt(0).toUpperCase() || 'U'}</AvatarFallback></Avatar>
+   256→                      <div className="flex-1 min-w-0">
+   257→                        <div className="font-semibold text-sm truncate text-foreground">{currentUser?.name || 'Guest'}</div>
+   258→                        <div className="text-xs text-muted-foreground truncate">{currentUser?.email || ''}</div>
+   259→                      </div>
+   260→                    </div>
+   261→                    <button onClick={() => { setCurrentView('PROFILE'); setMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors bg-brand-teal/10 text-brand-teal"><User className="size-5" />My Profile</button>
+   262→                    <Separator className="my-2" />
+   263→                  </>
+   264→                ) : (
+   265→                  <div className="mb-4 space-y-2">
+   266→                    <Button onClick={() => { setCurrentView('LOGIN'); setMobileMenuOpen(false); }} className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white"><LogIn className="size-4 mr-2" />Login / Sign Up</Button>
+   267→                    <Separator className="my-2" />
+   268→                  </div>
+   269→                )}
+   270→                {navItems.map((item) => (
+   271→                  <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+   272→                    <item.icon className="size-5" />{item.label}
+   273→                  </button>
+   274→                ))}
+   275→                {isLoggedIn && (<><Separator className="my-2" /><button onClick={() => { logout(); setMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-destructive hover:bg-destructive/10"><LogOut className="size-5" />Logout</button></>)}
+   276→                <Separator className="my-2" />
+   277→                <div className="px-3 space-y-1">
+   278→                  {[['ABOUT','About StayEg'],['HOW_IT_WORKS','How It Works'],['CONTACT','Contact Us'],['HELP','Help & Support'],['TERMS','Terms of Service'],['PRIVACY','Privacy Policy'],['SAFE_USE','Safe Use Guidelines'],['REFUND_POLICY','Refund Policy']].map(([v,l]) => (
+   279→                    <button key={v} onClick={() => { setCurrentView(v as AppView); setMobileMenuOpen(false); }} className="block text-xs text-muted-foreground hover:text-foreground">{l}</button>
+   280→                  ))}
+   281→                </div>
+   282→              </div>
+   283→            </SheetContent>
+   284→          </Sheet>
+   285→        </div>
+   286→      </div>
+   287→    </header>
+   288→  );
+   289→}
+   290→
+   291→function MainContent() {
+   292→  const { currentView, currentRole, setCurrentView, isLoggedIn } = useAppStore();
+   293→  const bookingModalOpen = currentView === 'BOOKING';
+   294→
+   295→  const renderView = () => {
+   296→    if (currentView === 'LOGIN') return <LoginPage />;
+   297→    if (currentView === 'SIGNUP') return <SignupPage />;
+   298→    if (currentView === 'FORGOT_PASSWORD') return <ForgotPasswordPage />;
+   299→    if (currentView === 'DATABASE_SETUP_V2') return <DatabaseSetupV2 />;
+   300→
+   301→    if (currentRole === 'TENANT' || currentRole === 'VENDOR') {
+   302→      switch (currentView) {
+   303→        case 'TENANT_HOME': return <TenantHome />;
+   304→        case 'TENANT_EXPLORE': return <TenantExplore />;
+   305→        case 'TENANT_MY_STAY': return <TenantMyStay />;
+   306→        case 'TENANT_SUPPORT': return <TenantSupport />;
+   307→        case 'TENANT_GUIDE': return <TenantUserGuide />;
+   308→        case 'TENANT_PROFILE': return <TenantProfile />;
+   309→        case 'PG_DETAIL': return <PGDetail />;
+   310→        case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+   311→        case 'FEEDBACK': return <FeedbackPage />;
+   312→        case 'POLLS': return <PollsPage />;
+   313→        case 'BOOKING': return null;
+   314→        case 'COMMUNITY': return <CommunityPage />;
+   315→      }
+   316→    }
+   317→
+   318→    if (currentView === 'PRICING') return <PricingPage />;
+   319→    if (currentView === 'OWNER_CLAIM') return <OwnerClaimPage />;
+   320→    if (currentView === 'TERMS') return <TermsPage />;
+   321→    if (currentView === 'PRIVACY') return <PrivacyPage />;
+   322→    if (currentView === 'SAFE_USE') return <SafeUsePage />;
+   323→    if (currentView === 'ABOUT') return <AboutPage />;
+   324→    if (currentView === 'HELP') return <HelpPage />;
+   325→    if (currentView === 'HOW_IT_WORKS') return <HowItWorksPage />;
+   326→    if (currentView === 'CONTACT') return <ContactPage />;
+   327→    if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
+   328→
+   329→    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+   330→
+   331→    if (!isLoggedIn && PROTECTED.has(currentView)) {
+   332→      return (
+   333→        <div className="min-h-[60vh] flex flex-col items-center justify-center px-4 text-center">
+   334→          <div className="size-16 rounded-full bg-brand-teal/10 flex items-center justify-center mb-4"><LogIn className="size-8 text-brand-teal" /></div>
+   335→          <h2 className="text-xl font-bold text-foreground mb-2">Login Required</h2>
+   336→          <p className="text-sm text-muted-foreground max-w-md mb-6">Please sign in to access this feature.</p>
+   337→          <div className="flex gap-3">
+   338→            <Button variant="outline" onClick={() => setCurrentView('LANDING')}>Back to Home</Button>
+   339→            <Button onClick={() => setCurrentView('LOGIN')} className="bg-gradient-to-r from-brand-deep to-brand-teal text-white">Sign In</Button>
+   340→          </div>
+   341→        </div>
+   342→      );
+   343→    }
+   344→
+   345→    if (currentRole === 'OWNER') {
+   346→      switch (currentView) {
+   347→        case 'OWNER_DASHBOARD': return <OwnerDashboard />;
+   348→        case 'OWNER_PGS': return <PGManagement />;
+   349→        case 'OWNER_ROOMS': return <RoomManagement />;
+   350→        case 'OWNER_TENANTS': return <TenantManagement />;
+   351→        case 'OWNER_RENT': return <RentManagement />;
+   352→        case 'OWNER_VENDORS': return <VendorManagement />;
+   353→        case 'OWNER_WORKERS': return <WorkerManagement />;
+   354→        case 'OWNER_COMPLAINTS': return <ComplaintManagement />;
+   355→        case 'OWNER_QR': return <QROnboarding />;
+   356→        case 'OWNER_SUPPORT': return <OwnerContactSupport />;
+   357→        // Owners can browse the public surfaces too (footer links, discovery)
+   358→        case 'LANDING': return <HeroSection />;
+   359→        case 'PG_LISTING': return <PGListing />;
+   360→        case 'PG_DETAIL': return <PGDetail />;
+   361→        case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+   362→        case 'COMMUNITY': return <CommunityPage />;
+   363→        case 'FEEDBACK': return <FeedbackPage />;
+   364→        case 'POLLS': return <PollsPage />;
+   365→        default: return <OwnerDashboard />;
+   366→      }
+   367→    }
+   368→    if (currentRole === 'ADMIN') return <AdminDashboard />;
+   369→
+   370→    if (currentRole === 'VENDOR') {
+   371→      return (
+   372→        <div className="min-h-[60vh] flex flex-col items-center justify-center px-4 text-center">
+   373→          <div className="size-16 rounded-full bg-brand-sage/15 flex items-center justify-center mb-4"><Wrench className="size-8 text-brand-sage" /></div>
+   374→          <h2 className="text-xl font-bold text-foreground mb-2">Vendor Portal Coming Soon</h2>
+   375→          <p className="text-sm text-muted-foreground max-w-md mb-6">The vendor dashboard is under construction.</p>
+   376→          <button onClick={() => setCurrentView('LANDING')} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal text-white text-sm font-medium">Back to Home</button>
+   377→        </div>
+   378→      );
+   379→    }
+   380→
+   381→    switch (currentView) {
+   382→      case 'LANDING': return <HeroSection />;
+   383→      case 'PG_LISTING': return <PGListing />;
+   384→      case 'PG_DETAIL': return <PGDetail />;
+   385→      case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
+   386→      case 'FEEDBACK': return <FeedbackPage />;
+   387→      case 'POLLS': return <PollsPage />;
+   388→      case 'MY_STAY': return <TenantMyStay />;
+   389→      case 'MY_BOOKINGS': return <MyBookings />;
+   390→      case 'PAYMENTS': return <PaymentSection />;
+   391→      case 'COMPLAINTS': return <ComplaintSection />;
+   392→      case 'NEARBY': return <NearbyServices />;
+   393→      case 'COMMUNITY': return <CommunityPage />;
+   394→      case 'PROFILE': return currentRole === 'TENANT' ? <TenantProfile /> : <ProfilePage />;
+   395→      default: return <HeroSection />;
+   396→    }
+   397→  };
+   398→
+   399→  return (
+   400→    <>
+   401→      {renderView()}
+   402→      <BookingModal open={bookingModalOpen} onOpenChange={() => { useAppStore.getState().setCurrentView('PG_DETAIL'); }} />
+   403→      {currentRole === 'OWNER' && <AIAssistant />}
+   404→      {currentRole === 'TENANT' && <TenantAIAssistant />}
+   405→    </>
+   406→  );
+   407→}
+   408→
+   409→export default function StayeGApp() {
+   410→  const { currentView, currentRole, isLoggedIn, logout, setCurrentView, replaceView } = useAppStore();
+   411→  const [showOwnerGuide, setShowOwnerGuide] = useState(false);
+   412→  const [showSetupWizard, setShowSetupWizard] = useState(false);
+   413→  const [hydrated, setHydrated] = useState(false);
+   414→
+   415→  // Determine if we should use the mobile tenant app shell
+   416→  const isTenantApp = isLoggedIn && currentRole === 'TENANT';
+   417→
+   418→  // Bootstrap: rehydrate the persisted store AFTER mount (skipHydration) so the
+   419→  // first client render matches SSR, then sync the browser history marker.
+   420→  // setHydrated runs in a timeout callback (external-system subscription style).
+   421→  useEffect(() => {
+   422→    try { useAppStore.persist.rehydrate(); } catch { /* noop */ }
+   423→    try {
+   424→      const v = useAppStore.getState().currentView;
+   425→      window.history.replaceState(
+   426→        { stayegView: v },
+   427→        '',
+   428→        `${window.location.pathname}?view=${encodeURIComponent(v)}`
+   429→      );
+   430→    } catch { /* noop */ }
+   431→    const t = setTimeout(() => setHydrated(true), 0);
+   432→    return () => clearTimeout(t);
+   433→  }, []);
+   434→
+   435→  // Browser/Android back button support: the SPA pushes a history entry for every
+   436→  // view change (see store.setCurrentView). On popstate we apply the previous view
+   437→  // WITHOUT pushing a new entry so the browser stack and the in-app stack stay in sync.
+   438→  useEffect(() => {
+   439→    const onPopState = (e: PopStateEvent) => {
+   440→      const view = (e.state?.stayegView as AppView | undefined) || 'LANDING';
+   441→      useAppStore.getState().popToView(view);
+   442→      if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+   443→    };
+   444→    window.addEventListener('popstate', onPopState);
+   445→    return () => window.removeEventListener('popstate', onPopState);
+   446→  }, []);
+   447→
+   448→  // Journey telemetry: every view change lands in user_activity_telemetry
+   449→  // (guests are tracked with a stable visitor id; users are resolved from JWT).
+   450→  useEffect(() => {
+   451→    if (!hydrated) return;
+   452→    try {
+   453→      trackActivity({
+   454→        actionType: currentView === 'TENANT_EXPLORE' ? 'SEARCH_PGS' : 'PAGE_VIEW',
+   455→        screenName: String(currentView),
+   456→      });
+   457→    } catch { /* never block navigation */ }
+   458→  }, [currentView, hydrated]);
+   459→
+   460→  // Auto-logout on JWT token expiry (401 responses from API)
+   461→  useEffect(() => {
+   462→    const handleAuthExpired = () => {
+   463→      logout();
+   464→    };
+   465→    window.addEventListener('stayeg:auth-expired', handleAuthExpired);
+   466→    return () => window.removeEventListener('stayeg:auth-expired', handleAuthExpired);
+   467→  }, [logout]);
+   468→
+   469→  // Deep-link support: /?view=TENANT_EXPLORE (used by PWA shortcuts & shared links)
+   470→  // Reads the INITIAL param captured at module load — not the live URL, which the
+   471→  // bootstrap effect rewrites after rehydration (race fixed).
+   472→  useEffect(() => {
+   473→    if (typeof window === 'undefined') return;
+   474→    const requested = INITIAL_VIEW_PARAM;
+   475→    if (!requested || !DEEPLINK_VIEWS.has(requested as AppView)) return;
+   476→    const current = useAppStore.getState().currentView;
+   477→    if (current !== requested) {
+   478→      // Replace (not push) so a deep-link open doesn't create a junk back entry
+   479→      replaceView(requested as AppView);
+   480→    }
+   481→    // Clean the URL so refresh/back behaviour stays predictable
+   482→    window.history.replaceState(
+   483→      { stayegView: requested },
+   484→      '',
+   485→      `${window.location.pathname}?view=${encodeURIComponent(requested)}`
+   486→    );
+   487→  }, [replaceView]);
+   488→
+   489→  // Check token validity on mount — if token missing/expired, logout immediately
+   490→  // (Skip for demo mode where no JWT token is stored)
+   491→  useEffect(() => {
+   492→    if (isLoggedIn && typeof window !== 'undefined') {
+   493→      const token = localStorage.getItem('stayeg-jwt-token');
+   494→      const isDemoMode = localStorage.getItem('stayeg-demo-mode') === 'true';
+   495→      if (!token && !isDemoMode) {
+   496→        // No token and not demo mode — stale session, logout
+   497→        logout();
+   498→        return;
+   499→      }
+   500→      if (!token && isDemoMode) {
+   501→        // Demo mode — no token needed, skip check
+   502→        return;
+   503→      }
+   504→      // Check if token is expired (client-safe base64 decode)
+   505→      try {
+   506→        const parts = token!.split('.');
+   507→        if (parts.length === 3) {
+   508→          const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+   509→          const payload = JSON.parse(atob(b64));
+   510→          if (payload.exp && Date.now() / 1000 > payload.exp) {
+   511→            // Token expired — clear and logout
+   512→            localStorage.removeItem('stayeg-jwt-token');
+   513→            localStorage.removeItem('stayeg-demo-mode');
+   514→            logout();
+   515→          }
+   516→        }
+   517→      } catch {
+   518→        // Token parse error — logout to be safe
+   519→        localStorage.removeItem('stayeg-jwt-token');
+   520→        localStorage.removeItem('stayeg-demo-mode');
+   521→        logout();
+   522→      }
+   523→    }
+   524→  }, [isLoggedIn, logout]);
+   525→
+   526→  useEffect(() => {
+   527→    // Owner guide shows only AFTER the setup wizard has been completed or
+   528→    // dismissed — otherwise both dialogs stack on top of each other on first login.
+   529→    if (
+   530→      isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' &&
+   531→      !showSetupWizard &&
+   532→      localStorage.getItem('stayeg_owner_setup_done') &&
+   533→      !localStorage.getItem('stayeg_owner_guide_seen')
+   534→    ) {
+   535→      localStorage.setItem('stayeg_owner_guide_seen', '1');
+   536→      const t = setTimeout(() => setShowOwnerGuide(true), 100);
+   537→      return () => clearTimeout(t);
+   538→    }
+   539→  }, [isLoggedIn, currentRole, currentView, showSetupWizard]);
+   540→
+   541→  useEffect(() => {
+   542→    if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_setup_done')) {
+   543→      const t = setTimeout(() => setShowSetupWizard(true), 500);
+   544→      return () => clearTimeout(t);
+   545→    }
+   546→  }, [isLoggedIn, currentRole, currentView]);
+   547→
+   548→  const mobileNav = !isLoggedIn ? [] : currentRole === 'OWNER' ? OWNER_MOBILE_NAV : TENANT_MOBILE_NAV;
+   549→
+   550→  // Pre-hydration gate: server and first client render produce the SAME shell
+   551→  // (store rehydrates only after mount), guaranteeing zero hydration mismatch.
+   552→  if (!hydrated) {
+   553→    return (
+   554→      <div className="min-h-[100dvh] flex items-center justify-center bg-background" aria-busy="true">
+   555→        <div className="flex flex-col items-center gap-3">
+   556→          <div className="size-12 rounded-2xl bg-gradient-to-br from-brand-deep to-brand-teal animate-pulse" />
+   557→          <div className="h-3 w-28 rounded-full bg-muted animate-pulse" />
+   558→        </div>
+   559→      </div>
+   560→    );
+   561→  }
+   562→
+   563→  // ── Tenant Mobile App Shell (Android-like) ──
+   564→  if (isTenantApp && !HIDE_HEADER_VIEWS.has(currentView)) {
+   565→    return (
+   566→      <div className="min-h-[100dvh] flex flex-col bg-background pb-safe">
+   567→        <TenantAppShell viewKey={currentView}>
+   568→          <TopHeader />
+   569→          <main className="flex-1 pb-20 md:pb-0">
+   570→            <MainContent />
+   571→          </main>
+   572→        </TenantAppShell>
+   573→        {isLoggedIn && !HIDE_MOBILE_NAV_VIEWS.has(currentView) && <MobileNav items={mobileNav} />}
+   574→        {/* Tenant onboarding walkthrough — only for signed-in tenants, never guests.
+   575→            Remounts on auth change so it shows right after the first login. */}
+   576→        <TenantOnboarding key={`onb-shell-${isLoggedIn}-${currentRole}`} />
+   577→      </div>
+   578→    );
+   579→  }
+   580→
+   581→  // ── Default Layout (Owner, Vendor, Admin, Public) ──
+   582→  return (
+   583→    <div className="min-h-screen flex flex-col bg-background pb-safe">
+   584→      <TopHeader />
+   585→      <main className="flex-1 pb-20 md:pb-0">
+   586→        <MainContent />
+   587→      </main>
+   588→      {FOOTER_VIEWS.has(currentView) && <SiteFooter />}
+   589→      {isLoggedIn && !HIDE_MOBILE_NAV_VIEWS.has(currentView) && <MobileNav items={mobileNav} />}
+   590→      <OwnerGuide open={showOwnerGuide} onClose={() => setShowOwnerGuide(false)} />
+   591→      {/* Onboarding shows for signed-in tenants on the default layout too */}
+   592→      {isTenantApp && <TenantOnboarding key={`onb-default-${isLoggedIn}-${currentRole}`} />}
+   593→      <OwnerSetupWizard
+   594→        open={showSetupWizard}
+   595→        onClose={() => {
+   596→          // Mark as done so the wizard doesn't re-open on every dashboard visit
+   597→          // and the owner guide can show next (sequenced, not stacked).
+   598→          try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }
+   599→          setShowSetupWizard(false);
+   600→        }}
+   601→      />
+   602→    </div>
+   603→  );
+   604→}
+   605→

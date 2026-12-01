@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 
 const CATEGORIES = [
@@ -52,7 +52,7 @@ export default function FeedbackPage() {
   }, [currentUser]);
 
   const loadMine = useCallback(async () => {
-    if (!isLoggedIn || isDemoMode()) return;
+    if (!isLoggedIn) return;
     try {
       const res = await authFetch('/api/app-feedback');
       if (res.ok) {
@@ -160,7 +160,7 @@ export default function FeedbackPage() {
       </div>
 
       {/* My submissions */}
-      {isLoggedIn && !isDemoMode() && (
+      {isLoggedIn && (
         <div className="rounded-2xl border border-border/60 bg-card p-4 md:p-6">
           <h2 className="text-sm font-semibold mb-3">Your previous responses</h2>
           {myFeedback === null ? (
