@@ -4,18 +4,17 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
 import {
-  MessageSquare, Phone, AlertTriangle, Clock, CheckCircle2,
-  Wrench, ChevronDown, ChevronUp, Plus, Send, HelpCircle,
-  BookOpen, Headphones, X, Loader2, ShieldCheck, Eye,
-  FileText, Home, Siren, LifeBuoy,
+  MessageSquare, AlertTriangle, Clock, CheckCircle2,
+  Wrench, Plus, Send, HelpCircle,
+  BookOpen, Headphones, Loader2, ShieldCheck, Eye,
+  FileText, Home, Siren,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Accordion, AccordionContent, AccordionItem, AccordionTrigger,
@@ -27,8 +26,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { useAppStore } from '@/store/use-app-store';
-import { isDemoMode } from '@/lib/api-client';
-import { getDemoComplaints, getDemoBookings } from '@/lib/demo-data';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { staggerContainer, staggerItem, fadeIn, slideUp } from '@/lib/animations';
 import type { ComplaintCategory, ComplaintPriority } from '@/lib/types';
@@ -90,9 +88,9 @@ export default function TenantSupport() {
   const { currentUser } = useAppStore();
   const [loading, setLoading] = useState(true);
   const [complaints, setComplaints] = useState<any[]>([]);
+  const [activePg, setActivePg] = useState<{ id: string; name: string } | null>(null);
   const [complaintDialogOpen, setComplaintDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const demo = isDemoMode();
 
   // Complaint form state
   const [formTitle, setFormTitle] = useState('');
@@ -100,46 +98,76 @@ export default function TenantSupport() {
   const [formCategory, setFormCategory] = useState<ComplaintCategory>('MAINTENANCE');
   const [formPriority, setFormPriority] = useState<ComplaintPriority>('MEDIUM');
 
-  // Load data
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (demo) {
-        const userId = currentUser?.id || 'tenant-1';
-        const data = getDemoComplaints({ userId });
-        setComplaints(data);
-      }
+  // Load real complaints + the tenant's active PG (for filing new complaints)
+  const loadComplaints = useCallback(async () => {
+    if (!currentUser?.id) {
       setLoading(false);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [demo, currentUser?.id]);
+      return;
+    }
+    try {
+      const res = await authFetch('/api/complaints');
+      const data = res.ok ? await res.json() : [];
+      setComplaints(Array.isArray(data) ? data : []);
 
-  const handleSubmitComplaint = useCallback(() => {
+      const bres = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+      const bookings = bres.ok ? await bres.json() : [];
+      const active = Array.isArray(bookings)
+        ? bookings.find((b: any) => ['ACTIVE', 'CONFIRMED'].includes(b.status))
+        : null;
+      setActivePg(active?.pg ? { id: active.pg.id || active.pg_id, name: active.pg.name } : null);
+    } catch {
+      setComplaints([]);
+      setActivePg(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser?.id]);
+
+  useEffect(() => {
+    loadComplaints();
+  }, [loadComplaints]);
+
+  const handleSubmitComplaint = useCallback(async () => {
     if (!formTitle.trim()) {
       toast.error('Please enter a title for your complaint');
       return;
     }
+    if (!activePg) {
+      toast.error('Complaints are linked to your PG stay — check into a PG first, or email support@stayeg.in');
+      return;
+    }
     setSubmitting(true);
-    setTimeout(() => {
-      const newComplaint = {
-        id: `complaint-new-${Date.now()}`,
-        title: formTitle,
-        description: formDesc,
-        category: formCategory,
-        priority: formPriority,
-        status: 'OPEN',
-        created_at: new Date().toISOString(),
-        user: { id: currentUser?.id, name: currentUser?.name, avatar: currentUser?.avatar },
-      };
-      setComplaints((prev) => [newComplaint, ...prev]);
-      setFormTitle('');
-      setFormDesc('');
-      setFormCategory('MAINTENANCE');
-      setFormPriority('MEDIUM');
+    try {
+      const res = await authFetch('/api/complaints', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser?.id,
+          pgId: activePg.id,
+          title: formTitle.trim(),
+          description: formDesc.trim(),
+          category: formCategory,
+          priority: formPriority,
+        }),
+      });
+      if (res.ok) {
+        setFormTitle('');
+        setFormDesc('');
+        setFormCategory('MAINTENANCE');
+        setFormPriority('MEDIUM');
+        setComplaintDialogOpen(false);
+        toast.success('Complaint submitted — your PG will be notified.');
+        await loadComplaints();
+      } else {
+        const err = await res.json().catch(() => null);
+        toast.error(err?.error || 'Failed to submit complaint. Please try again.');
+      }
+    } catch {
+      toast.error('Network error — please try again.');
+    } finally {
       setSubmitting(false);
-      setComplaintDialogOpen(false);
-      toast.success('Complaint submitted successfully!');
-    }, 1000);
-  }, [formTitle, formDesc, formCategory, formPriority, currentUser]);
+    }
+  }, [formTitle, formDesc, formCategory, formPriority, currentUser, activePg, loadComplaints]);
 
   // ---------------------------------------------------------------------------
   // Render: Loading
@@ -298,28 +326,26 @@ export default function TenantSupport() {
               <h3 className="text-sm font-bold text-foreground">Emergency Contacts</h3>
             </div>
             <div className="space-y-2.5">
-              {[
-                { name: 'PG Manager', phone: '+91 98765 43210', icon: Home },
-                { name: 'Security Guard', phone: '+91 98765 43211', icon: ShieldCheck },
-                { name: 'StayEg Helpline', phone: '1800-123-4567', icon: Headphones },
-              ].map((contact) => (
-                <div key={contact.name} className="flex items-center gap-3 p-2.5 rounded-xl bg-red-50/50">
+              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-red-50/50">
+                <div className="size-8 rounded-lg bg-red-100 flex items-center justify-center shrink-0">
+                  <Headphones className="size-3.5 text-red-600" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-semibold text-foreground">StayEg Support</p>
+                  <p className="text-[11px] text-muted-foreground">support@stayeg.in — we reply within 24 hours</p>
+                </div>
+              </div>
+              {activePg && (
+                <div className="flex items-center gap-3 p-2.5 rounded-xl bg-red-50/50">
                   <div className="size-8 rounded-lg bg-red-100 flex items-center justify-center shrink-0">
-                    <contact.icon className="size-3.5 text-red-600" />
+                    <Home className="size-3.5 text-red-600" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground">{contact.name}</p>
-                    <p className="text-[11px] text-muted-foreground">{contact.phone}</p>
+                    <p className="text-xs font-semibold text-foreground">Your PG: {activePg.name}</p>
+                    <p className="text-[11px] text-muted-foreground">Raise a complaint above — the PG is notified instantly</p>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 text-[10px] text-red-600 border-red-200 hover:bg-red-50 rounded-lg px-2"
-                  >
-                    <Phone className="size-3 mr-0.5" /> Call
-                  </Button>
                 </div>
-              ))}
+              )}
             </div>
           </CardContent>
         </Card>

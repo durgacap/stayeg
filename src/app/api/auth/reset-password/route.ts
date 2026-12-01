@@ -15,7 +15,7 @@ import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/jwt';
 import { normalizeEmail, verifyEmailOTP } from '@/lib/otp-pool';
-import { verifyRecoveryOTP, verifyAuthOTP, findAuthUserByEmail, changeAuthPassword, saveUserCredentials } from '@/lib/supabase-auth';
+import { verifyRecoveryOTP, verifyAuthOTP, findAuthUserByEmail, changeAuthPassword, saveUserCredentials, setAuthPassword } from '@/lib/supabase-auth';
 
 function passwordProblem(newPassword: string): string | null {
   if (!newPassword || newPassword.length < 8) {
@@ -62,10 +62,33 @@ export async function POST(request: NextRequest) {
       // Find the auth account and set the new password for REAL
       const authUser = await findAuthUserByEmail(email);
       if (!authUser) {
-        return NextResponse.json(
-          { error: 'No password account found for this email. Please sign up first.' },
-          { status: 404 }
-        );
+        // Claim-created owners (fast-track PG claim) have no GoTrue auth
+        // account. The verified reset code proves inbox control, so provision
+        // the auth account here instead of dead-ending the reset flow.
+        const { data: appUser } = await supabase
+          .from('users')
+          .select('id')
+          .eq('email', email)
+          .limit(1);
+        if (!appUser?.[0]) {
+          return NextResponse.json(
+            { error: 'No account found for this email. Please sign up first.' },
+            { status: 404 }
+          );
+        }
+        const provisioned = await setAuthPassword(email, newPassword);
+        if (!provisioned.ok) {
+          return NextResponse.json(
+            { error: 'Could not reset the password right now. Please try again.' },
+            { status: 500 }
+          );
+        }
+        const { saveUserCredentials } = await import('@/lib/supabase-auth');
+        await saveUserCredentials(appUser[0].id, { authUserId: provisioned.data.authUserId, email }).catch(() => null);
+        return NextResponse.json({
+          success: true,
+          message: 'Password has been set successfully. You can now log in with your User ID and new password.',
+        });
       }
 
       const upd = await changeAuthPassword(authUser.id, newPassword);

@@ -384,8 +384,12 @@ export default function PGManagement() {
                           <div className="flex items-center gap-4 mt-3">
                             <div className="flex items-center gap-1">
                               <Star className="size-3.5 fill-amber-400 text-amber-400" />
-                              <span className="text-sm font-medium text-foreground">{pg.rating}</span>
-                              <span className="text-xs text-muted-foreground">({pg.totalReviews})</span>
+                              <span className="text-sm font-medium text-foreground">
+                                {pg.rating != null ? pg.rating : 'New'}
+                              </span>
+                              {pg.totalReviews != null && (
+                                <span className="text-xs text-muted-foreground">({pg.totalReviews})</span>
+                              )}
                             </div>
                             <div className="text-sm font-semibold text-brand-teal">{formatCurrency(pg.price)}/mo</div>
                           </div>
@@ -446,17 +450,21 @@ export default function PGManagement() {
                             className="overflow-hidden"
                           >
                             <div className="mt-3 space-y-2">
-                              {pg.rooms.map((room: { id: string; roomCode: string; roomType: string; floor: number; hasAC: boolean; hasAttachedBath: boolean; beds?: { status: string }[] }) => {
+                              {pg.rooms.map((room: { id: string; roomCode?: string; room_code?: string; roomType?: string; room_type?: string; floor: number; hasAC?: boolean; has_ac?: boolean; hasAttachedBath?: boolean; has_attached_bath?: boolean; beds?: { status: string }[] }) => {
+                                const roomCode = room.roomCode || room.room_code || '—';
+                                const roomType = room.roomType || room.room_type || '';
+                                const hasAC = room.hasAC ?? room.has_ac ?? false;
+                                const hasBath = room.hasAttachedBath ?? room.has_attached_bath ?? false;
                                 const totalBeds = room.beds?.length || 0;
                                 const occupiedBeds = room.beds?.filter(b => b.status === 'OCCUPIED').length || 0;
                                 return (
                                   <div key={room.id} className="flex items-center justify-between p-2.5 bg-muted rounded-lg text-sm">
                                     <div className="flex items-center gap-2 flex-wrap">
-                                      <Badge variant="outline" className="font-mono text-xs">{room.roomCode}</Badge>
-                                      <span className="text-muted-foreground">{room.roomType}</span>
-                                      <span className="text-muted-foreground">F{room.floor}</span>
-                                      {room.hasAC && <span className="text-brand-teal text-xs">AC</span>}
-                                      {room.hasAttachedBath && <span className="text-emerald-600 text-xs">Bath</span>}
+                                      <Badge variant="outline" className="font-mono text-xs">{roomCode}</Badge>
+                                      {roomType && <span className="text-muted-foreground">{roomType}</span>}
+                                      <span className="text-muted-foreground">Floor {room.floor}</span>
+                                      {hasAC && <span className="text-brand-teal text-xs">AC</span>}
+                                      {hasBath && <span className="text-emerald-600 text-xs">Bath</span>}
                                     </div>
                                     <div className="flex items-center gap-1">
                                       <span className="text-muted-foreground">{occupiedBeds}/{totalBeds}</span>

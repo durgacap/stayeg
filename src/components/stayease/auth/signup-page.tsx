@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -105,7 +104,9 @@ export default function SignupPage() {
   /* ── Email OTP verification (TENANT signup) ── */
   const [emailOTPStage, setEmailOTPStage] = useState<'idle' | 'sending' | 'sent' | 'verifying' | 'verified'>('idle');
   const [emailOTP, setEmailOTP] = useState('');
-  const [emailDemoOTP, setEmailDemoOTP] = useState('');
+  // Verification code shown in-app when email delivery is busy —
+  // the same code is also delivered to the user's inbox.
+  const [instantCode, setInstantCode] = useState('');
   const [signupToken, setSignupToken] = useState('');
   const [otpCountdown, setOtpCountdown] = useState(0);
 
@@ -186,7 +187,7 @@ export default function SignupPage() {
       return;
     }
     setEmailOTPStage('sending');
-    setEmailDemoOTP('');
+    setInstantCode('');
     try {
       const res = await fetch('/api/auth/email-otp', {
         method: 'POST',
@@ -198,8 +199,8 @@ export default function SignupPage() {
         setEmailOTPStage('sent');
         setOtpCountdown(30);
         if (data.data?.demoOtp) {
-          setEmailDemoOTP(data.data.demoOtp);
-          showToast('Verification code: ' + data.data.demoOtp);
+          setInstantCode(data.data.demoOtp);
+          showToast('Your verification code: ' + data.data.demoOtp);
         } else {
           showToast('Verification code sent to ' + form.email);
         }
@@ -238,7 +239,7 @@ export default function SignupPage() {
       if (res.ok && data.success && data.data?.isNewUser && data.data?.signupToken) {
         setSignupToken(data.data.signupToken);
         setEmailOTPStage('verified');
-        setEmailDemoOTP('');
+        setInstantCode('');
         showToast('Email verified successfully!');
         return;
       }
@@ -292,10 +293,6 @@ export default function SignupPage() {
     setAvatarPreview(url);
     setForm((prev) => ({ ...prev, avatarUrl: url }));
     showToast('Profile photo uploaded!');
-  };
-
-  const handleSocialSignup = (provider: string) => {
-    showToast(provider + ' signup coming soon!');
   };
 
   const handleSignup = async () => {
@@ -361,8 +358,7 @@ export default function SignupPage() {
       return;
     }
 
-    /* ── OWNER / VENDOR: password signup ── */
-    // Try real signup via API first
+    /* ── OWNER: password signup (requires admin approval) ── */
     try {
       const res = await fetch('/api/auth', {
         method: 'POST',
@@ -384,8 +380,7 @@ export default function SignupPage() {
 
       const data = await res.json();
 
-      if (res.ok && data.user && !data.demo) {
-        // Real signup succeeded
+      if (res.ok && data.user) {
         const raw = data.user;
 
         // OWNER accounts require admin approval — don't auto-login
@@ -417,40 +412,18 @@ export default function SignupPage() {
         return;
       }
 
-      if (res.status === 409) {
-        showToast(data.error || 'An account with this email already exists');
-        setIsSubmitting(false);
-        return;
+      if (data.error) {
+        showToast(data.error);
+      } else {
+        showToast('Could not create your account. Please try again.');
       }
+      setIsSubmitting(false);
+      return;
     } catch {
-      // API call failed — fall through to demo mode
+      showToast('Network error — please try again in a moment.');
+      setIsSubmitting(false);
+      return;
     }
-
-    // Demo mode fallback
-    await new Promise((r) => setTimeout(r, 600));
-    const user: User = {
-      id: `user-${Date.now()}`,
-      name: form.fullName,
-      email: form.email,
-      phone: form.phone,
-      role: form.role,
-      gender: form.gender,
-      city: form.city,
-      occupation: form.occupation || undefined,
-      bio: form.bio || undefined,
-      avatar: form.avatarUrl || `https://api.dicebear.com/9.x/avataaars/svg?seed=${form.fullName}`,
-      isVerified: false,
-      kycStatus: 'NOT_STARTED',
-      createdAt: new Date().toISOString(),
-    };
-    // CRITICAL: flag demo mode BEFORE login — the token-validity check on the
-    // next reload logs out any session without a JWT unless demo mode is set.
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('stayeg-demo-mode', 'true');
-    }
-    login(user);
-    showToast('Demo mode — account created locally');
-    setIsSubmitting(false);
   };
 
   return (
@@ -527,11 +500,10 @@ export default function SignupPage() {
                     <Label className="text-sm font-medium text-foreground">
                       I want to join as
                     </Label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       {([
                         { role: 'TENANT' as UserRole, label: 'Tenant', desc: 'Find a PG', icon: UserIcon, gradient: 'from-brand-deep to-brand-teal' },
                         { role: 'OWNER' as UserRole, label: 'PG Owner', desc: 'List my PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal' },
-                        { role: 'VENDOR' as UserRole, label: 'Vendor', desc: 'Offer services', icon: Briefcase, gradient: 'from-purple-500 to-violet-500' },
                       ]).map((opt) => (
                         <button
                           key={opt.role}
@@ -624,7 +596,7 @@ export default function SignupPage() {
                             </button>
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            A REAL code will be emailed to your inbox. After verifying, choose your User ID &amp; password to log in.
+                            We&apos;ll email a verification code to your inbox. After verifying, choose your User ID &amp; password to log in.
                           </p>
                           {(emailOTPStage === 'sent' || emailOTPStage === 'verifying') && (
                             <motion.div
@@ -632,11 +604,11 @@ export default function SignupPage() {
                               animate={{ opacity: 1, height: 'auto' }}
                               className="space-y-2.5 pt-1"
                             >
-                              {emailDemoOTP && (
+                              {instantCode && (
                                 <div className="p-2.5 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border border-brand-teal/30 rounded-lg text-center">
                                   <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Your verification code</p>
                                   <p className="text-[10px] text-muted-foreground mb-1">Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.</p>
-                                  <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{emailDemoOTP}</p>
+                                  <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{instantCode}</p>
                                 </div>
                               )}
                               <InputOTP
@@ -1022,45 +994,6 @@ export default function SignupPage() {
             </AnimatePresence>
           </CardContent>
         </Card>
-
-        {/* Social Signup (only on step 1) */}
-        {step === 1 && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.3 }}
-            className="mt-5"
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <Separator className="flex-1" />
-              <span className="text-xs text-muted-foreground font-medium">or sign up with</span>
-              <Separator className="flex-1" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                onClick={() => handleSocialSignup('Google')}
-                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
-              >
-                <svg className="size-4" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-                </svg>
-                Google
-              </button>
-              <button
-                onClick={() => handleSocialSignup('Facebook')}
-                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
-              >
-                <svg className="size-4" fill="#1877F2" viewBox="0 0 24 24">
-                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                </svg>
-                Facebook
-              </button>
-            </div>
-          </motion.div>
-        )}
 
         {/* Back to Login */}
         <p className="text-center text-sm text-muted-foreground mt-5">

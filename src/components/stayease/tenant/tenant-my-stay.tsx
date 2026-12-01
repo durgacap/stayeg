@@ -15,21 +15,19 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Accordion, AccordionContent, AccordionItem, AccordionTrigger,
 } from '@/components/ui/accordion';
 import { useAppStore } from '@/store/use-app-store';
-import { isDemoMode } from '@/lib/api-client';
-import { getDemoBookings, getDemoPayments, getDemoPGs } from '@/lib/demo-data';
+import { authFetch } from '@/lib/api-client';
 import { staggerContainer, staggerItem, slideUp, fadeIn } from '@/lib/animations';
 import type { AppView } from '@/lib/types';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
-interface DemoBooking {
+interface StayBooking {
   id: string;
   pg_id: string;
   status: string;
@@ -45,7 +43,7 @@ interface DemoBooking {
   };
 }
 
-interface DemoPayment {
+interface StayPayment {
   id: string;
   amount: number;
   type: string;
@@ -68,52 +66,53 @@ const HOUSE_RULES = [
 ];
 
 // ---------------------------------------------------------------------------
-// Move-in Checklist
-// ---------------------------------------------------------------------------
-const MOVE_IN_CHECKLIST = [
-  { label: 'KYC Documents submitted', done: true },
-  { label: 'Security deposit paid', done: true },
-  { label: 'Room inspection completed', done: true },
-  { label: 'WiFi credentials received', done: false },
-  { label: 'House rules acknowledged', done: false },
-];
-
-// ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 export default function TenantMyStay() {
   const { currentUser, setCurrentView } = useAppStore();
   const [loading, setLoading] = useState(true);
-  const [booking, setBooking] = useState<DemoBooking | null>(null);
-  const [payments, setPayments] = useState<DemoPayment[]>([]);
+  const [booking, setBooking] = useState<StayBooking | null>(null);
+  const [payments, setPayments] = useState<StayPayment[]>([]);
   const [showAllRules, setShowAllRules] = useState(false);
-  const demo = isDemoMode();
 
-  // Load data
+  // Load the tenant's active booking + payments (real API)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (demo) {
-        const userId = currentUser?.id || 'tenant-1';
-        const bookings = getDemoBookings({ userId });
-        const active = bookings.find((b: any) => b.status === 'ACTIVE');
-        setBooking((active || null) as unknown as DemoBooking | null);
-
-        if (active) {
-          const allPayments = getDemoPayments({ userId, pgId: active.pg_id });
-          setPayments(allPayments);
-        }
+    let cancelled = false;
+    const load = async () => {
+      if (!currentUser?.id) {
+        setLoading(false);
+        return;
       }
-      setLoading(false);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [demo, currentUser?.id]);
+      try {
+        const res = await authFetch(`/api/bookings?userId=${currentUser.id}`);
+        const bookings = res.ok ? await res.json() : [];
+        if (cancelled) return;
+        const active = Array.isArray(bookings)
+          ? bookings.find((b: StayBooking) => ['ACTIVE', 'CONFIRMED'].includes(b.status))
+          : null;
+        setBooking(active || null);
+        if (active) {
+          const pres = await authFetch(`/api/payments?userId=${currentUser.id}&pgId=${active.pg_id}`);
+          const allPayments = pres.ok ? await pres.json() : [];
+          if (!cancelled) setPayments(Array.isArray(allPayments) ? allPayments : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setBooking(null);
+          setPayments([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => { cancelled = true; };
+  }, [currentUser?.id]);
 
   // Computed
   const pendingPayments = payments.filter((p) => p.status === 'PENDING' && p.type === 'RENT');
   const completedPayments = payments.filter((p) => p.status === 'COMPLETED' && p.type === 'RENT').slice(-3);
   const nextDue = pendingPayments[0];
-  const checklistDone = MOVE_IN_CHECKLIST.filter((c) => c.done).length;
-  const checklistTotal = MOVE_IN_CHECKLIST.length;
 
   // ---------------------------------------------------------------------------
   // Render: Loading
@@ -301,39 +300,6 @@ export default function TenantMyStay() {
         </Card>
       </motion.div>
 
-      {/* ---- Move-in Checklist ---- */}
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.25 }}
-      >
-        <Card className="border-border/50 shadow-sm">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-foreground">Move-in Checklist</h3>
-              <span className="text-xs text-muted-foreground">{checklistDone}/{checklistTotal}</span>
-            </div>
-            <Progress value={(checklistDone / checklistTotal) * 100} className="h-1.5 mb-3" />
-            <div className="space-y-2">
-              {MOVE_IN_CHECKLIST.map((item, i) => (
-                <div key={i} className="flex items-center gap-2.5">
-                  <div className={`size-5 rounded-full flex items-center justify-center shrink-0 ${item.done ? 'bg-green-100' : 'bg-muted'}`}>
-                    {item.done ? (
-                      <CheckCircle2 className="size-3.5 text-green-600" />
-                    ) : (
-                      <div className="size-1.5 rounded-full bg-muted-foreground/40" />
-                    )}
-                  </div>
-                  <span className={`text-xs ${item.done ? 'text-foreground' : 'text-muted-foreground'}`}>
-                    {item.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-
       {/* ---- House Rules ---- */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -407,15 +373,16 @@ export default function TenantMyStay() {
             <Phone className="size-4 text-red-600" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-red-800">Emergency Contact</p>
-            <p className="text-[11px] text-red-600">PG Manager: +91 98765 43210</p>
+            <p className="text-xs font-semibold text-red-800">Need urgent help?</p>
+            <p className="text-[11px] text-red-600">Reach StayEg support at support@stayeg.in — or raise an issue in-app for the fastest response.</p>
           </div>
           <Button
             size="sm"
             variant="outline"
+            onClick={() => setCurrentView('TENANT_SUPPORT')}
             className="h-8 text-xs text-red-700 border-red-200 hover:bg-red-50 rounded-lg"
           >
-            <Phone className="size-3 mr-1" /> Call
+            Get Help
           </Button>
         </div>
       </motion.div>

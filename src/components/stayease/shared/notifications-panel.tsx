@@ -112,9 +112,14 @@ export default function NotificationsPanel() {
 
   useEffect(() => {
     const fetchNotifications = async () => {
+      if (!currentUser?.id) {
+        setLocalNotifications([]);
+        setIsLoading(false);
+        return;
+      }
       setIsLoading(true);
       try {
-        const userId = currentUser?.id || 'user_demo';
+        const userId = currentUser.id;
         const res = await fetch(`/api/notifications?userId=${userId}`);
         if (res.ok) {
           const json = await res.json();
@@ -137,7 +142,7 @@ export default function NotificationsPanel() {
       await fetch('/api/notifications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUser?.id || 'user_demo' }),
+        body: JSON.stringify({ userId: currentUser?.id }),
       });
       const updated = notifications.map((n) => ({ ...n, read: true }));
       setLocalNotifications(updated);
@@ -153,7 +158,7 @@ export default function NotificationsPanel() {
       await fetch('/api/notifications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: currentUser?.id || 'user_demo', notificationIds: [notifId] }),
+        body: JSON.stringify({ userId: currentUser?.id, notificationIds: [notifId] }),
       });
       const updated = notifications.map((n) => (n.id === notifId ? { ...n, read: true } : n));
       setLocalNotifications(updated);

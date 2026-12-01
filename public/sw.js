@@ -9,7 +9,7 @@
  *   - Never caches HTML or API responses, so the preview/deployments stay fresh.
  */
 
-const CACHE = 'stayeg-static-v3';
+const CACHE = 'stayeg-static-v4';
 const STATIC_CACHEABLE = [
   '/icon.svg',
   '/logo.svg',
@@ -42,10 +42,14 @@ self.addEventListener('fetch', (event) => {
   // Never touch API calls or cross-route navigations
   if (url.pathname.startsWith('/api/')) return;
 
-  // Static assets: stale-while-revalidate
+  // Static assets: stale-while-revalidate.
+  // NOTE: only cache content-hashed build assets. Turbopack dev chunks
+  // (unhashed, mutable) are NEVER cached — caching them serves stale code.
   if (
     STATIC_CACHEABLE.includes(url.pathname) ||
-    url.pathname.startsWith('/_next/static/')
+    (url.pathname.startsWith('/_next/static/') &&
+      !url.pathname.includes('turbopack') &&
+      /\-[a-f0-9]{8,}\./.test(url.pathname))
   ) {
     event.respondWith(
       caches.open(CACHE).then(async (cache) => {

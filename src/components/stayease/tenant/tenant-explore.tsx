@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { useAppStore } from '@/store/use-app-store';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import DirectoryCard, { type DirectoryListingLite } from './directory-card';
 
@@ -80,7 +80,7 @@ export default function TenantExplore() {
 
   // Load my interests (for heart state)
   useEffect(() => {
-    if (!isLoggedIn || isDemoMode()) return;
+    if (!isLoggedIn) return;
     authFetch('/api/pg-directory/interest')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (d?.interests) setMyInterests(new Set(d.interests.map((i: { directoryId: string }) => i.directoryId))); })
@@ -163,8 +163,7 @@ export default function TenantExplore() {
   }, [setCurrentView, setSelectedDirectoryId]);
 
   const openInterestDialog = useCallback((l: DirectoryListingLite) => {
-    if (isDemoMode()) { toast.info('Sign in with a real account to show interest.'); setCurrentView('LOGIN'); return; }
-    if (!isLoggedIn) { toast.info('Please login to show interest'); setCurrentView('LOGIN'); return; }
+    if (!isLoggedIn) { toast.info('Please login to show interest.'); setCurrentView('LOGIN'); return; }
     setInterestedListing(l as ApiListing);
   }, [isLoggedIn, setCurrentView]);
 

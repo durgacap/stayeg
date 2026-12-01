@@ -38,7 +38,7 @@ const formatDate = (date: string) =>
   new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export default function ComplaintManagement() {
-  const { showToast } = useAppStore();
+  const { showToast, currentUser } = useAppStore();
   const queryClient = useQueryClient();
   const [resolveDialog, setResolveDialog] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState<{ id: string; title: string } | null>(null);
@@ -48,22 +48,16 @@ export default function ComplaintManagement() {
   const [filterPriority, setFilterPriority] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
 
-  const { data: ownerUser } = useQuery({
-    queryKey: ['owner-user'],
-    queryFn: async () => {
-      const res = await authFetch('/api/auth?role=OWNER');
-      if (!res.ok) throw new Error('Failed to fetch owner');
-      const users = await res.json();
-      return (Array.isArray(users) ? users : users.users)?.[0] || null;
-    },
-  });
-  const ownerId = ownerUser?.id;
+  // The logged-in owner — never fetch a foreign owner's identity
+  const ownerId = currentUser?.id || null;
 
   const { data: pgs } = useQuery({
     queryKey: ['owner-pgs-complaints', ownerId],
     queryFn: async () => {
       const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
-      return res.json();
+      if (!res.ok) throw new Error('Failed to fetch PGs');
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
     },
     enabled: !!ownerId,
   });

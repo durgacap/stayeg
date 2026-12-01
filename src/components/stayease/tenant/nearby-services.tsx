@@ -20,7 +20,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { NEARBY_SERVICES } from '@/lib/constants';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { useAppStore } from '@/store/use-app-store';
 import type { PG } from '@/lib/types';
 
@@ -249,10 +249,7 @@ export default function NearbyServices() {
           setNoBooking(true);
         }
       } catch (err) {
-        // Silently ignore API failure in demo mode
-        if (!isDemoMode()) {
-          console.warn('Failed to fetch active PG:', err);
-        }
+        console.warn('Failed to fetch active PG:', err);
         setNoBooking(true);
       } finally {
         setLoading(false);

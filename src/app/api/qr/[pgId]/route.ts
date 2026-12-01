@@ -1,12 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { isSupabaseUnavailable } from '@/lib/supabase-helpers';
-import { getDemoPGById } from '@/lib/demo-data';
 import { NextRequest, NextResponse } from 'next/server';
-
-// ---------------------------------------------------------------------------
-// In-memory demo tenant store (shared fallback for join)
-// ---------------------------------------------------------------------------
-const demoJoinTenants = new Map<string, Record<string, unknown>>();
 
 function formatJoinTenant(row: Record<string, unknown>) {
   return {
@@ -47,14 +40,10 @@ async function getPGOwner(pgId: string): Promise<string | null> {
       .single();
 
     if (!error && pg) return pg.owner_id as string;
-    if (isSupabaseUnavailable(error)) { /* fall through */ }
-    else { console.warn('QR join: supabase PG owner lookup error, using demo:', error?.message); }
-  } catch {
-    console.warn('QR join: supabase PG owner lookup exception, using demo');
+    console.warn('QR join: supabase PG owner lookup error:', error?.message);
+  } catch (err) {
+    console.warn('QR join: supabase PG owner lookup exception:', err);
   }
-
-  const demoPG = getDemoPGById(pgId);
-  if (demoPG) return (demoPG as unknown as Record<string, unknown>).owner_id as string || null;
   return null;
 }
 
@@ -121,15 +110,12 @@ export async function POST(
       if (!error && data) {
         return NextResponse.json({ success: true, data: formatJoinTenant(data) }, { status: 201 });
       }
-      console.warn('POST /api/qr/join supabase error, using demo fallback:', error?.message);
-    } catch {
-      console.warn('POST /api/qr/join supabase exception, using demo fallback');
+      console.error('POST /api/qr/join supabase error:', error?.message);
+      return NextResponse.json({ success: false, error: 'Could not register. Please try again.' }, { status: 500 });
+    } catch (err) {
+      console.error('POST /api/qr/join supabase exception:', err);
+      return NextResponse.json({ success: false, error: 'Could not register. Please try again.' }, { status: 500 });
     }
-
-    // Demo fallback
-    const demoRecord = { id: `tenant-${Date.now()}`, ...row, created_at: now, updated_at: now };
-    demoJoinTenants.set(demoRecord.id, demoRecord);
-    return NextResponse.json({ success: true, data: formatJoinTenant(demoRecord) }, { status: 201 });
   } catch (error) {
     console.error('POST /api/qr/join error:', error);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
@@ -191,13 +177,6 @@ export async function GET(
         .single();
 
       if (error || !pg) {
-        if (isSupabaseUnavailable(error) || !pg) {
-          const demoPG = getDemoPGById(pgId);
-          if (demoPG) {
-            return NextResponse.json({ success: true, data: demoPG });
-          }
-          return NextResponse.json({ success: false, error: 'PG not found' }, { status: 404 });
-        }
         return NextResponse.json({ success: false, error: 'PG not found' }, { status: 404 });
       }
 
@@ -240,14 +219,8 @@ export async function GET(
         },
       });
     } catch (err) {
-      if (isSupabaseUnavailable(err)) {
-        const demoPG = getDemoPGById(pgId);
-        if (demoPG) {
-          return NextResponse.json({ success: true, data: demoPG });
-        }
-        return NextResponse.json({ success: false, error: 'PG not found' }, { status: 404 });
-      }
-      throw err;
+      console.error('GET /api/qr/[pgId] supabase exception:', err);
+      return NextResponse.json({ success: false, error: 'PG not found' }, { status: 404 });
     }
   } catch (error) {
     console.error('GET /api/qr/[pgId] error:', error);

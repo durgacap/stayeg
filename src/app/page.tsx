@@ -147,7 +147,10 @@ const DEEPLINK_VIEWS = new Set([
   'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
   'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
   'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
-  'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP',
+  'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP', 'PROFILE',
+  // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
+  'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
+  'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
 const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
@@ -354,6 +357,7 @@ function MainContent() {
         case 'OWNER_COMPLAINTS': return <ComplaintManagement />;
         case 'OWNER_QR': return <QROnboarding />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
+        case 'PROFILE': return <ProfilePage />;
         // Owners can browse the public surfaces too (footer links, discovery)
         case 'LANDING': return <HeroSection />;
         case 'PG_LISTING': return <PGListing />;
@@ -487,37 +491,31 @@ export default function StayeGApp() {
   }, [replaceView]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
-  // (Skip for demo mode where no JWT token is stored)
   useEffect(() => {
     if (isLoggedIn && typeof window !== 'undefined') {
+      // Legacy demo-mode flag: clear it and require a real session
+      localStorage.removeItem('stayeg-demo-mode');
       const token = localStorage.getItem('stayeg-jwt-token');
-      const isDemoMode = localStorage.getItem('stayeg-demo-mode') === 'true';
-      if (!token && !isDemoMode) {
-        // No token and not demo mode — stale session, logout
+      if (!token) {
+        // No token — stale session, logout
         logout();
-        return;
-      }
-      if (!token && isDemoMode) {
-        // Demo mode — no token needed, skip check
         return;
       }
       // Check if token is expired (client-safe base64 decode)
       try {
-        const parts = token!.split('.');
+        const parts = token.split('.');
         if (parts.length === 3) {
           const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
           const payload = JSON.parse(atob(b64));
           if (payload.exp && Date.now() / 1000 > payload.exp) {
             // Token expired — clear and logout
             localStorage.removeItem('stayeg-jwt-token');
-            localStorage.removeItem('stayeg-demo-mode');
             logout();
           }
         }
       } catch {
         // Token parse error — logout to be safe
         localStorage.removeItem('stayeg-jwt-token');
-        localStorage.removeItem('stayeg-demo-mode');
         logout();
       }
     }
@@ -540,8 +538,24 @@ export default function StayeGApp() {
 
   useEffect(() => {
     if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_setup_done')) {
-      const t = setTimeout(() => setShowSetupWizard(true), 500);
-      return () => clearTimeout(t);
+      // Only nag owners who actually have NO PG yet — claim-verified owners
+      // already have their listing in the dashboard, and the wizard must not
+      // ask them to "list your first PG" again.
+      const token = localStorage.getItem('stayeg-jwt-token') || '';
+      const ownerId = (JSON.parse(localStorage.getItem('stayeg-auth-storage') || '{}')?.state?.currentUser?.id) || '';
+      if (!ownerId) return;
+      fetch(`/api/pgs?ownerId=${ownerId}`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((list) => {
+          if (Array.isArray(list) && list.length === 0) {
+            const t = setTimeout(() => setShowSetupWizard(true), 500);
+            return () => clearTimeout(t);
+          }
+          // Owner already has PGs — never show the wizard again
+          try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }
+          return undefined;
+        })
+        .catch(() => null);
     }
   }, [isLoggedIn, currentRole, currentView]);
 

@@ -55,7 +55,7 @@ const SHIFT_LABELS: Record<string, string> = {
 };
 
 export default function WorkerManagement() {
-  const { showToast } = useAppStore();
+  const { showToast, currentUser } = useAppStore();
   const queryClient = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -66,22 +66,16 @@ export default function WorkerManagement() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [form, setForm] = useState({ name: '', role: 'CLEANER', phone: '', pgId: '', shift: 'MORNING' });
 
-  const { data: ownerUser } = useQuery({
-    queryKey: ['owner-user'],
-    queryFn: async () => {
-      const res = await authFetch('/api/auth?role=OWNER');
-      if (!res.ok) throw new Error('Failed to fetch owner');
-      const users = await res.json();
-      return (Array.isArray(users) ? users : users.users)?.[0] || null;
-    },
-  });
-  const ownerId = ownerUser?.id;
+  // The logged-in owner — never fetch a foreign owner's identity
+  const ownerId = currentUser?.id || null;
 
   const { data: pgs } = useQuery({
     queryKey: ['owner-pgs-worker', ownerId],
     queryFn: async () => {
       const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
-      return res.json();
+      if (!res.ok) throw new Error('Failed to fetch PGs');
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
     },
     enabled: !!ownerId,
   });

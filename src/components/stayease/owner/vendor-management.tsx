@@ -57,7 +57,7 @@ function StarRating({ rating, size = 'sm' }: { rating: number; size?: 'sm' | 'md
 }
 
 export default function VendorManagement() {
-  const { showToast } = useAppStore();
+  const { showToast, currentUser } = useAppStore();
   const queryClient = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -69,16 +69,8 @@ export default function VendorManagement() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [form, setForm] = useState({ name: '', type: 'PLUMBER', phone: '', email: '', area: '', city: 'Bangalore' });
 
-  const { data: ownerUser } = useQuery({
-    queryKey: ['owner-user'],
-    queryFn: async () => {
-      const res = await authFetch('/api/auth?role=OWNER');
-      if (!res.ok) throw new Error('Failed to fetch owner');
-      const users = await res.json();
-      return (Array.isArray(users) ? users : users.users)?.[0] || null;
-    },
-  });
-  const ownerCity = ownerUser?.city;
+  // Default city from the logged-in owner's profile (no identity fetch needed)
+  const ownerCity = currentUser?.city as string | undefined;
 
   const { data: vendors, isLoading } = useQuery({
     queryKey: ['vendors'],

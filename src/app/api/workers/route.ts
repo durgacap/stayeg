@@ -12,12 +12,35 @@ export async function GET(request: NextRequest) {
     const pgId = searchParams.get('pgId');
     const role = searchParams.get('role');
 
+    // Data isolation: OWNERs only see workers of their OWN PGs
+    let ownerPgIds: string[] | null = null;
+    if (authResult.user.role !== 'ADMIN') {
+      const { data: ownedPgs, error: pgErr } = await supabase
+        .from('pgs')
+        .select('id')
+        .eq('owner_id', authResult.user.id);
+      if (pgErr) {
+        console.error('GET /api/workers owner PG lookup error:', pgErr.message);
+        return NextResponse.json({ error: 'Failed to fetch workers' }, { status: 500 });
+      }
+      ownerPgIds = (ownedPgs || []).map((p: { id: string }) => p.id);
+      if (ownerPgIds.length === 0) return NextResponse.json([]);
+    }
+
     let query = supabase
       .from('workers')
       .select('*')
       .order('role', { ascending: true });
 
-    if (pgId) query = query.eq('pg_id', pgId);
+    if (pgId) {
+      // If a specific PG is requested, verify it belongs to the owner
+      if (ownerPgIds && !ownerPgIds.includes(pgId)) {
+        return NextResponse.json({ error: 'You do not have access to this PG' }, { status: 403 });
+      }
+      query = query.eq('pg_id', pgId);
+    } else if (ownerPgIds) {
+      query = query.in('pg_id', ownerPgIds);
+    }
     if (role) query = query.eq('role', role);
 
     const { data: workers, error } = await query;

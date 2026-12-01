@@ -1047,6 +1047,9 @@ export default function OwnerSetupWizard({
           showToast(`Setup complete with ${warnings.length} warning(s). Some items may need manual setup.`);
         }
         setShowSuccess(true);
+        // Mark setup done IMMEDIATELY — if the owner closes the tab or reloads
+        // during the 3s success window, the wizard must never nag them again.
+        try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }
         setTimeout(() => {
           setCurrentView('OWNER_DASHBOARD');
           resetState();

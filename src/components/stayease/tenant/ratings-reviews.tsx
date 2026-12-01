@@ -24,7 +24,7 @@ import { Slider } from '@/components/ui/slider';
 import { Progress } from '@/components/ui/progress';
 import { toast } from '@/lib/toast';
 import { BADGE } from '@/lib/constants';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { useAppStore } from '@/store/use-app-store';
 import { fadeIn, scaleIn, staggerContainer, staggerItem } from '@/lib/animations';
 
@@ -86,10 +86,7 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
       setIsLoadingReviews(true);
       const res = await authFetch(`/api/reviews?pgId=${pgId}`);
       if (!res.ok) {
-        // Silently ignore API failure in demo mode
-        if (!isDemoMode()) {
-          console.warn('Failed to fetch reviews:', res.status);
-        }
+        console.warn('Failed to fetch reviews:', res.status);
         return;
       }
       const data = await res.json();
@@ -112,10 +109,7 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
       }));
       setReviews(mapped);
     } catch (error) {
-      // Silently ignore API failure in demo mode
-      if (!isDemoMode()) {
-        console.warn('Error fetching reviews:', error);
-      }
+      console.warn('Error fetching reviews:', error);
     } finally {
       setIsLoadingReviews(false);
     }
@@ -177,9 +171,7 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
         toast.success('Thanks for your feedback!');
       }
     } catch (error) {
-      if (!isDemoMode()) {
-        console.warn('Error marking helpful:', error);
-      }
+      console.warn('Error marking helpful:', error);
     }
   };
 
@@ -243,10 +235,8 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
         });
       }, 2000);
     } catch (error) {
-      if (!isDemoMode()) {
-        console.warn('Error submitting review:', error);
-        toast.error('Failed to submit review');
-      }
+      console.warn('Error submitting review:', error);
+      toast.error('Failed to submit review');
       setIsSubmittingReview(false);
     }
   };

@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAppStore } from '@/store/use-app-store';
-import { authFetch, isDemoMode } from '@/lib/api-client';
+import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 
 interface PollOption { id: string; label: string; votes?: number }
@@ -55,7 +55,7 @@ export default function PollsPage() {
   const vote = async (poll: FeaturePoll) => {
     const optionId = selected[poll.id];
     if (!optionId) { toast.error('Choose an option first'); return; }
-    if (!isLoggedIn || isDemoMode()) {
+    if (!isLoggedIn) {
       toast.info('Please login to vote — your response shapes the roadmap');
       setCurrentView('LOGIN');
       return;

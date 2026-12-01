@@ -1,0 +1,604 @@
+   476→          </h1>
+   477→          <p className="text-muted-foreground text-sm mt-1">Join StayEg and find your perfect PG</p>
+   478→        </motion.div>
+   479→
+   480→        {/* Progress Indicator */}
+   481→        <div className="flex items-center justify-between mb-6 px-2">
+   482→          {STEPS.map((s, i) => (
+   483→            <div key={s.number} className="flex items-center flex-1 last:flex-none">
+   484→              <div className="flex flex-col items-center">
+   485→                <motion.div
+   486→                  animate={{
+   487→                    backgroundColor: step >= s.number ? '#00ADB5' : '#f3f4f6',
+   488→                    color: step >= s.number ? '#fff' : '#9ca3af',
+   489→                    scale: step === s.number ? 1.1 : 1,
+   490→                  }}
+   491→                  className={`size-10 rounded-xl flex items-center justify-center font-bold text-sm transition-all shadow-sm ${
+   492→                    step >= s.number ? 'shadow-brand-teal/20' : ''
+   493→                  }`}
+   494→                >
+   495→                  {step > s.number ? <Check className="size-5" /> : s.number}
+   496→                </motion.div>
+   497→                <span className={`text-[10px] mt-1 font-medium ${
+   498→                  step >= s.number ? 'text-brand-teal' : 'text-muted-foreground'
+   499→                }`}>
+   500→                  {s.label}
+   501→                </span>
+   502→              </div>
+   503→              {i < STEPS.length - 1 && (
+   504→                <div className="flex-1 mx-2 mb-5">
+   505→                  <div className="h-0.5 bg-muted rounded-full overflow-hidden">
+   506→                    <motion.div
+   507→                      animate={{ width: step > s.number ? '100%' : '0%' }}
+   508→                      className="h-full bg-brand-teal rounded-full"
+   509→                      transition={{ duration: 0.4 }}
+   510→                    />
+   511→                  </div>
+   512→                </div>
+   513→              )}
+   514→            </div>
+   515→          ))}
+   516→        </div>
+   517→
+   518→        {/* Main Card */}
+   519→        <Card className="shadow-xl shadow-brand-teal/10 border border-border bg-card">
+   520→          <CardContent className="p-6">
+   521→            <AnimatePresence mode="wait">
+   522→              {/* STEP 1: Basic Info */}
+   523→              {step === 1 && (
+   524→                <motion.div key="step-1" {...fadeInUp} className="space-y-4">
+   525→                  {/* Role Selection (moved up so tenants get the OTP flow) */}
+   526→                  <div className="space-y-2">
+   527→                    <Label className="text-sm font-medium text-foreground">
+   528→                      I want to join as
+   529→                    </Label>
+   530→                    <div className="grid grid-cols-3 gap-2">
+   531→                      {([
+   532→                        { role: 'TENANT' as UserRole, label: 'Tenant', desc: 'Find a PG', icon: UserIcon, gradient: 'from-brand-deep to-brand-teal' },
+   533→                        { role: 'OWNER' as UserRole, label: 'PG Owner', desc: 'List my PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal' },
+   534→                        { role: 'VENDOR' as UserRole, label: 'Vendor', desc: 'Offer services', icon: Briefcase, gradient: 'from-purple-500 to-violet-500' },
+   535→                      ]).map((opt) => (
+   536→                        <button
+   537→                          key={opt.role}
+   538→                          onClick={() => updateForm('role', opt.role)}
+   539→                          className={`relative flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all ${
+   540→                            form.role === opt.role
+   541→                              ? 'border-brand-teal bg-brand-teal/10 shadow-sm'
+   542→                              : 'border-border hover:border-muted-foreground/30 bg-card'
+   543→                          }`}
+   544→                        >
+   545→                          <div className={`size-8 rounded-lg bg-gradient-to-br ${opt.gradient} flex items-center justify-center`}>
+   546→                            <opt.icon className="size-4 text-white" />
+   547→                          </div>
+   548→                          <span className="text-xs font-semibold text-foreground">{opt.label}</span>
+   549→                          <span className="text-[10px] text-muted-foreground">{opt.desc}</span>
+   550→                          {form.role === opt.role && (
+   551→                            <motion.div
+   552→                              initial={{ scale: 0 }}
+   553→                              animate={{ scale: 1 }}
+   554→                              className="absolute -top-1.5 -right-1.5 size-5 bg-brand-teal rounded-full flex items-center justify-center"
+   555→                            >
+   556→                              <Check className="size-3 text-white" />
+   557→                            </motion.div>
+   558→                          )}
+   559→                        </button>
+   560→                      ))}
+   561→                    </div>
+   562→                  </div>
+   563→
+   564→                  <div className="space-y-1.5">
+   565→                    <Label htmlFor="fullName" className="text-sm font-medium text-foreground">
+   566→                      Full Name *
+   567→                    </Label>
+   568→                    <div className="relative">
+   569→                      <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   570→                      <Input
+   571→                        id="fullName"
+   572→                        placeholder="Enter your full name"
+   573→                        value={form.fullName}
+   574→                        onChange={(e) => updateForm('fullName', e.target.value)}
+   575→                        className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   576→                      />
+   577→                    </div>
+   578→                  </div>
+   579→
+   580→                  <div className="space-y-1.5">
+   581→                    <Label htmlFor="signup-email" className="text-sm font-medium text-foreground">
+   582→                      Email Address *
+   583→                    </Label>
+   584→                    <div className="relative">
+   585→                      <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   586→                      <Input
+   587→                        id="signup-email"
+   588→                        type="email"
+   589→                        placeholder="you@example.com"
+   590→                        value={form.email}
+   591→                        onChange={(e) => updateForm('email', e.target.value)}
+   592→                        className={`pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+   593→                          form.email && !isValidEmail(form.email) ? 'border-red-400' : ''
+   594→                        }`}
+   595→                      />
+   596→                    </div>
+   597→                    {form.email && !isValidEmail(form.email) && (
+   598→                      <p className="text-[11px] text-red-500">Please enter a valid email address</p>
+   599→                    )}
+   600→                  </div>
+   601→
+   602→                  {/* ── Email OTP verification (TENANT) ── */}
+   603→                  {form.role === 'TENANT' && (
+   604→                    <div className="rounded-xl border border-border bg-muted/40 p-3.5 space-y-3">
+   605→                      {emailOTPStage !== 'verified' ? (
+   606→                        <>
+   607→                          <div className="flex items-center justify-between">
+   608→                            <Label className="text-xs font-semibold text-foreground">
+   609→                              Verify your email *
+   610→                            </Label>
+   611→                            <button
+   612→                              type="button"
+   613→                              onClick={handleSendSignupOTP}
+   614→                              disabled={emailOTPStage === 'sending' || !isValidEmail(form.email) || otpCountdown > 0}
+   615→                              className="text-xs font-semibold text-brand-teal hover:text-brand-deep disabled:opacity-50 inline-flex items-center gap-1"
+   616→                            >
+   617→                              {emailOTPStage === 'sending' ? (
+   618→                                'Sending...'
+   619→                              ) : otpCountdown > 0 ? (
+   620→                                <><Timer className="size-3" /> Resend in {otpCountdown}s</>
+   621→                              ) : (
+   622→                                <><RefreshCw className="size-3" /> {emailOTPStage === 'sent' ? 'Resend OTP' : 'Send OTP'}</>
+   623→                              )}
+   624→                            </button>
+   625→                          </div>
+   626→                          <p className="text-[11px] text-muted-foreground">
+   627→                            A REAL code will be emailed to your inbox. After verifying, choose your User ID &amp; password to log in.
+   628→                          </p>
+   629→                          {(emailOTPStage === 'sent' || emailOTPStage === 'verifying') && (
+   630→                            <motion.div
+   631→                              initial={{ opacity: 0, height: 0 }}
+   632→                              animate={{ opacity: 1, height: 'auto' }}
+   633→                              className="space-y-2.5 pt-1"
+   634→                            >
+   635→                              {emailDemoOTP && (
+   636→                                <div className="p-2.5 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border border-brand-teal/30 rounded-lg text-center">
+   637→                                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-0.5">Your verification code</p>
+   638→                                  <p className="text-[10px] text-muted-foreground mb-1">Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.</p>
+   639→                                  <p className="text-2xl font-bold text-brand-teal tracking-[0.3em] font-mono">{emailDemoOTP}</p>
+   640→                                </div>
+   641→                              )}
+   642→                              <InputOTP
+   643→                                maxLength={6}
+   644→                                value={emailOTP}
+   645→                                onChange={setEmailOTP}
+   646→                              >
+   647→                                <InputOTPGroup>
+   648→                                  <InputOTPSlot index={0} className="rounded-lg" />
+   649→                                  <InputOTPSlot index={1} className="rounded-lg" />
+   650→                                  <InputOTPSlot index={2} className="rounded-lg" />
+   651→                                  <InputOTPSlot index={3} className="rounded-lg" />
+   652→                                  <InputOTPSlot index={4} className="rounded-lg" />
+   653→                                  <InputOTPSlot index={5} className="rounded-lg" />
+   654→                                </InputOTPGroup>
+   655→                              </InputOTP>
+   656→                              <Button
+   657→                                type="button"
+   658→                                onClick={handleVerifySignupOTP}
+   659→                                disabled={emailOTPStage === 'verifying' || emailOTP.length !== 6}
+   660→                                className="w-full h-10 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl"
+   661→                              >
+   662→                                {emailOTPStage === 'verifying' ? 'Verifying...' : 'Verify Email'}
+   663→                              </Button>
+   664→                            </motion.div>
+   665→                          )}
+   666→                        </>
+   667→                      ) : (
+   668→                        <div className="flex items-center gap-2 text-green-600">
+   669→                          <ShieldCheck className="size-4 shrink-0" />
+   670→                          <p className="text-xs font-medium">Email verified — you&apos;re good to go!</p>
+   671→                        </div>
+   672→                      )}
+   673→                    </div>
+   674→                  )}
+   675→
+   676→                  {/* ── User ID (login username) — all roles ── */}
+   677→                  <div className="space-y-1.5">
+   678→                    <Label htmlFor="signup-userid" className="text-sm font-medium text-foreground">
+   679→                      User ID <span className="text-red-500">*</span>
+   680→                    </Label>
+   681→                    <div className="relative">
+   682→                      <IdCard className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   683→                      <Input
+   684→                        id="signup-userid"
+   685→                        type="text"
+   686→                        autoCapitalize="none"
+   687→                        autoComplete="username"
+   688→                        placeholder="e.g. rahul_kumar or rahul2003"
+   689→                        value={form.userId}
+   690→                        onChange={(e) => updateForm('userId', e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+   691→                        className={`pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+   692→                          userIdStatus === 'taken' || userIdStatus === 'invalid' ? 'border-red-400' : userIdStatus === 'ok' ? 'border-green-500' : ''
+   693→                        }`}
+   694→                      />
+   695→                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
+   696→                        {userIdStatus === 'checking' && (
+   697→                          <RefreshCw className="size-4 text-muted-foreground animate-spin" />
+   698→                        )}
+   699→                        {userIdStatus === 'ok' && <Check className="size-4 text-green-600" />}
+   700→                        {(userIdStatus === 'taken' || userIdStatus === 'invalid') && (
+   701→                          <ShieldAlert className="size-4 text-red-500" />
+   702→                        )}
+   703→                      </div>
+   704→                    </div>
+   705→                    {userIdMsg && (
+   706→                      <p className={`text-[11px] ${userIdStatus === 'ok' ? 'text-green-600' : userIdStatus === 'taken' || userIdStatus === 'invalid' ? 'text-red-500' : 'text-muted-foreground'}`}>
+   707→                        {userIdMsg}
+   708→                      </p>
+   709→                    )}
+   710→                    <p className="text-[11px] text-muted-foreground">
+   711→                      3–20 characters, letters/numbers/underscore. This is what you&apos;ll use to log in.
+   712→                    </p>
+   713→                  </div>
+   714→
+   715→                  <div className="space-y-1.5">
+   716→                    <Label htmlFor="signup-phone" className="text-sm font-medium text-foreground">
+   717→                      Phone Number {form.role === 'TENANT' ? '(optional)' : '*'}
+   718→                    </Label>
+   719→                    <div className="relative">
+   720→                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   721→                      <Input
+   722→                        id="signup-phone"
+   723→                        type="tel"
+   724→                        placeholder="+91 98765 43210"
+   725→                        value={form.phone}
+   726→                        onChange={(e) => updateForm('phone', e.target.value)}
+   727→                        className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   728→                      />
+   729→                    </div>
+   730→                    {form.role === 'TENANT' && (
+   731→                      <p className="text-[11px] text-muted-foreground">
+   732→                        You can verify your phone later from your profile to unlock verified-tenant features.
+   733→                      </p>
+   734→                    )}
+   735→                  </div>
+   736→
+   737→                  {/* Password fields — required for ALL roles (real password login) */}
+   738→                  <>
+   739→                  <div className="space-y-1.5">
+   740→                    <Label htmlFor="signup-password" className="text-sm font-medium text-foreground">
+   741→                      Password <span className="text-red-500">*</span>
+   742→                    </Label>
+   743→                    <div className="relative">
+   744→                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   745→                      <Input
+   746→                        id="signup-password"
+   747→                        type={showPassword ? 'text' : 'password'}
+   748→                        placeholder="Min 8 characters, 1 letter & 1 number"
+   749→                        value={form.password}
+   750→                        onChange={(e) => updateForm('password', e.target.value)}
+   751→                        className="pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   752→                      />
+   753→                      <button
+   754→                        type="button"
+   755→                        onClick={() => setShowPassword(!showPassword)}
+   756→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+   757→                      >
+   758→                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+   759→                      </button>
+   760→                    </div>
+   761→                    {/* Password Strength Indicator */}
+   762→                    {form.password && (
+   763→                      <div className="space-y-1">
+   764→                        <div className="flex gap-1">
+   765→                          {[1, 2, 3, 4].map((level) => (
+   766→                            <div
+   767→                              key={level}
+   768→                              className={`h-1 flex-1 rounded-full transition-colors ${
+   769→                                passwordStrength.score >= level ? passwordStrength.color : 'bg-muted'
+   770→                              }`}
+   771→                            />
+   772→                          ))}
+   773→                        </div>
+   774→                        <div className="flex items-center justify-between">
+   775→                          <p className={`text-[11px] font-medium ${passwordStrength.score <= 1 ? 'text-red-500' : passwordStrength.score <= 2 ? 'text-yellow-600' : passwordStrength.score <= 3 ? 'text-brand-teal' : 'text-green-600'}`}>
+   776→                            {passwordStrength.label}
+   777→                          </p>
+   778→                          <p className="text-[11px] text-muted-foreground">
+   779→                            {form.password.length}/8 min
+   780→                          </p>
+   781→                        </div>
+   782→                      </div>
+   783→                    )}
+   784→                  </div>
+   785→
+   786→                  <div className="space-y-1.5">
+   787→                    <Label htmlFor="signup-confirm" className="text-sm font-medium text-foreground">
+   788→                      Confirm Password *
+   789→                    </Label>
+   790→                    <div className="relative">
+   791→                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   792→                      <Input
+   793→                        id="signup-confirm"
+   794→                        type={showConfirmPassword ? 'text' : 'password'}
+   795→                        placeholder="Re-enter password"
+   796→                        value={form.confirmPassword}
+   797→                        onChange={(e) => updateForm('confirmPassword', e.target.value)}
+   798→                        className={`pl-10 pr-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20 ${
+   799→                          form.confirmPassword && form.confirmPassword !== form.password ? 'border-red-400' : ''
+   800→                        }`}
+   801→                      />
+   802→                      <button
+   803→                        type="button"
+   804→                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+   805→                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+   806→                      >
+   807→                        {showConfirmPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+   808→                      </button>
+   809→                    </div>
+   810→                    {form.confirmPassword && form.confirmPassword !== form.password && (
+   811→                      <p className="text-[11px] text-red-500">Passwords do not match</p>
+   812→                    )}
+   813→                  </div>
+   814→                  </>
+   815→
+   816→                  <Button
+   817→                    onClick={handleNext}
+   818→                    className="w-full h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all mt-2"
+   819→                  >
+   820→                    Continue
+   821→                    <ArrowRight className="size-4 ml-2" />
+   822→                  </Button>
+   823→                </motion.div>
+   824→              )}
+   825→
+   826→              {/* STEP 2: Role Details */}
+   827→              {step === 2 && (
+   828→                <motion.div key="step-2" {...fadeInUp} className="space-y-4">
+   829→                  {/* Gender */}
+   830→                  <div className="space-y-2">
+   831→                    <Label className="text-sm font-medium text-foreground">
+   832→                      Gender *
+   833→                    </Label>
+   834→                    <div className="grid grid-cols-3 gap-2">
+   835→                      {GENDER_OPTIONS.map((g) => (
+   836→                        <button
+   837→                          key={g.value}
+   838→                          onClick={() => updateForm('gender', g.value)}
+   839→                          className={`py-2.5 rounded-xl text-sm font-medium transition-all border-2 ${
+   840→                            form.gender === g.value
+   841→                              ? 'border-brand-teal bg-brand-teal/10 text-brand-teal'
+   842→                              : 'border-border text-muted-foreground hover:border-muted-foreground/30'
+   843→                          }`}
+   844→                        >
+   845→                          {g.label}
+   846→                        </button>
+   847→                      ))}
+   848→                    </div>
+   849→                  </div>
+   850→
+   851→                  {/* City Selection */}
+   852→                  <div className="space-y-1.5">
+   853→                    <Label htmlFor="city" className="text-sm font-medium text-foreground">
+   854→                      City *
+   855→                    </Label>
+   856→                    <div className="relative">
+   857→                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   858→                      <select
+   859→                        id="city"
+   860→                        value={form.city}
+   861→                        onChange={(e) => updateForm('city', e.target.value)}
+   862→                        className="w-full pl-10 pr-4 h-11 rounded-xl border border-border bg-card text-sm text-foreground focus:border-brand-teal focus:ring-2 focus:ring-brand-teal/20 outline-none transition-all appearance-none"
+   863→                      >
+   864→                        <option value="">Select your city</option>
+   865→                        {CITIES.map((city) => (
+   866→                          <option key={city} value={city}>{city}</option>
+   867→                        ))}
+   868→                      </select>
+   869→                      <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
+   870→                        <svg className="size-4 text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+   871→                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+   872→                        </svg>
+   873→                      </div>
+   874→                    </div>
+   875→                  </div>
+   876→
+   877→                  <div className="flex gap-3 pt-2">
+   878→                    <Button
+   879→                      variant="outline"
+   880→                      onClick={handleBack}
+   881→                      className="flex-1 h-11 border-border text-muted-foreground hover:bg-muted rounded-xl font-medium"
+   882→                    >
+   883→                      <ArrowLeft className="size-4 mr-2" />
+   884→                      Back
+   885→                    </Button>
+   886→                    <Button
+   887→                      onClick={handleNext}
+   888→                      className="flex-1 h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
+   889→                    >
+   890→                      Continue
+   891→                      <ArrowRight className="size-4 ml-2" />
+   892→                    </Button>
+   893→                  </div>
+   894→                </motion.div>
+   895→              )}
+   896→
+   897→              {/* STEP 3: Profile Photo & Details */}
+   898→              {step === 3 && (
+   899→                <motion.div key="step-3" {...fadeInUp} className="space-y-4">
+   900→                  {/* Profile Photo Upload */}
+   901→                  <div className="flex flex-col items-center">
+   902→                    <Label className="text-sm font-medium text-foreground mb-3">
+   903→                      Profile Photo
+   904→                    </Label>
+   905→                    <button
+   906→                      onClick={handleAvatarUpload}
+   907→                      className="relative group"
+   908→                    >
+   909→                      <div className={`size-24 rounded-full flex items-center justify-center overflow-hidden border-[3px] transition-all ${
+   910→                        avatarPreview
+   911→                          ? 'border-brand-teal shadow-lg shadow-brand-teal/10'
+   912→                          : 'border-2 border-dashed border-border bg-muted group-hover:border-brand-teal'
+   913→                      }`}>
+   914→                        {avatarPreview ? (
+   915→                          <img src={avatarPreview} alt="Avatar" className="size-full object-cover" />
+   916→                        ) : (
+   917→                          <Camera className="size-8 text-muted-foreground group-hover:text-brand-teal transition-colors" />
+   918→                        )}
+   919→                      </div>
+   920→                      <div className="absolute bottom-0 right-0 size-7 bg-brand-teal rounded-full flex items-center justify-center shadow-md">
+   921→                        <Camera className="size-3.5 text-white" />
+   922→                      </div>
+   923→                    </button>
+   924→                    <p className="text-[11px] text-muted-foreground mt-2">Click to upload photo</p>
+   925→                  </div>
+   926→
+   927→                  {/* Bio */}
+   928→                  <div className="space-y-1.5">
+   929→                    <Label htmlFor="bio" className="text-sm font-medium text-foreground">
+   930→                      About You
+   931→                    </Label>
+   932→                    <div className="relative">
+   933→                      <FileText className="absolute left-3 top-3 size-4 text-muted-foreground" />
+   934→                      <Textarea
+   935→                        id="bio"
+   936→                        placeholder="Tell us a bit about yourself..."
+   937→                        value={form.bio}
+   938→                        onChange={(e) => updateForm('bio', e.target.value)}
+   939→                        className="pl-10 min-h-[80px] border-border focus:border-brand-teal focus:ring-brand-teal/20 rounded-xl resize-none"
+   940→                        rows={3}
+   941→                      />
+   942→                    </div>
+   943→                  </div>
+   944→
+   945→                  {/* Occupation (for tenants) */}
+   946→                  {form.role === 'TENANT' && (
+   947→                    <div className="space-y-1.5">
+   948→                      <Label htmlFor="occupation" className="text-sm font-medium text-foreground">
+   949→                        Occupation
+   950→                      </Label>
+   951→                      <div className="relative">
+   952→                        <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+   953→                        <Input
+   954→                          id="occupation"
+   955→                          placeholder="e.g., Software Engineer, Student"
+   956→                          value={form.occupation}
+   957→                          onChange={(e) => updateForm('occupation', e.target.value)}
+   958→                          className="pl-10 h-11 border-border focus:border-brand-teal focus:ring-brand-teal/20"
+   959→                        />
+   960→                      </div>
+   961→                    </div>
+   962→                  )}
+   963→
+   964→                  {/* Terms & Conditions */}
+   965→                  <div className="flex items-start gap-3 bg-muted rounded-xl p-3">
+   966→                    <Checkbox
+   967→                      id="terms"
+   968→                      checked={form.agreeTerms}
+   969→                      onCheckedChange={(checked) => updateForm('agreeTerms', !!checked)}
+   970→                      className="mt-0.5 data-[state=checked]:bg-brand-teal data-[state=checked]:border-brand-teal"
+   971→                    />
+   972→                    <Label htmlFor="terms" className="text-xs text-muted-foreground leading-relaxed cursor-pointer">
+   973→                      I agree to the{' '}
+   974→                      <button
+   975→                        type="button"
+   976→                        onClick={() => setCurrentView('TERMS')}
+   977→                        className="text-brand-teal hover:text-foreground font-semibold"
+   978→                      >
+   979→                        Terms of Service
+   980→                      </button>{' '}
+   981→                      and{' '}
+   982→                      <button
+   983→                        type="button"
+   984→                        onClick={() => setCurrentView('PRIVACY')}
+   985→                        className="text-brand-teal hover:text-foreground font-semibold"
+   986→                      >
+   987→                        Privacy Policy
+   988→                      </button>
+   989→                    </Label>
+   990→                  </div>
+   991→
+   992→                  <div className="flex gap-3 pt-1">
+   993→                    <Button
+   994→                      variant="outline"
+   995→                      onClick={handleBack}
+   996→                      className="flex-1 h-11 border-border text-muted-foreground hover:bg-muted rounded-xl font-medium"
+   997→                    >
+   998→                      <ArrowLeft className="size-4 mr-2" />
+   999→                      Back
+  1000→                    </Button>
+  1001→                    <Button
+  1002→                      onClick={handleSignup}
+  1003→                      disabled={isSubmitting}
+  1004→                      className="flex-1 h-11 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-xl shadow-lg shadow-brand-teal/20 transition-all"
+  1005→                    >
+  1006→                      {isSubmitting ? (
+  1007→                        <motion.div
+  1008→                          animate={{ rotate: 360 }}
+  1009→                          transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
+  1010→                          className="size-5 border-2 border-white/30 border-t-white rounded-full"
+  1011→                        />
+  1012→                      ) : (
+  1013→                        <>
+  1014→                          Create Account
+  1015→                          <ArrowRight className="size-4 ml-2" />
+  1016→                        </>
+  1017→                      )}
+  1018→                    </Button>
+  1019→                  </div>
+  1020→                </motion.div>
+  1021→              )}
+  1022→            </AnimatePresence>
+  1023→          </CardContent>
+  1024→        </Card>
+  1025→
+  1026→        {/* Social Signup (only on step 1) */}
+  1027→        {step === 1 && (
+  1028→          <motion.div
+  1029→            initial={{ opacity: 0 }}
+  1030→            animate={{ opacity: 1 }}
+  1031→            transition={{ delay: 0.3 }}
+  1032→            className="mt-5"
+  1033→          >
+  1034→            <div className="flex items-center gap-3 mb-4">
+  1035→              <Separator className="flex-1" />
+  1036→              <span className="text-xs text-muted-foreground font-medium">or sign up with</span>
+  1037→              <Separator className="flex-1" />
+  1038→            </div>
+  1039→            <div className="grid grid-cols-2 gap-3">
+  1040→              <button
+  1041→                onClick={() => handleSocialSignup('Google')}
+  1042→                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
+  1043→              >
+  1044→                <svg className="size-4" viewBox="0 0 24 24">
+  1045→                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+  1046→                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+  1047→                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+  1048→                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+  1049→                </svg>
+  1050→                Google
+  1051→              </button>
+  1052→              <button
+  1053→                onClick={() => handleSocialSignup('Facebook')}
+  1054→                className="flex items-center justify-center gap-2 h-10 rounded-xl border border-border hover:bg-muted transition-colors text-sm font-medium text-muted-foreground"
+  1055→              >
+  1056→                <svg className="size-4" fill="#1877F2" viewBox="0 0 24 24">
+  1057→                  <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+  1058→                </svg>
+  1059→                Facebook
+  1060→              </button>
+  1061→            </div>
+  1062→          </motion.div>
+  1063→        )}
+  1064→
+  1065→        {/* Back to Login */}
+  1066→        <p className="text-center text-sm text-muted-foreground mt-5">
+  1067→          Already have an account?{' '}
+  1068→          <button
+  1069→            onClick={() => setCurrentView('LOGIN')}
+  1070→            className="text-brand-teal hover:text-foreground font-semibold"
+  1071→          >
+  1072→            Sign In
+  1073→          </button>
+  1074→        </p>
+  1075→      </motion.div>
+  1076→    </div>
+  1077→  );
+  1078→}
+  1079→

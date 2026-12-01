@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -62,6 +62,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import { CITIES, BADGE } from '@/lib/constants';
 import type { KYCStatus, UserRole } from '@/lib/types';
 
@@ -162,6 +163,8 @@ const sectionVariants = {
 export default function ProfilePage() {
   const { currentUser, setCurrentUser, showToast, logout } = useAppStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const docTypeRef = useRef<'aadhaarFront' | 'aadhaarBack' | 'pan'>('aadhaarFront');
 
   // Edit states
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -179,11 +182,25 @@ export default function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatar || '');
 
   // KYC form
-  const [aadhaarNumber, setAadhaarNumber] = useState(currentUser?.aadhaarNumber || '');
-  const [panNumber, setPanNumber] = useState(currentUser?.panNumber || '');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
+  const [panNumber, setPanNumber] = useState('');
   const [aadhaarFront, setAadhaarFront] = useState<string | null>(null);
   const [aadhaarBack, setAadhaarBack] = useState<string | null>(null);
   const [panDoc, setPanDoc] = useState<string | null>(null);
+  const [kycFullName, setKycFullName] = useState(currentUser?.name || '');
+  const [kycDob, setKycDob] = useState('');
+  const [kycAddress, setKycAddress] = useState('');
+  const [kycTerms, setKycTerms] = useState(false);
+  const [kycSubmitting, setKycSubmitting] = useState(false);
+  const [serverKyc, setServerKyc] = useState<{
+    status: KYCStatus;
+    aadhaarMasked: string | null;
+    panMasked: string | null;
+    hasDocuments: boolean;
+  } | null>(null);
+
+  // Live owner stats (real data from /api/analytics + /api/pgs)
+  const [liveStats, setLiveStats] = useState<{ pgs: number; rooms: number; tenants: number; revenue: number } | null>(null);
 
   // Password form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -215,28 +232,111 @@ export default function ProfilePage() {
   useEffect(() => { localStorage.setItem('stayeg_notif_booking', String(bookingNotifs)); }, [bookingNotifs]);
   useEffect(() => { localStorage.setItem('stayeg_notif_promo', String(promoNotifs)); }, [promoNotifs]);
 
-  const kycStatus: KYCStatus = currentUser?.kycStatus || 'NOT_STARTED';
+  const authToken = () => `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`;
+
+  // Real KYC status from the server
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    fetch('/api/kyc', { headers: { Authorization: authToken() } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setServerKyc({
+          status: d.kycStatus || 'NOT_STARTED',
+          aadhaarMasked: d.aadhaarNumber || null,
+          panMasked: d.panNumber || null,
+          hasDocuments: !!d.hasDocuments,
+        });
+        if (d.fullName) setKycFullName(d.fullName);
+        if (d.dateOfBirth) setKycDob(d.dateOfBirth);
+        if (d.address) setKycAddress(d.address);
+      })
+      .catch(() => null);
+  }, [currentUser?.id]);
+
+  // Real owner stats from /api/analytics + /api/pgs
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    Promise.all([
+      authFetch(`/api/analytics?ownerId=${currentUser.id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      authFetch(`/api/pgs?ownerId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    ]).then(([analytics, pgs]) => {
+      if (Array.isArray(analytics)) analytics = null; // empty-array demo response guard
+      setLiveStats({
+        pgs: Array.isArray(pgs) ? pgs.length : 0,
+        rooms: analytics?.totalRooms ?? 0,
+        tenants: analytics?.activeTenants ?? 0,
+        revenue: analytics?.monthlyRevenue ?? 0,
+      });
+    });
+  }, [currentUser?.id]);
+
+  const kycStatus: KYCStatus = serverKyc?.status || currentUser?.kycStatus || 'NOT_STARTED';
   const kycConfig = KYC_CONFIG[kycStatus];
   const KYCIcon = kycConfig.icon;
-  const stats = STATS_CONFIG[currentUser?.role || 'TENANT'];
 
-  const handleSaveProfile = useCallback(() => {
+  // Real stats for owners; graceful placeholder for other roles
+  const stats = useMemo(() => {
+    if (currentUser?.role === 'OWNER' && liveStats) {
+      return [
+        { label: 'My PGs', icon: Building2, value: liveStats.pgs, color: 'bg-brand-teal/10 text-brand-teal' },
+        { label: 'Total Rooms', icon: Briefcase, value: liveStats.rooms, color: 'bg-brand-lime/15 text-brand-lime' },
+        { label: 'Active Tenants', icon: UserIcon, value: liveStats.tenants, color: 'bg-brand-sage/10 text-brand-sage' },
+        { label: 'Revenue (this month)', icon: CreditCard, value: liveStats.revenue, color: 'bg-brand-teal/10 text-brand-teal', isMonetary: true },
+      ];
+    }
+    return STATS_CONFIG[currentUser?.role || 'TENANT'].map((s) => ({ ...s, value: null as number | null }));
+  }, [currentUser?.role, liveStats]);
+
+  const handleSaveProfile = useCallback(async () => {
     if (!currentUser) return;
-    setCurrentUser({
-      ...currentUser,
-      name,
-      email,
-      phone,
-      gender,
-      age: age ? parseInt(age, 10) : undefined,
-      occupation,
-      city,
-      bio,
-      avatar: avatarUrl,
-    });
-    setIsEditingProfile(false);
-    toast.success('Profile updated successfully!');
-  }, [currentUser, setCurrentUser, name, email, phone, gender, age, occupation, city, bio, avatarUrl]);
+    if (!name.trim() || name.trim().length < 2) {
+      toast.error('Please enter your full name');
+      return;
+    }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits && phoneDigits.length !== 10) {
+      toast.error('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    try {
+      const res = await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: authToken() },
+        body: JSON.stringify({
+          name: name.trim(),
+          phone: phoneDigits ? `+91${phoneDigits.slice(-10)}` : undefined,
+          gender: gender || undefined,
+          age: age ? parseInt(age, 10) : undefined,
+          occupation: occupation || undefined,
+          city: city || undefined,
+          bio: bio || undefined,
+          avatar: avatarUrl || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const raw = data.user;
+        setCurrentUser({
+          ...currentUser,
+          name: raw.name,
+          phone: raw.phone || '',
+          gender: raw.gender || '',
+          age: raw.age,
+          occupation: raw.occupation || '',
+          city: raw.city || '',
+          bio: raw.bio || '',
+          avatar: raw.avatar || '',
+        });
+        setIsEditingProfile(false);
+        toast.success('Profile updated successfully!');
+      } else {
+        toast.error(data.error || 'Could not update profile');
+      }
+    } catch {
+      toast.error('Network error — please try again');
+    }
+  }, [currentUser, setCurrentUser, name, phone, gender, age, occupation, city, bio, avatarUrl]);
 
   const handleCancelEdit = useCallback(() => {
     if (!currentUser) return;
@@ -259,46 +359,141 @@ export default function ProfilePage() {
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const seed = file.name.replace(/\.[^/.]+$/, '') + Date.now();
-    const newUrl = `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(seed)}`;
-    setAvatarUrl(newUrl);
-    toast.success('Profile photo updated!');
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+      toast.error('Please choose a JPG, PNG or WebP image');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image must be under 5MB');
+      return;
+    }
+    // Real file processing: downscale to 256px JPEG data URL so it persists in the profile
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 256 / Math.max(img.width, img.height));
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { toast.error('Could not process the image'); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setAvatarUrl(canvas.toDataURL('image/jpeg', 0.82));
+        toast.success('Profile photo ready — click Save Changes to apply');
+      };
+      img.onerror = () => toast.error('Could not read the image file');
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => toast.error('Could not read the file');
+    reader.readAsDataURL(file);
+    e.target.value = '';
   }, []);
 
   const handleDocUpload = useCallback((type: 'aadhaarFront' | 'aadhaarBack' | 'pan') => {
-    const setters = { aadhaarFront: setAadhaarFront, aadhaarBack: setAadhaarBack, pan: setPanDoc };
-    const labels = { aadhaarFront: 'Aadhaar Card (Front)', aadhaarBack: 'Aadhaar Card (Back)', pan: 'PAN Card' };
-    // Simulated file upload
-    const fakeUrl = `https://api.dicebear.com/9.x/identicon/svg?seed=${type}${Date.now()}`;
-    setters[type](fakeUrl);
-    toast.success(`${labels[type]} uploaded successfully`);
+    docTypeRef.current = type;
+    if (docInputRef.current) {
+      docInputRef.current.value = '';
+      docInputRef.current.click();
+    }
   }, []);
 
-  const handleSubmitKYC = useCallback(() => {
-    if (!aadhaarNumber || !panNumber) {
-      toast.error('Please enter both Aadhaar and PAN numbers');
+  const handleDocFileSelected = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const type = docTypeRef.current;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) && !/pdf/.test(file.type)) {
+      toast.error('Documents must be JPG, PNG, WebP or PDF');
       return;
     }
-    if (aadhaarNumber.length < 12) {
-      toast.error('Please enter a valid 12-digit Aadhaar number');
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Document must be under 5MB');
       return;
     }
-    if (panNumber.length < 10) {
-      toast.error('Please enter a valid 10-character PAN number');
-      return;
-    }
-    if (!currentUser) return;
-    setCurrentUser({
-      ...currentUser,
-      aadhaarNumber,
-      panNumber: panNumber.toUpperCase(),
-      kycStatus: 'PENDING',
-    });
-    setIsEditingKYC(false);
-    toast.success('KYC documents submitted for verification! You will be notified within 24-48 hours.');
-  }, [aadhaarNumber, panNumber, currentUser, setCurrentUser]);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      const setters = { aadhaarFront: setAadhaarFront, aadhaarBack: setAadhaarBack, pan: setPanDoc };
+      const labels = { aadhaarFront: 'Aadhaar Card (Front)', aadhaarBack: 'Aadhaar Card (Back)', pan: 'PAN Card' };
+      setters[type](dataUrl);
+      toast.success(`${labels[type]} attached`);
+    };
+    reader.onerror = () => toast.error('Could not read the file');
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }, []);
 
-  const handleChangePassword = useCallback(() => {
+  const handleSubmitKYC = useCallback(async () => {
+    if (!kycFullName.trim() || kycFullName.trim().length < 2) {
+      toast.error('Enter your full name as it appears on your Aadhaar');
+      return;
+    }
+    if (!kycDob) {
+      toast.error('Date of birth is required');
+      return;
+    }
+    if (!kycAddress.trim() || kycAddress.trim().length < 10) {
+      toast.error('Enter your current residential address');
+      return;
+    }
+    if (aadhaarNumber.replace(/\D/g, '').length !== 12) {
+      toast.error('Enter a valid 12-digit Aadhaar number');
+      return;
+    }
+    if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(panNumber.toUpperCase())) {
+      toast.error('Enter a valid PAN (format: ABCDE1234F)');
+      return;
+    }
+    const documents = [
+      aadhaarFront ? { type: 'aadhaar-front', data: aadhaarFront } : null,
+      aadhaarBack ? { type: 'aadhaar-back', data: aadhaarBack } : null,
+      panDoc ? { type: 'pan-front', data: panDoc } : null,
+    ].filter(Boolean) as Array<{ type: string; data: string }>;
+    if (documents.length === 0) {
+      toast.error('Upload at least one KYC document (Aadhaar or PAN)');
+      return;
+    }
+    if (!kycTerms) {
+      toast.error('Please accept the KYC declaration to continue');
+      return;
+    }
+    setKycSubmitting(true);
+    try {
+      const res = await fetch('/api/kyc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authToken() },
+        body: JSON.stringify({
+          fullName: kycFullName.trim(),
+          dateOfBirth: kycDob,
+          address: kycAddress.trim(),
+          city: city || 'Bangalore',
+          occupation: occupation || undefined,
+          aadhaarNumber: aadhaarNumber.replace(/\D/g, ''),
+          panNumber: panNumber.toUpperCase(),
+          documents,
+          termsAccepted: true,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && (data.success || data.kycStatus)) {
+        setServerKyc({
+          status: 'PENDING',
+          aadhaarMasked: data.aadhaarNumber || `**** ${aadhaarNumber.slice(-4)}`,
+          panMasked: data.panNumber || `****${panNumber.slice(-4)}`,
+          hasDocuments: true,
+        });
+        setIsEditingKYC(false);
+        toast.success('KYC submitted for verification. We will notify you within 24-48 hours.');
+      } else {
+        toast.error(data.error || 'Could not submit KYC — please try again');
+      }
+    } catch {
+      toast.error('Network error — please try again');
+    }
+    setKycSubmitting(false);
+  }, [kycFullName, kycDob, kycAddress, aadhaarNumber, panNumber, aadhaarFront, aadhaarBack, panDoc, kycTerms, city, occupation]);
+
+  const handleChangePassword = useCallback(async () => {
     if (!currentPassword) {
       toast.error('Please enter your current password');
       return;
@@ -311,21 +506,47 @@ export default function ProfilePage() {
       toast.error('Passwords do not match');
       return;
     }
-    // Demo mode — no actual password verification is performed
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    toast.success('Password updated! (Demo mode — no actual verification)');
+    try {
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: authToken() },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (res.ok && (data.success || data.ok)) {
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        toast.success('Password updated. Use the new password next time you sign in.');
+      } else {
+        toast.error(data.error || 'Password update failed — check your current password');
+      }
+    } catch {
+      toast.error('Network error — please try again');
+    }
   }, [currentPassword, newPassword, confirmPassword]);
 
   const handleDeleteAccount = useCallback(() => {
-    toast.success('Account deletion request submitted. You will be logged out.');
+    // Record the deletion request server-side, then sign the user out
+    fetch('/api/activity-log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: authToken() },
+      body: JSON.stringify({
+        ownerId: currentUser?.id,
+        action: 'ACCOUNT_DELETE_REQUEST',
+        entityType: 'USER',
+        entityId: currentUser?.id,
+        details: { email: currentUser?.email, requestedAt: new Date().toISOString() },
+      }),
+    }).catch(() => null);
+    toast.success('Account deletion request recorded. You have been signed out.');
     setTimeout(() => {
       logout();
     }, 1500);
-  }, [logout]);
+  }, [currentUser, logout]);
 
-  const formatStatValue = (value: number, isMonetary = false) => {
+  const formatStatValue = (value: number | null, isMonetary = false) => {
+    if (value === null || value === undefined) return '—';
     if (isMonetary) {
       if (value >= 100000) return `₹${(value / 100000).toFixed(1)}L`;
       if (value >= 1000) return `₹${(value / 1000).toFixed(1)}K`;
@@ -446,7 +667,7 @@ export default function ProfilePage() {
                   </div>
                   <div className="min-w-0">
                     <div className="text-lg font-bold text-foreground truncate">
-                      {stat.label === 'Rating' ? stat.value.toFixed(1) : formatStatValue(stat.value, stat.isMonetary)}
+                      {stat.label === 'Rating' && typeof stat.value === 'number' ? stat.value.toFixed(1) : formatStatValue(stat.value as number | null, stat.isMonetary)}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">{stat.label}</div>
                   </div>
@@ -724,6 +945,61 @@ export default function ProfilePage() {
                 <>
                   <Separator />
 
+                  {/* Hidden file input for KYC documents (real upload) */}
+                  <input
+                    ref={docInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    className="hidden"
+                    onChange={handleDocFileSelected}
+                  />
+
+                  {/* Full Name (as per Aadhaar) */}
+                  <div className="space-y-2">
+                    <Label htmlFor="kyc-fullname" className="text-sm font-medium text-muted-foreground">
+                      Full Name (as per Aadhaar)
+                    </Label>
+                    <div className="relative">
+                      <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                      <Input
+                        id="kyc-fullname"
+                        value={kycFullName}
+                        onChange={(e) => setKycFullName(e.target.value)}
+                        placeholder="Your full legal name"
+                        className="pl-9"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Date of Birth + Address */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="kyc-dob" className="text-sm font-medium text-muted-foreground">Date of Birth</Label>
+                      <Input
+                        id="kyc-dob"
+                        type="date"
+                        value={kycDob}
+                        max={new Date(Date.now() - 18 * 365.25 * 24 * 3600 * 1000).toISOString().slice(0, 10)}
+                        onChange={(e) => setKycDob(e.target.value)}
+                      />
+                      <p className="text-xs text-muted-foreground">You must be 18 or older</p>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="kyc-city" className="text-sm font-medium text-muted-foreground">City</Label>
+                      <Input id="kyc-city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="Bangalore" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="kyc-address" className="text-sm font-medium text-muted-foreground">Current Residential Address</Label>
+                    <Input
+                      id="kyc-address"
+                      value={kycAddress}
+                      onChange={(e) => setKycAddress(e.target.value)}
+                      placeholder="Flat / street / locality, Bangalore"
+                    />
+                  </div>
+
                   {/* Aadhaar Number */}
                   <div className="space-y-2">
                     <Label htmlFor="aadhaar" className="text-sm font-medium text-muted-foreground">
@@ -855,13 +1131,27 @@ export default function ProfilePage() {
 
                   <Separator />
 
+                  {/* KYC Declaration */}
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={kycTerms}
+                      onChange={(e) => setKycTerms(e.target.checked)}
+                      className="mt-0.5 size-4 accent-[hsl(var(--brand-teal))]"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      I declare that the information and documents provided are true and belong to me. StayEg may verify them with the issuing authorities.
+                    </span>
+                  </label>
+
                   {/* Submit Button */}
                   <Button
                     onClick={handleSubmitKYC}
+                    disabled={kycSubmitting}
                     className="w-full bg-brand-teal hover:bg-brand-deep text-white gap-2 h-11"
                   >
                     <ShieldCheck className="size-5" />
-                    Submit for Verification
+                    {kycSubmitting ? 'Submitting…' : 'Submit for Verification'}
                   </Button>
                 </>
               ) : kycStatus === 'PENDING' ? (
@@ -874,9 +1164,11 @@ export default function ProfilePage() {
                     We are reviewing your documents. You&apos;ll receive a notification once the verification is complete.
                     This usually takes 24-48 hours.
                   </p>
-                  {currentUser?.aadhaarNumber && (
+                  {(serverKyc?.aadhaarMasked || serverKyc?.panMasked) && (
                     <p className="text-xs text-muted-foreground mt-3">
-                      Aadhaar: **** **** {currentUser.aadhaarNumber.slice(-4)} &bull; PAN: ****{currentUser.panNumber?.slice(-4)}
+                      {serverKyc?.aadhaarMasked && <>Aadhaar: {serverKyc.aadhaarMasked}</>}
+                      {serverKyc?.aadhaarMasked && serverKyc?.panMasked && ' • '}
+                      {serverKyc?.panMasked && <>PAN: {serverKyc.panMasked}</>}
                     </p>
                   )}
                 </div>
@@ -890,8 +1182,8 @@ export default function ProfilePage() {
                     Your identity has been verified successfully. You have full access to all platform features.
                   </p>
                   <div className="flex items-center justify-center gap-4 mt-3 text-xs text-muted-foreground">
-                    <span>Aadhaar: **** **** {currentUser?.aadhaarNumber?.slice(-4)}</span>
-                    <span>PAN: ****{currentUser?.panNumber?.slice(-4)}</span>
+                    {serverKyc?.aadhaarMasked && <span>Aadhaar: {serverKyc.aadhaarMasked}</span>}
+                    {serverKyc?.panMasked && <span>PAN: {serverKyc.panMasked}</span>}
                   </div>
                   <Button
                     variant="outline"
