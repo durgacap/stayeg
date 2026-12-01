@@ -412,12 +412,17 @@ export default function TenantSupport() {
             </div>
           </div>
           <DialogFooter className="mt-2">
+            {!activePg && (
+              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 w-full">
+                Complaints are linked to your PG stay. Once you check into a PG you can raise issues here — or email support@stayeg.in.
+              </p>
+            )}
             <Button variant="outline" onClick={() => setComplaintDialogOpen(false)} className="h-9 text-xs rounded-lg">
               Cancel
             </Button>
             <Button
               onClick={handleSubmitComplaint}
-              disabled={submitting || !formTitle.trim()}
+              disabled={submitting || !formTitle.trim() || !activePg}
               className="h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg"
             >
               {submitting ? <Loader2 className="size-3.5 animate-spin mr-1" /> : <Send className="size-3.5 mr-1" />}
