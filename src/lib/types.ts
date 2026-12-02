@@ -57,6 +57,7 @@ export type AppView =
   | 'OWNER_COMPLAINTS'
   | 'OWNER_QR'
   | 'OWNER_SUPPORT'
+  | 'OWNER_PROFILE'
   | 'REMINDERS'
   | 'NEW_MESSAGE'
   | 'AI_CHAT'

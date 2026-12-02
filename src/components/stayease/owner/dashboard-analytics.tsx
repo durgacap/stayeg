@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import {
   Building2, BedDouble, Users, IndianRupee, AlertTriangle,
   Activity, CalendarDays, CreditCard, MessageSquare, TrendingUp,
-  TrendingDown, Phone, Clock, ChevronRight, ArrowUpRight, ArrowDownRight,
+  TrendingDown, Phone, Clock, ChevronRight, ArrowUpRight, ArrowDownRight, UserCog,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -141,6 +141,7 @@ export default function OwnerDashboard() {
 
   const quickActions = [
     { label: 'Add PG', icon: Building2, view: 'OWNER_PGS' as const, color: 'from-brand-deep to-brand-teal' },
+    { label: 'My Profile', icon: UserCog, view: 'OWNER_PROFILE' as const, color: 'from-brand-deep to-brand-teal' },
     { label: 'View Tenants', icon: Users, view: 'OWNER_TENANTS' as const, color: 'from-emerald-500 to-green-600' },
     { label: 'Rooms & Beds', icon: BedDouble, view: 'OWNER_ROOMS' as const, color: 'from-teal-500 to-cyan-500' },
     { label: 'Collect Rent', icon: CreditCard, view: 'OWNER_RENT' as const, color: 'from-amber-500 to-orange-500' },

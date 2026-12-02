@@ -19,6 +19,7 @@ import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import { PRICING_PLANS, CITIES } from '@/lib/constants';
 import type { KYCStatus, PGOwnerProfile, User } from '@/lib/types';
 
@@ -106,13 +107,11 @@ export default function OwnerProfile() {
     showToast('Preferences updated');
   }, [showToast]);
 
-  // ── Handle KYC verification start ──
+  // ── KYC verification start — route to the real KYC form on the profile page ──
   const handleStartKYC = useCallback(() => {
-    const newStatus: KYCStatus = 'PENDING';
-    setLocalKycStatus(newStatus);
-    try { localStorage.setItem('ownerKycStatus', newStatus); } catch { /* ignore */ }
-    showToast('KYC verification request submitted successfully!');
-  }, [showToast]);
+    setCurrentView('PROFILE');
+    showToast('Complete the KYC form to verify your identity.');
+  }, [setCurrentView, showToast]);
 
   // ── Load profile data from currentUser + API ──
   const loadProfile = useCallback(async () => {
@@ -122,7 +121,7 @@ export default function OwnerProfile() {
     }
     try {
       // Fetch PG owner profile
-      const res = await fetch(`/api/pg-owner-profile?userId=${currentUser.id}`);
+      const res = await authFetch(`/api/pg-owner-profile?userId=${currentUser.id}`);
       if (res.ok) {
         const json = await res.json();
         const data = json.data as PGOwnerProfile | null;
@@ -193,7 +192,7 @@ export default function OwnerProfile() {
     if (!currentUser?.id) return;
     setSubmitting(true);
     try {
-      const res = await fetch('/api/auth', {
+      const res = await authFetch('/api/auth', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: currentUser.id, ...personalForm }),
@@ -217,7 +216,7 @@ export default function OwnerProfile() {
     if (!currentUser?.id) return;
     setSubmitting(true);
     try {
-      const res = await fetch('/api/auth', {
+      const res = await authFetch('/api/auth', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: currentUser.id, ...businessForm }),
@@ -243,7 +242,7 @@ export default function OwnerProfile() {
     try {
       const payload = { userId: currentUser.id, ...pgForm, profileCompleted: true };
       const method = profileExists ? 'PUT' : 'POST';
-      const res = await fetch('/api/pg-owner-profile', {
+      const res = await authFetch('/api/pg-owner-profile', {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

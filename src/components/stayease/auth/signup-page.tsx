@@ -198,9 +198,10 @@ export default function SignupPage() {
       if (res.ok && data.success) {
         setEmailOTPStage('sent');
         setOtpCountdown(30);
-        if (data.data?.demoOtp) {
-          setInstantCode(data.data.demoOtp);
-          showToast('Your verification code: ' + data.data.demoOtp);
+        const instant = data.data?.verificationCode;
+        if (instant) {
+          setInstantCode(instant);
+          showToast('Your verification code: ' + instant);
         } else {
           showToast('Verification code sent to ' + form.email);
         }
@@ -383,15 +384,8 @@ export default function SignupPage() {
       if (res.ok && data.user) {
         const raw = data.user;
 
-        // OWNER accounts require admin approval — don't auto-login
-        if (raw.role === 'OWNER') {
-          showToast('Account created! Your PG Owner account is pending admin approval.');
-          setCurrentView('LOGIN');
-          setIsSubmitting(false);
-          return;
-        }
-
-        // Non-OWNER roles: auto-login with JWT token
+        // All accounts are active immediately — auto-login with the JWT.
+        // (Owner PG listings still start as PENDING until StayEg verifies them.)
         const user: User = {
           id: raw.id,
           name: raw.name,
@@ -407,7 +401,12 @@ export default function SignupPage() {
           createdAt: raw.created_at,
         };
         login(user, data.token); // Pass JWT token for API auth
-        showToast('Account created! Welcome, ' + form.fullName + '!');
+
+        if (raw.role === 'OWNER') {
+          showToast('Welcome, ' + form.fullName + '! Set up your owner profile and list your first PG.');
+        } else {
+          showToast('Account created! Welcome, ' + form.fullName + '!');
+        }
         setIsSubmitting(false);
         return;
       }

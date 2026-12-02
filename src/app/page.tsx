@@ -7,7 +7,7 @@ import {
   Home, Search, CalendarDays, MessageSquare,
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
-  UsersRound, ChevronRight, IndianRupee, QrCode,
+  UsersRound, ChevronRight, IndianRupee, QrCode, UserCog,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -62,6 +62,7 @@ const ComplaintManagement = dynamic(() => import('@/components/stayease/owner/co
 const AIAssistant = dynamic(() => import('@/components/stayease/owner/ai-assistant').catch(() => () => null), { ssr: false });
 const QROnboarding = dynamic(() => import('@/components/stayease/owner/qr-onboarding').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerContactSupport = dynamic(() => import('@/components/stayease/owner/contact-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const OwnerProfile = dynamic(() => import('@/components/stayease/owner/owner-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ProfilePage = dynamic(() => import('@/components/stayease/profile/profile-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantProfile = dynamic(() => import('@/components/stayease/tenant/tenant-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -119,6 +120,7 @@ const OWNER_NAV = [
   { view: 'OWNER_ROOMS' as const, label: 'Rooms', icon: BedDouble },
   { view: 'OWNER_COMPLAINTS' as const, label: 'Complaints', icon: AlertTriangle },
   { view: 'OWNER_QR' as const, label: 'QR Code', icon: QrCode },
+  { view: 'OWNER_PROFILE' as const, label: 'Profile', icon: UserCog },
   { view: 'OWNER_VENDORS' as const, label: 'Vendors', icon: Wrench },
   { view: 'OWNER_WORKERS' as const, label: 'Staff', icon: HardHat },
   { view: 'OWNER_SUPPORT' as const, label: 'Support', icon: MessageSquare },
@@ -150,7 +152,7 @@ const DEEPLINK_VIEWS = new Set([
   'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP', 'PROFILE',
   // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
-  'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT',
+  'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
 const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
@@ -329,7 +331,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (
@@ -357,6 +359,7 @@ function MainContent() {
         case 'OWNER_COMPLAINTS': return <ComplaintManagement />;
         case 'OWNER_QR': return <QROnboarding />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
+        case 'OWNER_PROFILE': return <OwnerProfile />;
         case 'PROFILE': return <ProfilePage />;
         // Owners can browse the public surfaces too (footer links, discovery)
         case 'LANDING': return <HeroSection />;

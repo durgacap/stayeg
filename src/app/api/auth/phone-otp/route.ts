@@ -3,11 +3,11 @@
  *
  * StayEg phone verification using the persistent pool of 10 unique OTPs.
  *
- * Product flow (demo SMS delivery):
+ * Product flow (in-app code delivery — SMS gateway pending):
  *   1. User enters their phone number -> action=send
  *   2. Server assigns ONE of the 10 pool OTPs to this number (least-recently
- *      used first) and returns it as `demoOtp` — the UI DISPLAYS this code
- *      (no SMS gateway is configured in this environment).
+ *      used first) and returns it as `verificationCode` — the UI DISPLAYS this
+ *      code so the user can verify now (no SMS gateway is configured yet).
  *   3. User types the displayed code -> action=verify
  *   4. On success: phone recorded as verified (USER_VERIFICATION ledger) and,
  *      if a user with that phone exists, a session JWT is issued (login).
@@ -96,10 +96,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         data: {
-          message: `Demo delivery: one of the ${PHONE_OTP_POOL_SIZE} StayEg OTPs has been assigned to you. Use the code shown below.`,
+          message: `Your StayEg verification code is ready. Use the code shown below to continue.`,
           expiresIn: PHONE_OTP_TTL_MINUTES * 60,
           expiresAt,
-          demoOtp: otp,
+          verificationCode: otp,
           poolSlot: slot,
           poolSize: PHONE_OTP_POOL_SIZE,
         },
