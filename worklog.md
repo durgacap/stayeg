@@ -453,3 +453,49 @@ Stage Summary:
 - Full auth cycle verified end-to-end at API and browser level: verify email → choose User ID/password → login → change password → forgot/reset → login again.
 - Mobile: all key views verified at 390px — zero horizontal overflow, 44px touch targets, sticky CTAs, bottom nav intact.
 - Known operational note: Supabase built-in SMTP has a small per-hour quota; when exhausted the app clearly labels the demo code fallback (and auto-upgrades to real email when quota resets or RESEND_API_KEY is configured).
+
+---
+Task ID: 21
+Agent: Slide Renderer (slides[0:6])
+Task: Render StayEg investor deck slides 1-6 (1280x720 HTML, Slate & Gold design)
+
+Work Log:
+- slide_01.html (Cover): 55/45 split cover with Sora 800 "StayEg" wordmark (gold underline block under "Eg"), kicker, tagline, subline, stayeg.in + seed-round footer row, and full-bleed right photo card (e76e3e9ad0fa.jpg) with gold border and "Verified PG rooms, managed digitally" chip.
+- slide_02.html (The Problem): headline + tinted BBMP-shutdown context strip + three icon cards (Tenants / PG Owners / The gap) + gold-left-border takeaway bar on the PG long tail.
+- slide_03.html (Market Opportunity): three stat cards ($0.66B -> $1.96B, 24.3% CAGR, <20% hostel share) with sources footnote, right full-height Bengaluru photo card (11c6f6fa3a7d.jpg), and funding-revival bottom band ($81.7M, $274M Stanza FY25).
+- slide_04.html (The Solution): 5-card bento grid (Tenants Discovery, PG Owners SaaS, Vendors, gold-bordered Trust Engine, wide Asset-light card) with Material Icons, gold reserved for Trust card only.
+- slide_05.html (Product - Tenant Experience): six check_circle feature list left, pure HTML/CSS phone mock right titled "stayeg.in - Explore" with three PG cards (Sri Lakshmi/Bluestone/UrbanNest, badges incl. gold Verified) and nearby-services row.
+- slide_06.html (Product - PG Owner Dashboard): 4x3 grid of 11 module tiles plus dark "11 MODULES" count tile, and gold "Claiming first" callout on claims-first distribution.
+
+Stage Summary:
+- 6/6 slides written to /home/z/my-project/download/slides/ as standalone 1280x720 pages linking global.css relatively; palette/typography locked to #FAFBFC/#16374A/#D9A441 + Sora/Inter; no speaker notes (per brief); layouts diversified with no back-to-back repeats.
+
+---
+Task ID: Slides 13-17 Render (sub-agent)
+Task: StayEg Investor Deck - render slides[12:17] (Go-To-Market, Roadmap, Financial Outlook, The Ask, Closing)
+
+Work Log:
+- slide_13.html (Go-To-Market): four numbered stage cards (Seed / Convert / Monetise with gold top strip / Compound) over two tinted economics + city-replication cards, ghost step numerals as decor.
+- slide_14.html (Roadmap): horizontal CSS horizon rail with 4 dot-anchored columns (Now gold-tinted card, Next, Later, Exploring dashed-tint) and dot-marked item lists, verbatim 0-3/3-6/6-12 month chips.
+- slide_15.html (Financial Outlook): "Illustrative model — not a forecast" chip, three stacked math cards (Owners Rs 50L / Badges Rs 10L / Featured Rs 36L) with solid-gold "~Rs 1 Cr ARR" total band, right "Margin shape" card and diligence footnote.
+- slide_16.html (The Ask): dark slate ask band with gold "Rs 4-8 Cr ($500K-$1M) seed" + runway chip, CSS-width use-of-funds bars (45/25/20/10%), "India funding-ready" checklist card, gold-edged milestones strip.
+- slide_17.html (Closing): premium left wordmark (StayEg with deep-gold Eg + gold underline block), traction paragraph, contact block, diligence strip, and the provided image (f73ed312b626.jpg) in a gold-bordered rounded card; no thank-you cliches.
+
+Stage Summary:
+- 5/5 slides written to /home/z/my-project/download/slides/ as standalone 1280x720 pages linking global.css relatively; speaker_notes "none" honored; all verified in headless browser at exactly 1280x720 with zero overflow and closing image confirmed loading.
+
+---
+Task ID: Slide Rendering (slides[6:12])
+Agent: Slide Sub-Agent
+Task: Render StayEg investor deck slides 07-12 as 1280x720 HTML pages in /home/z/my-project/download/slides/
+
+Work Log:
+- slide_07.html (Trust & Operations Engine): rendered "Trust is the product." with four numbered claim-to-moderation step cards, a "Why it compounds" panel of three moat bullets, and a dark DPDP compliance strip.
+- slide_08.html (Platform Feature Matrix): rendered the full 5-column x 12-row capability table (Tenant/Owner/Admin/Vendor) with gold check icons, muted dashes, zebra rows, gold-tinted Owner column, and the 45 views / 85+ endpoints footer note.
+- slide_09.html (Technology & Architecture): rendered three stack columns (Application / Data & services / Trust & ops, storage icon used since "database" glyph is absent from Material Icons legacy) plus a dark 4-stat band (85+, 45, 2,400+, ~10x) and the software-economics footnote.
+- slide_10.html (Traction & Current Status): rendered four stat cards (2,400+ hero in gold, 45, 85+, 4) above an R1-R4 release timeline with status pills (Shipped/In build/Next/Planned) and the stayeg.in verifiability note.
+- slide_11.html (Business Model): rendered the 5-row revenue table with split price/qualifier cells and green Rs 0 tenant row beside a "Why it works" logic card, with the R3 pricing-validation footer.
+- slide_12.html (Competition): rendered the three-way comparison with gold-ringed elevated StayEg card and the dark positioning bar "We do not compete for beds - we power the beds everyone else ignores."
+
+Stage Summary:
+- All six slides committed, link global.css relatively, use only the committed Slate & Gold palette/Sora+Inter, contain no speaker notes, and no layout repeats back-to-back.
