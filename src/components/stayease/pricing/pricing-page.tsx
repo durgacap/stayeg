@@ -407,7 +407,7 @@ export default function PricingPage() {
               <h2 className="text-2xl font-bold mb-2">Still Have Questions?</h2>
               <p className="text-muted-foreground mb-6 max-w-lg mx-auto">
                 Our sales team is here to help you choose the right plan for your PG business.
-                Get a personalized demo and custom pricing for your needs.
+                Get a personalized walkthrough and custom pricing for your needs.
               </p>
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                 <Button

@@ -242,9 +242,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Create user — OWNER role requires admin approval
+    // Create user — accounts are approved immediately. Fraud control stays
+    // at the LISTING level: every PG an owner creates is status 'PENDING'
+    // until the StayEg team verifies it, so blocked accounts only hurt the
+    // owner experience without adding safety.
     const userRole = requestedRole;
-    const isApproved = userRole === 'OWNER' ? false : true;
+    const isApproved = true;
 
     // Hash password before storing (may be absent for staff-created tenants)
     const hashedPassword = password ? await hashPassword(password) : null;

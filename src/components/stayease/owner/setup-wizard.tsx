@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
+import { useQueryClient } from '@tanstack/react-query';
 import { CITIES, AMENITIES_LIST, PRICING_PLANS } from '@/lib/constants';
 import type { RoomType, WorkerRole, WorkerShift } from '@/lib/types';
 
@@ -828,6 +829,7 @@ export default function OwnerSetupWizard({
   onClose: () => void;
 }) {
   const { setCurrentView, currentUser, showToast } = useAppStore();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState(0);
   const [showSuccess, setShowSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1047,6 +1049,8 @@ export default function OwnerSetupWizard({
           showToast(`Setup complete with ${warnings.length} warning(s). Some items may need manual setup.`);
         }
         setShowSuccess(true);
+        // Refresh every dashboard/PG query so the new listing shows immediately
+        queryClient.invalidateQueries();
         // Mark setup done IMMEDIATELY — if the owner closes the tab or reloads
         // during the 3s success window, the wizard must never nag them again.
         try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }

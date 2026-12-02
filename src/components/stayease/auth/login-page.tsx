@@ -166,9 +166,10 @@ export default function LoginPage() {
       if (res.ok && data.success) {
         setShowOTP(true);
         setResendCountdown(30);
-        if (data.data?.demoOtp) {
-          setInstantCode(data.data.demoOtp);
-          showToast('Your verification code: ' + data.data.demoOtp);
+        const instant = data.data?.verificationCode;
+        if (instant) {
+          setInstantCode(instant);
+          showToast('Your verification code: ' + instant);
         } else {
           showToast('Verification code sent to ' + email + '. Check your inbox.');
         }
@@ -183,7 +184,7 @@ export default function LoginPage() {
 
   /* ────────────────────────────────────────
      Phone OTP — Step 1: Send OTP
-     POST /api/auth/phone-otp (pool of 10 StayEg OTPs)
+     POST /api/auth/phone-otp (in-app code while SMS gateway is pending)
      ──────────────────────────────────────── */
   const handleSendOTP = async () => {
     if (phone.length < 10) {
@@ -202,9 +203,10 @@ export default function LoginPage() {
       if (res.ok && data.success) {
         setShowOTP(true);
         setResendCountdown(30);
-        if (data.data?.demoOtp) {
-          setInstantCode(data.data.demoOtp);
-          showToast('Your verification code: ' + data.data.demoOtp);
+        const instant = data.data?.verificationCode;
+        if (instant) {
+          setInstantCode(instant);
+          showToast('Your verification code: ' + instant);
         } else {
           showToast('OTP sent to ' + phone);
         }
@@ -701,7 +703,9 @@ export default function LoginPage() {
                             </p>
                           </div>
                           <p className="text-[11px] text-muted-foreground mb-1.5">
-                            Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.
+                            {loginMethod === 'phone'
+                              ? 'SMS delivery is being set up — use this code to verify now.'
+                              : 'Email delivery is temporarily busy — use this code now. A copy was also sent to your inbox.'}
                           </p>
                           <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">
                             {instantCode}

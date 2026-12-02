@@ -321,9 +321,10 @@ export default function TenantProfile() {
       const data = await res.json();
       if (res.ok && data.success) {
         setPhoneStage('otp');
-        setPhoneInstantCode(data.data?.demoOtp || '');
-        if (data.data?.demoOtp) {
-          toast.success('Your verification code: ' + data.data.demoOtp);
+        const instant = data.data?.verificationCode;
+        setPhoneInstantCode(instant || '');
+        if (instant) {
+          toast.success('Your verification code: ' + instant);
         } else {
           toast.success('OTP sent to your mobile number');
         }

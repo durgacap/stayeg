@@ -1,8 +1,8 @@
-import { supabase } from '@/lib/supabase';
+import { prisma as db } from '@/lib/prisma';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminSecret } from '@/lib/api-auth';
 
-// GET /api/pg-setup/review?all=true&status=PENDING — Admin list all pending setups
+// GET /api/pg-setup/review?status=PENDING — Admin list all setups
 export async function GET(request: NextRequest) {
   try {
     const authError = requireAdminSecret(request);
@@ -11,20 +11,11 @@ export async function GET(request: NextRequest) {
     const { searchParams } = request.nextUrl;
     const status = searchParams.get('status');
 
-    try {
-      let query = supabase.from('pg_setups').select('*').order('submitted_at', { ascending: false });
-      if (status) query = query.eq('status', status);
-      const { data, error } = await query;
-      if (!error && data) {
-        return NextResponse.json({ success: true, data });
-      }
-      console.warn('GET /api/pg-setup/review supabase error:', error?.message);
-    } catch {
-      // fall through
-    }
-
-    // Demo fallback — return empty
-    return NextResponse.json({ success: true, data: [] });
+    const rows = await db.pgSetup.findMany({
+      where: status ? { status } : undefined,
+      orderBy: { submittedAt: 'desc' },
+    });
+    return NextResponse.json({ success: true, data: rows });
   } catch (error) {
     console.error('GET /api/pg-setup/review error:', error);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });
@@ -48,35 +39,21 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Status must be APPROVED or REJECTED' }, { status: 400 });
     }
 
-    const updateData = {
-      status: newStatus,
-      adminNotes: adminNotes || null,
-      reviewedAt: new Date(),
-    };
-
-    // Try Supabase
-    try {
-      const supabaseUpdate = {
-        status: newStatus,
-        admin_notes: adminNotes || null,
-        reviewed_at: new Date().toISOString(),
-      };
-      const { data, error } = await supabase
-        .from('pg_setups')
-        .update(supabaseUpdate)
-        .eq('id', id)
-        .select()
-        .single();
-
-      if (!error && data) {
-        return NextResponse.json({ success: true, data });
-      }
-      console.warn('PUT /api/pg-setup/review supabase error:', error?.message);
-    } catch {
-      // fall through
+    const existing = await db.pgSetup.findUnique({ where: { id } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Setup not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ success: false, error: 'Setup not found' }, { status: 404 });
+    const row = await db.pgSetup.update({
+      where: { id },
+      data: {
+        status: newStatus,
+        adminNotes: adminNotes || null,
+        reviewedAt: new Date(),
+      },
+    });
+
+    return NextResponse.json({ success: true, data: row });
   } catch (error) {
     console.error('PUT /api/pg-setup/review error:', error);
     return NextResponse.json({ success: false, error: 'Internal server error' }, { status: 500 });

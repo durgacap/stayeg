@@ -190,3 +190,52 @@ model Worker {
   @@index([pgId])
   @@index([role])
 }
+
+// ────────────────────────────────────────────────────────────
+// PG Owner onboarding — durable store (SQLite).
+// Supersedes the old in-memory fallbacks in /api/pg-setup and
+// /api/pg-owner-profile so owner submissions always persist.
+// ────────────────────────────────────────────────────────────
+model PgSetup {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  ownerType         String   @default("INDIVIDUAL") // INDIVIDUAL, COMPANY, PARTNERSHIP
+  businessName      String
+  businessAddress   String
+  businessCity      String   @default("Bangalore")
+  gstNumber         String?
+  panNumber         String?
+  yearsOfExperience Int      @default(0)
+  totalPGs          Int      @default(0)
+  preferredAreas    String   @default("")
+  pgDescription     String?
+  amenities         String   @default("")
+  emergencyContact  String
+  emergencyPhone    String
+  idProofType       String   @default("AADHAAR") // AADHAAR, PAN, PASSPORT, DRIVING_LICENSE
+  idProofNumber     String
+  status            String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  adminNotes        String?
+  submittedAt       DateTime @default(now())
+  reviewedAt        DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([status])
+}
+
+model OwnerProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  ownerType         String   @default("INDIVIDUAL")
+  yearsOfExperience Int      @default(0)
+  totalPGs          Int      @default(0)
+  preferredAreas    String   @default("")
+  emergencyContact  String   @default("")
+  emergencyPhone    String   @default("")
+  idProofType       String   @default("AADHAAR")
+  idProofNumber     String   @default("")
+  profileCompleted  Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}

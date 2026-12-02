@@ -6,8 +6,8 @@
  *   1. A persistent pool of exactly 10 unique 6-digit OTPs is maintained in
  *      Supabase (table: activity_log, action = 'PHONE_OTP_POOL').
  *   2. When a user enters their phone number, ONE of the 10 pool OTPs is
- *      assigned to them and its code is surfaced to the UI (demo SMS delivery,
- *      no SMS gateway configured in this environment).
+ *      assigned to them and its code is surfaced to the UI (in-app code
+ *      delivery while the SMS gateway is pending).
  *   3. The user types the displayed OTP; on success the phone is marked
  *      verified (action = 'USER_VERIFICATION') and they can log in.
  *
@@ -193,7 +193,7 @@ export async function ensurePhoneOTPPool(): Promise<Array<{ slot: string; otp: s
   return pool;
 }
 
-/** Get the current pool for admin/demo display (no side effects beyond seeding). */
+/** Get the current pool for admin display (no side effects beyond seeding). */
 export async function getPhoneOTPPool(): Promise<string[]> {
   const pool = await ensurePhoneOTPPool();
   return pool.map((p) => p.otp);
@@ -208,7 +208,7 @@ async function markPoolAssigned(rowId: string, details: PoolDetails): Promise<vo
 
 /**
  * Assign ONE of the 10 pool OTPs to a phone number (least-recently-assigned first).
- * Returns { otp, expiresAt } — the UI displays `otp` (demo SMS delivery).
+ * Returns { otp, expiresAt } — the UI displays `otp` (in-app code delivery).
  */
 export async function assignPhoneOTP(phone: string): Promise<{ otp: string; expiresAt: string; slot: string }> {
   const actor = await getSystemActorId();

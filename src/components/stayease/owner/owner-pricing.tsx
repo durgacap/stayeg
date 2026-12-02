@@ -211,13 +211,11 @@ export default function OwnerPricing() {
         body: JSON.stringify({ plan: 'pro-yearly', type: 'early_bird' }),
       });
       setCurrentPlan('pro-yearly');
-      toast.success('🎉 1 Year Pro activated! Enjoy all premium features.');
+      toast.success('1 Year Pro activated! Enjoy all premium features.');
       setClaimDialogOpen(false);
     } catch {
-      // Even if API fails, show success for demo purposes
-      setCurrentPlan('pro-yearly');
-      toast.success('🎉 1 Year Pro activated! Enjoy all premium features.');
-      setClaimDialogOpen(false);
+      // Honest error — never fake a successful upgrade
+      toast.error('Could not activate the offer right now. Please try again.');
     } finally {
       setIsClaiming(false);
     }

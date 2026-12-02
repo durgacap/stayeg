@@ -120,11 +120,11 @@ export async function POST(request: NextRequest) {
             });
           }
         } catch {
-          // fall through to the in-app demo gate
+          // fall through to the in-app verification code
         }
       }
 
-      // 2) In-app OTP (fallback gate — always assigned)
+      // 2) In-app OTP (verification code — always assigned so signup never blocks)
       let otp = '';
       let expiresAt = '';
       try {
@@ -151,15 +151,15 @@ export async function POST(request: NextRequest) {
           message: delivered
             ? 'A verification email is on its way to your inbox. Enter the 6-digit code below to continue.'
             : emailRateLimited
-              ? 'Email quota is temporarily exhausted — use the verification code shown below, or try again shortly for a real email.'
+              ? 'Email delivery is temporarily busy — use the verification code shown below, or try again shortly for an email copy.'
               : 'Could not reach the email service right now — use the verification code shown below.',
           expiresIn: 10 * 60,
           expiresAt: expiresAt || undefined,
           // The in-app code is shown whenever it exists (it is the reliable gate).
           // If the real email contains a numeric code, the verify step checks it first.
-          demoOtp: otp || undefined,
+          verificationCode: otp || undefined,
           delivered,
-          channel: delivered ? 'email-server' : 'demo',
+          channel: delivered ? 'email-server' : 'in-app',
         },
       });
     }
