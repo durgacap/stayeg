@@ -1,0 +1,703 @@
+     1→     1→'use client';
+     2→     2→
+     3→     3→import { useState, useEffect, useRef } from 'react';
+     4→     4→import { motion, useInView } from 'framer-motion';
+     5→     5→import {
+     6→     6→  Search, MapPin, Users, Building2, Star, ChevronRight,
+     7→     7→  Shield, Banknote, Smartphone, UsersRound, Lock, Headphones,
+     8→     8→  ArrowRight, CheckCircle2, Sparkles, Wifi, Snowflake,
+     9→     9→  UtensilsCrossed, TrainFront, BedDouble, Quote,
+    10→    10→  ChevronLeft, BadgeCheck, IndianRupee,
+    11→    11→} from 'lucide-react';
+    12→    12→import { Button } from '@/components/ui/button';
+    13→    13→import { Input } from '@/components/ui/input';
+    14→    14→import { Card, CardContent } from '@/components/ui/card';
+    15→    15→import { Badge } from '@/components/ui/badge';
+    16→    16→import {
+    17→    17→  Select,
+    18→    18→  SelectContent,
+    19→    19→  SelectItem,
+    20→    20→  SelectTrigger,
+    21→    21→  SelectValue,
+    22→    22→} from '@/components/ui/select';
+    23→    23→import { useAppStore } from '@/store/use-app-store';
+    24→    24→import { CITIES } from '@/lib/constants';
+    25→    25→import type { PGGender } from '@/lib/types';
+    26→    26→
+    27→    27→// ============================
+    28→    28→// Animated Counter
+    29→    29→// ============================
+    30→    30→function AnimatedCounter({ target, suffix = '' }: { target: string; suffix?: string }) {
+    31→    31→  const [display, setDisplay] = useState('0');
+    32→    32→  const ref = useRef<HTMLSpanElement>(null);
+    33→    33→  const isInView = useInView(ref, { once: true, margin: '-50px' });
+    34→    34→
+    35→    35→  useEffect(() => {
+    36→    36→    if (!isInView) return;
+    37→    37→    const numStr = target.replace(/[^0-9]/g, '');
+    38→    38→    const numTarget = parseInt(numStr, 10);
+    39→    39→    if (!numStr || isNaN(numTarget)) return;
+    40→    40→    const prefix = target.match(/^[^0-9]*/)?.[0] || '';
+    41→    41→    const endSuffix = target.match(/[^0-9]*$/)?.[0] || '';
+    42→    42→    let current = 0;
+    43→    43→    const increment = Math.ceil(numTarget / 60);
+    44→    44→    const timer = setInterval(() => {
+    45→    45→      current += increment;
+    46→    46→      if (current >= numTarget) {
+    47→    47→        current = numTarget;
+    48→    48→        clearInterval(timer);
+    49→    49→      }
+    50→    50→      setDisplay(`${prefix}${current.toLocaleString('en-IN')}${endSuffix}${suffix}`);
+    51→    51→    }, 25);
+    52→    52→    return () => clearInterval(timer);
+    53→    53→  }, [target, suffix, isInView]);
+    54→    54→
+    55→    55→  return <span ref={ref}>{display}</span>;
+    56→    56→}
+    57→    57→
+    58→    58→// ============================
+    59→    59→// Scroll Animation Wrapper
+    60→    60→// ============================
+    61→    61→function FadeInSection({ children, className, delay = 0 }: {
+    62→    62→  children: React.ReactNode;
+    63→    63→  className?: string;
+    64→    64→  delay?: number;
+    65→    65→}) {
+    66→    66→  const ref = useRef<HTMLDivElement>(null);
+    67→    67→  const isInView = useInView(ref, { once: true, margin: '-80px' });
+    68→    68→
+    69→    69→  return (
+    70→    70→    <motion.div
+    71→    71→      ref={ref}
+    72→    72→      initial={{ opacity: 0, y: 30 }}
+    73→    73→      animate={isInView ? { opacity: 1, y: 0 } : { opacity: 0, y: 30 }}
+    74→    74→      transition={{ duration: 0.5, delay, ease: 'easeOut' }}
+    75→    75→      className={className}
+    76→    76→    >
+    77→    77→      {children}
+    78→    78→    </motion.div>
+    79→    79→  );
+    80→    80→}
+    81→    81→
+    82→    82→// ============================
+    83→    83→// Section Heading
+    84→    84→// ============================
+    85→    85→function SectionHeading({ badge, title, highlight, description }: {
+    86→    86→  badge?: string;
+    87→    87→  title: string;
+    88→    88→  highlight?: string;
+    89→    89→  description?: string;
+    90→    90→}) {
+    91→    91→  return (
+    92→    92→    <FadeInSection className="text-center max-w-2xl mx-auto mb-10 md:mb-14">
+    93→    93→      {badge && (
+    94→    94→        <Badge className="mb-3 px-3 py-1 text-xs font-medium bg-primary/10 text-primary border-primary/20">
+    95→    95→          {badge}
+    96→    96→        </Badge>
+    97→    97→      )}
+    98→    98→      <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground mb-3">
+    99→    99→        {title}{' '}
+   100→   100→        {highlight && (
+   101→   101→          <span className="text-primary">{highlight}</span>
+   102→   102→        )}
+   103→   103→      </h2>
+   104→   104→      {description && (
+   105→   105→        <p className="text-muted-foreground text-sm sm:text-base max-w-xl mx-auto">{description}</p>
+   106→   106→      )}
+   107→   107→    </FadeInSection>
+   108→   108→  );
+   109→   109→}
+   110→   110→
+   111→   111→// ============================
+   112→   112→// Hero Section
+   113→   113→// ============================
+   114→   114→export default function HeroSection() {
+   115→   115→  const { searchFilters, setSearchFilters, setCurrentView } = useAppStore();
+   116→   116→  const [localCity, setLocalCity] = useState(searchFilters.city || 'Bangalore');
+   117→   117→  const [localGender, setLocalGender] = useState<string>(searchFilters.gender || 'ALL');
+   118→   118→  const [localQuery, setLocalQuery] = useState(searchFilters.query || '');
+   119→   119→  const [testimonialIdx, setTestimonialIdx] = useState(0);
+   120→   120→
+   121→   121→  const handleSearch = () => {
+   122→   122→    setSearchFilters({
+   123→   123→      city: localCity,
+   124→   124→      gender: localGender as PGGender | 'ALL',
+   125→   125→      query: localQuery,
+   126→   126→    });
+   127→   127→    setCurrentView('PG_LISTING');
+   128→   128→  };
+   129→   129→
+   130→   130→  const handleKeyDown = (e: React.KeyboardEvent) => {
+   131→   131→    if (e.key === 'Enter') handleSearch();
+   132→   132→  };
+   133→   133→
+   134→   134→  const handleCityClick = (city: string) => {
+   135→   135→    setSearchFilters({ ...searchFilters, city });
+   136→   136→    setLocalCity(city);
+   137→   137→    handleSearch();
+   138→   138→  };
+   139→   139→
+   140→   140→  return (
+   141→   141→    <div className="relative">
+   142→   142→      {/* ===================== */}
+   143→   143→      {/* 1. HERO — Clean white */}
+   144→   144→      {/* ===================== */}
+   145→   145→      <section className="relative bg-background pt-8 pb-12 md:pt-14 md:pb-20">
+   146→   146→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   147→   147→          {/* Badge */}
+   148→   148→          <motion.div
+   149→   149→            initial={{ opacity: 0, y: 15 }}
+   150→   150→            animate={{ opacity: 1, y: 0 }}
+   151→   151→            transition={{ duration: 0.4 }}
+   152→   152→            className="flex justify-center mb-5"
+   153→   153→          >
+   154→   154→            <span className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-primary/10 text-primary rounded-full text-xs font-semibold">
+   155→   155→              <span className="size-1.5 rounded-full bg-primary" />
+   156→   156→              Trusted by Tenants &bull; 2,400+ Real PGs Listed &bull; Owner Verification Underway
+   157→   157→            </span>
+   158→   158→          </motion.div>
+   159→   159→
+   160→   160→          {/* Heading */}
+   161→   161→          <motion.div
+   162→   162→            initial={{ opacity: 0, y: 20 }}
+   163→   163→            animate={{ opacity: 1, y: 0 }}
+   164→   164→            transition={{ duration: 0.5, delay: 0.05 }}
+   165→   165→            className="text-center max-w-3xl mx-auto mb-8"
+   166→   166→          >
+   167→   167→            <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight text-foreground mb-4 leading-snug">
+   168→   168→              Your Next PG Home is{' '}
+   169→   169→              <span className="text-primary">One Search Away</span>
+   170→   170→            </h1>
+   171→   171→            <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed">
+   172→   172→              2,400+ real PGs across Bangalore, live now. Zero brokerage, real photos, direct owner contact.
+   173→   173→              We're onboarding owners to verify listings — verified PGs are coming soon.
+   174→   174→            </p>
+   175→   175→          </motion.div>
+   176→   176→
+   177→   177→          {/* Search Bar */}
+   178→   178→          <motion.div
+   179→   179→            initial={{ opacity: 0, y: 20 }}
+   180→   180→            animate={{ opacity: 1, y: 0 }}
+   181→   181→            transition={{ duration: 0.5, delay: 0.1 }}
+   182→   182→            className="max-w-2xl mx-auto mb-5"
+   183→   183→          >
+   184→   184→            <div className="bg-card rounded-xl border border-gold/30 shadow-gold-sm p-1.5 focus-within:ring-1 ring-gold">
+   185→   185→              <div className="flex flex-col sm:flex-row gap-1.5 sm:flex-wrap">
+   186→   186→                {/* City */}
+   187→   187→                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/60 min-w-0 sm:min-w-[140px]">
+   188→   188→                  <MapPin className="size-4 text-primary shrink-0" />
+   189→   189→                  <Select value={localCity} onValueChange={setLocalCity}>
+   190→   190→                    <SelectTrigger className="border-0 bg-transparent shadow-none p-0 h-auto focus:ring-0 w-full text-sm">
+   191→   191→                      <SelectValue placeholder="City" />
+   192→   192→                    </SelectTrigger>
+   193→   193→                    <SelectContent>
+   194→   194→                      {CITIES.map((city) => (
+   195→   195→                        <SelectItem key={city} value={city}>{city}</SelectItem>
+   196→   196→                      ))}
+   197→   197→                    </SelectContent>
+   198→   198→                  </Select>
+   199→   199→                </div>
+   200→   200→
+   201→   201→                {/* Search */}
+   202→   202→                <div className="flex-1 flex items-center gap-2 px-3 py-2 min-w-[140px]">
+   203→   203→                  <Search className="size-4 text-muted-foreground shrink-0" />
+   204→   204→                  <Input
+   205→   205→                    placeholder="Search by area, PG name..."
+   206→   206→                    value={localQuery}
+   207→   207→                    onChange={(e) => setLocalQuery(e.target.value)}
+   208→   208→                    onKeyDown={handleKeyDown}
+   209→   209→                    className="border-0 shadow-none focus-visible:ring-0 p-0 h-auto text-sm"
+   210→   210→                  />
+   211→   211→                </div>
+   212→   212→
+   213→   213→                {/* Gender */}
+   214→   214→                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-muted/60 min-w-0 sm:min-w-[120px]">
+   215→   215→                  <Users className="size-4 text-muted-foreground shrink-0" />
+   216→   216→                  <Select value={localGender} onValueChange={setLocalGender}>
+   217→   217→                    <SelectTrigger className="border-0 bg-transparent shadow-none p-0 h-auto focus:ring-0 w-full text-sm">
+   218→   218→                      <SelectValue placeholder="Gender" />
+   219→   219→                    </SelectTrigger>
+   220→   220→                    <SelectContent>
+   221→   221→                      <SelectItem value="ALL">All</SelectItem>
+   222→   222→                      <SelectItem value="MALE">Male</SelectItem>
+   223→   223→                      <SelectItem value="FEMALE">Female</SelectItem>
+   224→   224→                      <SelectItem value="UNISEX">Unisex</SelectItem>
+   225→   225→                    </SelectContent>
+   226→   226→                  </Select>
+   227→   227→                </div>
+   228→   228→
+   229→   229→                {/* Button */}
+   230→   230→                <Button
+   231→   231→                  onClick={handleSearch}
+   232→   232→                  className="bg-primary hover:bg-primary/90 text-white rounded-lg px-6 h-10 text-sm font-medium"
+   233→   233→                >
+   234→   234→                  <Search className="size-4 sm:mr-1.5" />
+   235→   235→                  <span className="hidden sm:inline">Search</span>
+   236→   236→                </Button>
+   237→   237→              </div>
+   238→   238→            </div>
+   239→   239→
+   240→   240→            {/* Quick tags */}
+   241→   241→            <div className="flex flex-wrap justify-center gap-1.5 mt-3">
+   242→   242→              {[
+   243→   243→                { label: 'WiFi', icon: Wifi },
+   244→   244→                { label: 'AC', icon: Snowflake },
+   245→   245→                { label: 'Meals', icon: UtensilsCrossed },
+   246→   246→                { label: 'Near Metro', icon: TrainFront },
+   247→   247→                { label: 'Single', icon: BedDouble },
+   248→   248→              ].map((tag) => (
+   249→   249→                <button
+   250→   250→                  key={tag.label}
+   251→   251→                  onClick={() => { setLocalQuery(tag.label); handleSearch(); }}
+   252→   252→                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground bg-muted/50 rounded-full hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
+   253→   253→                >
+   254→   254→                  <tag.icon className="size-3" />
+   255→   255→                  {tag.label}
+   256→   256→                </button>
+   257→   257→              ))}
+   258→   258→            </div>
+   259→   259→          </motion.div>
+   260→   260→        </div>
+   261→   261→      </section>
+   262→   262→
+   263→   263→      {/* Divider */}
+   264→   264→      <div className="h-px bg-border" />
+   265→   265→
+   266→   266→      {/* ===================== */}
+   267→   267→      {/* 2. HOW IT WORKS       */}
+   268→   268→      {/* ===================== */}
+   269→   269→      <section className="py-12 md:py-16 bg-background">
+   270→   270→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   271→   271→          <SectionHeading
+   272→   272→            badge="Simple & Quick"
+   273→   273→            title="How StayEg"
+   274→   274→            highlight="Works"
+   275→   275→            description="From search to move-in in under 5 minutes. No broker, no hassle, no guesswork."
+   276→   276→          />
+   277→   277→
+   278→   278→          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 max-w-4xl mx-auto">
+   279→   279→            {[
+   280→   280→              { step: '01', icon: Search, title: 'Search & Discover', desc: 'Filter by area, budget, amenities, and gender preference. Every listing shows real photos, location, and contact details.' },
+   281→   281→              { step: '02', icon: CheckCircle2, title: 'Book Instantly', desc: 'Select your bed, confirm details, and pay securely. Get instant booking confirmation — no broker involved.' },
+   282→   282→              { step: '03', icon: Building2, title: 'Move In Stress-Free', desc: 'Complete digital KYC, track your booking, and move in with confidence. Raise complaints in-app anytime.' },
+   283→   283→            ].map((item, idx) => (
+   284→   284→              <FadeInSection key={item.step} delay={idx * 0.1}>
+   285→   285→                <Card className="border border-gold/20 shadow-gold-sm hover:shadow-gold transition-shadow group bg-card">
+   286→   286→                  <CardContent className="p-5 md:p-6">
+   287→   287→                    <div className="size-11 rounded-xl bg-primary flex items-center justify-center mb-4">
+   288→   288→                      <item.icon className="size-5 text-white" />
+   289→   289→                    </div>
+   290→   290→                    <div className="text-xs font-bold text-muted-foreground mb-1">STEP {item.step}</div>
+   291→   291→                    <h3 className="text-base font-bold text-foreground mb-1.5">{item.title}</h3>
+   292→   292→                    <p className="text-muted-foreground text-sm leading-relaxed">{item.desc}</p>
+   293→   293→                  </CardContent>
+   294→   294→                </Card>
+   295→   295→              </FadeInSection>
+   296→   296→            ))}
+   297→   297→          </div>
+   298→   298→        </div>
+   299→   299→      </section>
+   300→   300→
+   301→   301→      {/* ===================== */}
+   302→   302→      {/* 3. WHY CHOOSE STAYEG  */}
+   303→   303→      {/* ===================== */}
+   304→   304→      <section className="py-12 md:py-16 bg-section-muted">
+   305→   305→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   306→   306→          <SectionHeading
+   307→   307→            badge="Why StayEg"
+   308→   308→            title="The StayEg"
+   309→   309→            highlight="Advantage"
+   310→   310→            description="India's only full-stack PG platform — for tenants, owners, and service vendors."
+   311→   311→          />
+   312→   312→
+   313→   313→          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+   314→   314→            {[
+   315→   315→              { icon: Shield, title: 'Honest, Clearly-Labelled Listings', desc: 'Directory listings are clearly marked and show indicative info. The Verified badge appears only after our team confirms the owner.', color: 'bg-brand-lime/15 text-brand-lime' },
+   316→   316→              { icon: Banknote, title: 'Zero Brokerage, Ever', desc: 'No middlemen, no booking fees, no convenience charges. The price you see is the price you pay.', color: 'bg-primary/10 text-primary' },
+   317→   317→              { icon: Smartphone, title: 'Complete PG Management', desc: 'PG Owners: Automate rent collection, track occupancy, manage staff, and monitor complaints — all from your phone.', color: 'bg-brand-teal/10 text-brand-teal' },
+   318→   318→              { icon: UsersRound, title: 'Built-In Community', desc: 'Connect with fellow tenants, find roommates, join local events, and never feel alone in a new city.', color: 'bg-chart-3/10 text-chart-3' },
+   319→   319→              { icon: Lock, title: 'Bank-Grade Security', desc: '256-bit encrypted payments, Aadhaar/PAN KYC for all users, and PCI-DSS compliant gateways.', color: 'bg-brand-sage/10 text-brand-sage' },
+   320→   320→              { icon: Headphones, title: 'Dedicated Support', desc: 'Mon–Sat, 9 AM–6 PM IST with a 2-hour response SLA. Emergency helpline available 24/7.', color: 'bg-destructive/10 text-destructive' },
+   321→   321→            ].map((item, idx) => (
+   322→   322→              <FadeInSection key={item.title} delay={idx * 0.05}>
+   323→   323→                <Card className="border border-gold/20 shadow-gold-sm hover:shadow-gold hover:-translate-y-0.5 transition-all bg-card">
+   324→   324→                  <CardContent className="p-5">
+   325→   325→                    <div className={`size-10 rounded-lg ${item.color} flex items-center justify-center mb-3`}>
+   326→   326→                      <item.icon className="size-5" />
+   327→   327→                    </div>
+   328→   328→                    <h3 className="text-sm font-bold text-foreground mb-1">{item.title}</h3>
+   329→   329→                    <p className="text-muted-foreground text-xs leading-relaxed">{item.desc}</p>
+   330→   330→                  </CardContent>
+   331→   331→                </Card>
+   332→   332→              </FadeInSection>
+   333→   333→            ))}
+   334→   334→          </div>
+   335→   335→        </div>
+   336→   336→      </section>
+   337→   337→
+   338→   338→      {/* ===================== */}
+   339→   339→      {/* 4. FOR PG OWNERS      */}
+   340→   340→      {/* ===================== */}
+   341→   341→      <section className="py-12 md:py-16 bg-background">
+   342→   342→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   343→   343→          <FadeInSection>
+   344→   344→            <div className="rounded-2xl bg-section-dark p-8 md:p-12">
+   345→   345→              <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
+   346→   346→                <div>
+   347→   347→                  <Badge className="mb-4 bg-primary/20 text-primary border-primary/30">
+   348→   348→                    <Sparkles className="size-3" />
+   349→   349→                    For PG Owners
+   350→   350→                  </Badge>
+   351→   351→                  <h2 className="text-2xl sm:text-3xl font-bold text-white mb-3 leading-snug">
+   352→   352→                    The Future of PG Management is{' '}
+   353→   353→                    <span className="text-primary">Here</span>
+   354→   354→                  </h2>
+   355→   355→                  <p className="text-gray-300 mb-6 text-sm">
+   356→   356→                    Run your PG business like a pro — automate rent, manage staff, track occupancy, and delight tenants. All from one dashboard.
+   357→   357→                  </p>
+   358→   358→
+   359→   359→                  <ul className="space-y-3 mb-8">
+   360→   360→                    {[
+   361→   361→                      'Accept bookings & manage beds from your phone',
+   362→   362→                      'Automated rent reminders with UPI & card collection',
+   363→   363→                      'Staff shift scheduling & attendance tracking',
+   364→   364→                      'Real-time occupancy analytics & revenue dashboards',
+   365→   365→                    ].map((item) => (
+   366→   366→                      <li key={item} className="flex items-center gap-2.5">
+   367→   367→                        <CheckCircle2 className="size-4 text-primary shrink-0" />
+   368→   368→                        <span className="text-gray-300 text-sm">{item}</span>
+   369→   369→                      </li>
+   370→   370→                    ))}
+   371→   371→                  </ul>
+   372→   372→
+   373→   373→                  <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-lg px-3 py-1.5 mb-5">
+   374→   374→                    <Sparkles className="size-4 text-amber-400" />
+   375→   375→                    <span className="text-white text-xs font-semibold">First 1000 Owners Get 1 Year FREE!</span>
+   376→   376→                  </div>
+   377→   377→
+   378→   378→                  <Button
+   379→   379→                    onClick={() => setCurrentView('PRICING')}
+   380→   380→                    className="bg-primary hover:bg-primary/90 text-white rounded-lg px-6 h-10 text-sm font-medium"
+   381→   381→                  >
+   382→   382→                    Start Free Trial
+   383→   383→                    <ArrowRight className="size-4 ml-1.5" />
+   384→   384→                  </Button>
+   385→   385→                </div>
+   386→   386→
+   387→   387→                {/* Feature cards */}
+   388→   388→                <div className="hidden lg:grid grid-cols-2 gap-3">
+   389→   389→                  {[
+   390→   390→                    { icon: Smartphone, label: 'Mobile-First', value: 'Manage from anywhere' },
+   391→   391→                    { icon: Banknote, label: 'Rent Collection', value: 'UPI, cards & auto reminders' },
+   392→   392→                    { icon: Users, label: 'Staff Management', value: 'Shifts, attendance & tasks' },
+   393→   393→                    { icon: Star, label: 'Smart Analytics', value: 'Revenue & occupancy insights' },
+   394→   394→                  ].map((item) => (
+   395→   395→                    <div key={item.label} className="bg-white/5 border border-white/10 rounded-xl p-4">
+   396→   396→                      <item.icon className="size-6 text-primary mb-2" />
+   397→   397→                      <h4 className="text-white font-semibold text-sm mb-0.5">{item.label}</h4>
+   398→   398→                      <p className="text-gray-300 text-xs">{item.value}</p>
+   399→   399→                    </div>
+   400→   400→                  ))}
+   401→   401→                </div>
+   402→   402→              </div>
+   403→   403→            </div>
+   404→   404→          </FadeInSection>
+   405→   405→        </div>
+   406→   406→      </section>
+   407→   407→
+   408→   408→      {/* ===================== */}
+   409→   409→      {/* 5. FOR VENDORS        */}
+   410→   410→      {/* ===================== */}
+   411→   411→      <section className="py-12 md:py-16 bg-section-muted">
+   412→   412→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   413→   413→          <FadeInSection>
+   414→   414→            <div className="rounded-2xl overflow-hidden border border-border bg-card shadow-sm">
+   415→   415→              <div className="grid grid-cols-1 lg:grid-cols-2 gap-0">
+   416→   416→                <div className="bg-gradient-to-br from-brand-deep to-brand-teal p-8 md:p-10 flex flex-col justify-center min-h-[240px]">
+   417→   417→                  <Badge className="mb-4 bg-white/15 backdrop-blur-sm text-white border-white/25 self-start">
+   418→   418→                    For Service Providers
+   419→   419→                  </Badge>
+   420→   420→                  <h2 className="text-2xl sm:text-3xl font-bold text-white mb-2 leading-snug">
+   421→   421→                    Grow Your Service Business with StayEg
+   422→   422→                  </h2>
+   423→   423→                  <p className="text-white text-sm">
+   424→   424→                    Take control of your PG listing, get verified, and receive direct tenant leads. No marketing spend needed.
+   425→   425→                  </p>
+   426→   426→                </div>
+   427→   427→
+   428→   428→                <div className="p-8 md:p-10">
+   429→   429→                  <ul className="space-y-4 mb-6">
+   430→   430→                    {[
+   431→   431→                      { icon: UsersRound, title: 'Direct Tenant Enquiries', desc: 'Receive genuine service requests from tenants and PG owners in your area — no cold calling.' },
+   432→   432→                      { icon: Building2, title: 'Smart Scheduling', desc: 'Set your availability, accept jobs on your terms, and manage your calendar from the app.' },
+   433→   433→                      { icon: Star, title: 'Build Your Reputation', desc: 'Every completed job earns you ratings and reviews. Higher ratings mean more visibility and bookings.' },
+   434→   434→                    ].map((item) => (
+   435→   435→                      <li key={item.title} className="flex items-start gap-3">
+   436→   436→                        <div className="size-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+   437→   437→                          <item.icon className="size-4 text-primary" />
+   438→   438→                        </div>
+   439→   439→                        <div>
+   440→   440→                          <h4 className="font-semibold text-foreground text-sm mb-0.5">{item.title}</h4>
+   441→   441→                          <p className="text-muted-foreground text-xs">{item.desc}</p>
+   442→   442→                        </div>
+   443→   443→                      </li>
+   444→   444→                    ))}
+   445→   445→                  </ul>
+   446→   446→
+   447→   447→                  <Button
+   448→   448→                    onClick={() => setCurrentView('SIGNUP')}
+   449→   449→                    variant="outline"
+   450→   450→                    className="border-primary/30 text-primary hover:bg-primary/5 rounded-lg px-5 h-9 text-sm shadow-gold"
+   451→   451→                  >
+   452→   452→                    Register as Vendor
+   453→   453→                    <ArrowRight className="size-3.5 ml-1.5" />
+   454→   454→                  </Button>
+   455→   455→                </div>
+   456→   456→              </div>
+   457→   457→            </div>
+   458→   458→          </FadeInSection>
+   459→   459→        </div>
+   460→   460→      </section>
+   461→   461→
+   462→   462→      {/* ===================== */}
+   463→   463→      {/* 6. STATS              */}
+   464→   464→      {/* ===================== */}
+   465→   465→      <section className="py-12 md:py-14 bg-background">
+   466→   466→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   467→   467→          <FadeInSection>
+   468→   468→            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-5">
+   469→   469→              {[
+   470→   470→                { icon: Building2, value: '2,400+', label: 'Real PGs Listed', color: 'bg-primary/10 text-primary' },
+   471→   471→                { icon: BadgeCheck, value: '100%', label: 'Free for Tenants', color: 'bg-brand-lime/15 text-brand-lime' },
+   472→   472→                { icon: MapPin, value: '24+', label: 'Bangalore Areas', color: 'bg-brand-teal/10 text-brand-teal' },
+   473→   473→                { icon: IndianRupee, value: '₹0', label: 'Brokerage Charges', color: 'bg-brand-sage/10 text-brand-sage' },
+   474→   474→              ].map((stat, index) => (
+   475→   475→                <motion.div
+   476→   476→                  key={stat.label}
+   477→   477→                  initial={{ opacity: 0, y: 15 }}
+   478→   478→                  whileInView={{ opacity: 1, y: 0 }}
+   479→   479→                  viewport={{ once: true }}
+   480→   480→                  transition={{ duration: 0.3, delay: index * 0.08 }}
+   481→   481→                  className="bg-muted/50 rounded-xl p-4 md:p-5 text-center border border-border"
+   482→   482→                >
+   483→   483→                  <div className={`size-10 rounded-xl ${stat.color} flex items-center justify-center mx-auto mb-2`}>
+   484→   484→                    <stat.icon className="size-5" />
+   485→   485→                  </div>
+   486→   486→                  <div className="text-xl sm:text-2xl font-bold text-foreground mb-0.5">
+   487→   487→                    <AnimatedCounter target={stat.value} />
+   488→   488→                  </div>
+   489→   489→                  <div className="text-xs text-muted-foreground">{stat.label}</div>
+   490→   490→                </motion.div>
+   491→   491→              ))}
+   492→   492→            </div>
+   493→   493→          </FadeInSection>
+   494→   494→        </div>
+   495→   495→      </section>
+   496→   496→
+   497→   497→      {/* ===================== */}
+   498→   498→      {/* 7. TRUST BADGES       */}
+   499→   499→      {/* ===================== */}
+   500→   500→      <section className="py-8 bg-section-muted border-y border-border">
+   501→   501→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   502→   502→          <FadeInSection>
+   503→   503→            <div className="flex flex-wrap justify-center gap-6 md:gap-12">
+   504→   504→              {[
+   505→   505→                { icon: Shield, label: 'Real Directory Listings', desc: 'Clearly labelled, honestly priced', color: 'bg-brand-lime/15 text-brand-lime' },
+   506→   506→                { icon: BadgeCheck, label: 'Owner Verification', desc: 'Rolling out now', color: 'bg-primary/10 text-primary' },
+   507→   507→                { icon: Banknote, label: 'Zero Brokerage', desc: 'No hidden charges', color: 'bg-primary/10 text-primary' },
+   508→   508→                { icon: Lock, label: 'Secure Payments', desc: '256-bit encrypted', color: 'bg-brand-teal/10 text-brand-teal' },
+   509→   509→              ].map((item) => (
+   510→   510→                <div key={item.label} className="flex items-center gap-2.5">
+   511→   511→                  <div className={`size-10 rounded-lg ${item.color} flex items-center justify-center`}>
+   512→   512→                    <item.icon className="size-5" />
+   513→   513→                  </div>
+   514→   514→                  <div>
+   515→   515→                    <div className="font-semibold text-foreground text-xs">{item.label}</div>
+   516→   516→                    <div className="text-[11px] text-muted-foreground">{item.desc}</div>
+   517→   517→                  </div>
+   518→   518→                </div>
+   519→   519→              ))}
+   520→   520→            </div>
+   521→   521→          </FadeInSection>
+   522→   522→        </div>
+   523→   523→      </section>
+   524→   524→
+   525→   525→      {/* ===================== */}
+   526→   526→      {/* 8. THE STAYEG PROMISE */}
+   527→   527→      {/* ===================== */}
+   528→   528→      <section className="py-12 md:py-16 bg-background">
+   529→   529→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   530→   530→          <SectionHeading
+   531→   531→            badge="Our Promise"
+   532→   532→            title="Why Tenants"
+   533→   533→            highlight="Trust StayEg"
+   534→   534→            description="We are building India's most transparent PG platform — here is what you can count on from day one."
+   535→   535→          />
+   536→   536→
+   537→   537→          <FadeInSection>
+   538→   538→            <div className="relative">
+   539→   539→              <div className="hidden md:grid md:grid-cols-3 gap-4">
+   540→   540→                {promiseCards.map((t, idx) => (
+   541→   541→                  <PromiseCard key={idx} card={t} />
+   542→   542→                ))}
+   543→   543→              </div>
+   544→   544→
+   545→   545→              <div className="md:hidden">
+   546→   546→                <div className="overflow-hidden">
+   547→   547→                  <motion.div
+   548→   548→                    className="flex"
+   549→   549→                    animate={{ x: `-${testimonialIdx * 100}%` }}
+   550→   550→                    transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+   551→   551→                  >
+   552→   552→                    {promiseCards.map((t, idx) => (
+   553→   553→                      <div key={idx} className="w-full shrink-0 px-1">
+   554→   554→                        <PromiseCard card={t} />
+   555→   555→                      </div>
+   556→   556→                    ))}
+   557→   557→                  </motion.div>
+   558→   558→                </div>
+   559→   559→
+   560→   560→                <div className="flex items-center justify-center gap-2 mt-3">
+   561→   561→                  <button onClick={() => setTestimonialIdx((prev) => Math.max(0, prev - 1))} disabled={testimonialIdx === 0}
+   562→   562→                    aria-label="Previous"
+   563→   563→                    className="size-11 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-40 hover:bg-primary/10 hover:text-primary transition-colors">
+   564→   564→                    <ChevronLeft className="size-5" />
+   565→   565→                  </button>
+   566→   566→                  <div className="flex items-center" role="tablist" aria-label="Testimonial slides">
+   567→   567→                    {promiseCards.map((_, idx) => (
+   568→   568→                      <button key={idx} onClick={() => setTestimonialIdx(idx)} role="tab"
+   569→   569→                        aria-selected={idx === testimonialIdx}
+   570→   570→                        aria-label={`Go to slide ${idx + 1} of ${promiseCards.length}`}
+   571→   571→                        className="flex items-center justify-center min-w-[40px] min-h-[40px] cursor-pointer">
+   572→   572→                        <span className={`rounded-full transition-all ${idx === testimonialIdx ? 'w-6 h-1.5 bg-primary' : 'w-1.5 h-1.5 bg-border hover:bg-muted-foreground/50'}`} />
+   573→   573→                      </button>
+   574→   574→                    ))}
+   575→   575→                  </div>
+   576→   576→                  <button onClick={() => setTestimonialIdx((prev) => Math.min(promiseCards.length - 1, prev + 1))} disabled={testimonialIdx === promiseCards.length - 1}
+   577→   577→                    aria-label="Next"
+   578→   578→                    className="size-11 rounded-full bg-muted text-muted-foreground flex items-center justify-center disabled:opacity-40 hover:bg-primary/10 hover:text-primary transition-colors">
+   579→   579→                    <ChevronRight className="size-5" />
+   580→   580→                  </button>
+   581→   581→                </div>
+   582→   582→              </div>
+   583→   583→            </div>
+   584→   584→          </FadeInSection>
+   585→   585→        </div>
+   586→   586→      </section>
+   587→   587→
+   588→   588→      {/* ===================== */}
+   589→   589→      {/* 9. CTA               */}
+   590→   590→      {/* ===================== */}
+   591→   591→      <section className="py-12 md:py-16 bg-primary">
+   592→   592→        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center">
+   593→   593→          <FadeInSection>
+   594→   594→            <h2 className="text-2xl sm:text-3xl font-bold text-white mb-3">
+   595→   595→              Stop Searching. Start Living.
+   596→   596→            </h2>
+   597→   597→            <p className="text-white text-sm mb-6 max-w-lg mx-auto">
+   598→   598→              2,400+ real PGs are live on StayEg today. Zero brokerage, honest info, and direct owner contact. Why wait?
+   599→   599→            </p>
+   600→   600→
+   601→   601→            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mb-4">
+   602→   602→              <Button onClick={() => setCurrentView('PG_LISTING')}
+   603→   603→                className="bg-background text-primary hover:bg-muted rounded-lg px-6 h-10 text-sm font-semibold">
+   604→   604→                <Search className="size-4 mr-1.5" />
+   605→   605→                Find PG Now
+   606→   606→              </Button>
+   607→   607→              <Button onClick={() => setCurrentView('OWNER_CLAIM')}
+   608→   608→                variant="outline"
+   609→   609→                className="border-2 border-white/70 text-white hover:bg-white/15 rounded-lg px-6 h-10 text-sm font-semibold bg-transparent">
+   610→   610→                <Building2 className="size-4 mr-1.5" />
+   611→   611→                Take Control of Your PG
+   612→   612→              </Button>
+   613→   613→            </div>
+   614→   614→
+   615→   615→            <div className="inline-flex items-center gap-1.5 text-white text-xs">
+   616→   616→              <CheckCircle2 className="size-3.5" />
+   617→   617→              100% Free for Tenants
+   618→   618→            </div>
+   619→   619→          </FadeInSection>
+   620→   620→        </div>
+   621→   621→      </section>
+   622→   622→
+   623→   623→      {/* ===================== */}
+   624→   624→      {/* 10. CITIES            */}
+   625→   625→      {/* ===================== */}
+   626→   626→      <section className="py-12 md:py-16 bg-section-muted">
+   627→   627→        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+   628→   628→          <SectionHeading
+   629→   629→            badge="Our Presence"
+   630→   630→            title="Find a PG in"
+   631→   631→            highlight="Your City"
+   632→   632→            description="StayEg is live in Bangalore with 2,400+ real PGs — more cities launching soon. Tap your city to start exploring."
+   633→   633→          />
+   634→   634→
+   635→   635→          <FadeInSection>
+   636→   636→            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5 max-w-3xl mx-auto">
+   637→   637→              {CITIES.map((city, idx) => (
+   638→   638→                <motion.button
+   639→   639→                  key={city}
+   640→   640→                  initial={{ opacity: 0 }}
+   641→   641→                  whileInView={{ opacity: 1 }}
+   642→   642→                  viewport={{ once: true }}
+   643→   643→                  transition={{ duration: 0.2, delay: idx * 0.03 }}
+   644→   644→                  whileHover={{ y: -1 }}
+   645→   645→                  whileTap={{ scale: 0.98 }}
+   646→   646→                  onClick={() => handleCityClick(city)}
+   647→   647→                  className="group bg-card rounded-xl border border-border p-3 text-center hover:border-primary/30 hover:shadow-sm transition-all cursor-pointer"
+   648→   648→                >
+   649→   649→                  <MapPin className="size-4 text-primary mx-auto mb-1.5" />
+   650→   650→                  <div className="font-medium text-foreground text-xs">{city}</div>
+   651→   651→                </motion.button>
+   652→   652→              ))}
+   653→   653→            </div>
+   654→   654→          </FadeInSection>
+   655→   655→        </div>
+   656→   656→      </section>
+   657→   657→    </div>
+   658→   658→  );
+   659→   659→}
+   660→   660→
+   661→   661→// ============================
+   662→   662→// The StayEg Promise (honest launch-phase messaging)
+   663→   663→// ============================
+   664→   664→const promiseCards = [
+   665→   665→  {
+   666→   666→    icon: Building2,
+   667→   667→    title: '2,400+ Real PGs, Live Now',
+   668→   668→    tag: 'Bangalore directory',
+   669→   669→    quote: 'Every listing is a real PG with real photos, location and contact details — browsable today. Free for tenants, zero brokerage, always.',
+   670→   670→  },
+   671→   671→  {
+   672→   672→    icon: BadgeCheck,
+   673→   673→    title: 'Owner Verification Underway',
+   674→   674→    tag: 'Launch phase',
+   675→   675→    quote: 'PG owners are claiming their listings and getting verified right now. Owner-confirmed rent, photos and availability start appearing soon.',
+   676→   676→  },
+   677→   677→  {
+   678→   678→    icon: Shield,
+   679→   679→    title: 'Honest Info, Always',
+   680→   680→    tag: 'Our commitment',
+   681→   681→    quote: 'Where details are indicative we say so clearly. No fake badges, no inflated claims, no hidden charges — and your data stays protected.',
+   682→   682→  },
+   683→   683→];
+   684→   684→
+   685→   685→function PromiseCard({ card: { icon: Icon, title, tag, quote } }: {
+   686→   686→  card: (typeof promiseCards)[0];
+   687→   687→}) {
+   688→   688→  return (
+   689→   689→    <Card className="border border-gold/20 shadow-gold-sm bg-card">
+   690→   690→      <CardContent className="p-5">
+   691→   691→        <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center mb-3">
+   692→   692→          <Icon className="size-5 text-primary" />
+   693→   693→        </div>
+   694→   694→        <div className="flex items-center gap-2 mb-2">
+   695→   695→          <h3 className="text-sm font-bold text-foreground">{title}</h3>
+   696→   696→        </div>
+   697→   697→        <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground mb-2">{tag}</span>
+   698→   698→        <p className="text-muted-foreground text-sm leading-relaxed">{quote}</p>
+   699→   699→      </CardContent>
+   700→   700→    </Card>
+   701→   701→  );
+   702→   702→}
+   703→   703→
