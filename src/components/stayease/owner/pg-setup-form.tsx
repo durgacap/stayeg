@@ -61,7 +61,7 @@ const STATUS_CONFIG: Record<PGSetupStatus, { label: string; icon: React.ReactNod
     icon: <Clock className="size-5" />,
     color: 'text-yellow-600 dark:text-yellow-400',
     bg: 'bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800',
-    description: 'Your PG setup application is being reviewed by our team. This usually takes 24-48 hours.',
+    description: 'Your business profile is being reviewed by our team (usually 24-48 hours). Your account is fully active in the meantime — you can add rooms, beds and photos, and prepare your listings right now.',
   },
   SUBMITTED: {
     label: 'Submitted',
@@ -305,6 +305,33 @@ export default function PGSetupPage() {
                   <p className="text-xs text-muted-foreground">
                     Submitted on {new Date(setupData.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
                   </p>
+                )}
+
+                {setupData.status === 'PENDING' && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.3 }}
+                    className="w-full space-y-3 pt-2"
+                  >
+                    <Separator />
+                    <div className="bg-brand-teal/5 border border-brand-teal/20 rounded-xl p-4">
+                      <p className="text-sm font-medium text-brand-teal flex items-center gap-2">
+                        <Shield className="size-4 shrink-0" />
+                        You don&apos;t have to wait — your dashboard is unlocked.
+                      </p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Add your PG properties, rooms and bed photos now. Publishing goes live once each listing is verified.
+                      </p>
+                    </div>
+                    <Button
+                      onClick={() => setCurrentView('OWNER_DASHBOARD')}
+                      className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white rounded-xl h-11"
+                    >
+                      <LayoutDashboard className="size-4 mr-2" />
+                      Go to Dashboard
+                    </Button>
+                  </motion.div>
                 )}
 
                 {setupData.status === 'APPROVED' && (

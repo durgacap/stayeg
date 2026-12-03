@@ -3,9 +3,10 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import {
-  Plus, Edit2, Building2, MapPin, Star, BedDouble, ChevronDown, ChevronUp, X, Check, Loader2,
-  Trash2, Search, Filter,
+  Plus, Edit2, Building2, MapPin, Star, BedDouble, ChevronDown, ChevronUp, Check, Loader2,
+  Trash2, Search, Filter, Eye, EyeOff, AlertCircle, Images,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,11 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
+import {
+  Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+} from '@/components/ui/tooltip';
+import ImageUpload from './image-upload';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { AMENITIES_LIST, STATUSES, BADGE, CITIES } from '@/lib/constants';
@@ -33,6 +39,16 @@ import type { PG } from '@/lib/types';
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+
+/** Normalize the images field (CSV string or string[] from the API) into a clean URL array. */
+const parseImages = (raw: unknown): string[] => {
+  if (Array.isArray(raw)) return raw.filter((i): i is string => typeof i === 'string' && i.trim().length > 0);
+  if (typeof raw === 'string') return raw.split(',').map((s) => s.trim()).filter(Boolean);
+  return [];
+};
+
+/** Publish state — the API returns the raw Supabase column `is_published`. */
+const isPgPublished = (pg: PG) => pg.isPublished === true || pg.is_published === true;
 
 export default function PGManagement() {
   const { showToast, setSelectedPG, currentUser } = useAppStore();
@@ -47,7 +63,7 @@ export default function PGManagement() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [form, setForm] = useState({
     name: '', address: '', city: 'Bangalore', gender: 'UNISEX' as string,
-    price: '', securityDeposit: '', description: '', amenities: [] as string[], images: '',
+    price: '', securityDeposit: '', description: '', amenities: [] as string[], images: [] as string[],
   });
 
   const ownerId = currentUser?.id;
@@ -97,7 +113,7 @@ export default function PGManagement() {
       queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       showToast('PG created successfully!');
       setAddOpen(false);
-      setForm({ name: '', address: '', city: 'Bangalore', gender: 'UNISEX', price: '', securityDeposit: '', description: '', amenities: [], images: '' });
+      setForm({ name: '', address: '', city: 'Bangalore', gender: 'UNISEX', price: '', securityDeposit: '', description: '', amenities: [], images: [] });
     },
     onError: () => showToast('Failed to create PG'),
   });
@@ -117,6 +133,7 @@ export default function PGManagement() {
           securityDeposit: Number(data.securityDeposit) || 0,
           description: data.description,
           amenities: data.amenities,
+          images: data.images,
         }),
       });
       if (!res.ok) throw new Error('Failed to update PG');
@@ -124,11 +141,55 @@ export default function PGManagement() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       showToast('PG updated successfully!');
       setEditOpen(false);
       setEditPG(null);
     },
     onError: () => showToast('Failed to update PG'),
+  });
+
+  // Publish / unpublish — backend guards publish=true behind >=1 bookable bed
+  // (AVAILABLE/RESERVED) and returns 409 with a helpful message otherwise.
+  const publishMutation = useMutation({
+    mutationFn: async ({ id, publish }: { id: string; publish: boolean; status?: string }) => {
+      const res = await authFetch('/api/pgs', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, isPublished: publish }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const error = new Error(body?.error || (publish ? 'Failed to publish PG' : 'Failed to unpublish PG')) as Error & { status?: number };
+        error.status = res.status;
+        throw error;
+      }
+      return body;
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
+      if (variables.publish) {
+        showToast(
+          variables.status === 'APPROVED'
+            ? 'PG published — now live for tenants'
+            : 'Publish saved — tenants will see it once StayEg approves this PG'
+        );
+      } else {
+        showToast('PG unpublished — hidden from tenants');
+      }
+    },
+    onError: (error) => {
+      const err = error as Error & { status?: number };
+      const message = err.message || 'Something went wrong';
+      if (err.status === 409) {
+        toast.error(message, {
+          description: 'Open Rooms & Beds (bed icon on the PG card) to add a bookable bed first.',
+        });
+      } else {
+        toast.error(message);
+      }
+    },
   });
 
   const deleteMutation = useMutation({
@@ -172,7 +233,7 @@ export default function PGManagement() {
       securityDeposit: String(pg.securityDeposit),
       description: pg.description || '',
       amenities: typeof pg.amenities === 'string' ? pg.amenities.split(',').filter(Boolean) : pg.amenities || [],
-      images: typeof pg.images === 'string' ? pg.images : String((pg.images || [])).split(',').join(','),
+      images: parseImages(pg.images),
     });
     setEditOpen(true);
   };
@@ -197,6 +258,15 @@ export default function PGManagement() {
       (sum, r) => sum + (r.beds?.filter((b: { status: string }) => b.status === 'OCCUPIED').length || 0), 0
     );
     return { total: totalBeds, occupied, rate: totalBeds > 0 ? Math.round((occupied / totalBeds) * 100) : 0 };
+  };
+
+  // Beds a tenant could book right now (mirrors the backend publish guard:
+  // AVAILABLE or RESERVED count as bookable).
+  const getBookableBeds = (pg: PG) => {
+    const rooms = pg.rooms || [];
+    return rooms.reduce(
+      (sum, r) => sum + (r.beds?.filter((b: { status: string }) => b.status === 'AVAILABLE' || b.status === 'RESERVED').length || 0), 0
+    );
   };
 
   const parseAmenities = (formState: typeof form) => {
@@ -266,6 +336,16 @@ export default function PGManagement() {
             </label>
           ))}
         </div>
+      </div>
+      <div className="space-y-2">
+        <Label>Photos</Label>
+        <ImageUpload
+          images={form.images}
+          onImagesChange={(images) => setForm(p => ({ ...p, images }))}
+          maxFiles={10}
+          label="PG Photos"
+          description="Upload real photos of your PG — the first photo becomes the cover tenants see."
+        />
       </div>
       <Button
         className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep hover:to-brand-teal text-white"
@@ -357,6 +437,11 @@ export default function PGManagement() {
             {filteredPGs.map((pg: PG, index: number) => {
               const occupancy = getOccupancy(pg);
               const isExpanded = expandedPG === pg.id;
+              const images = parseImages(pg.images);
+              const bookableBeds = getBookableBeds(pg);
+              const published = isPgPublished(pg);
+              const noBeds = occupancy.total === 0;
+              const allFull = occupancy.total > 0 && bookableBeds === 0;
               return (
                 <motion.div
                   key={pg.id}
@@ -364,7 +449,52 @@ export default function PGManagement() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
-                  <Card className="hover:shadow-md transition-all duration-200 overflow-hidden">
+                  <Card className="gap-0 overflow-hidden py-0 transition-all duration-200 hover:shadow-md">
+                    {/* Cover photo — first uploaded image; neutral gradient placeholder when empty */}
+                    <div className="relative h-40 w-full shrink-0 bg-muted">
+                      {images[0] ? (
+                        <img src={images[0]} alt={`${pg.name} cover photo`} className="h-40 w-full object-cover" loading="lazy" />
+                      ) : (
+                        <div className="flex h-40 w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-brand-deep via-brand-teal to-brand-deep">
+                          <Building2 className="size-10 text-white/80" />
+                          <p className="text-xs font-medium text-white/70">No photos yet — add some via Edit</p>
+                        </div>
+                      )}
+                      <div className="absolute left-3 top-3">
+                        {published ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/95 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
+                            <Eye className="size-3" /> Published
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-foreground shadow-sm">
+                            <EyeOff className="size-3" /> Draft
+                          </span>
+                        )}
+                      </div>
+                      {images.length > 0 && (
+                        <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-black/50 px-2.5 py-1 text-[11px] font-medium text-white">
+                          <Images className="size-3" /> {images.length}
+                        </span>
+                      )}
+                    </div>
+                    {images.length > 1 && (
+                      <div className="flex gap-2 overflow-x-auto px-4 pt-4 md:px-5">
+                        {images.slice(1, 5).map((img, i) => (
+                          <img
+                            key={`${pg.id}-thumb-${i}`}
+                            src={img}
+                            alt={`${pg.name} photo ${i + 2}`}
+                            className="h-12 w-16 shrink-0 rounded-lg border border-border object-cover"
+                            loading="lazy"
+                          />
+                        ))}
+                        {images.length > 5 && (
+                          <div className="flex h-12 w-16 shrink-0 items-center justify-center rounded-lg border border-dashed border-border bg-muted text-xs font-medium text-muted-foreground">
+                            +{images.length - 5}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     <CardContent className="p-4 md:p-5">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
@@ -427,6 +557,77 @@ export default function PGManagement() {
                           >
                             <Trash2 className="size-3.5" />
                           </Button>
+                        </div>
+                      </div>
+
+                      {/* Publish / unpublish control */}
+                      <div className="mt-3 rounded-xl border border-border/60 bg-muted/40 p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex min-w-0 items-center gap-3">
+                            {noBeds && !published ? (
+                              <TooltipProvider delayDuration={100}>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <span tabIndex={0} className="inline-flex rounded-full">
+                                      <Switch checked={false} disabled aria-label={`Publish ${pg.name}`} />
+                                    </span>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top" className="max-w-[240px] text-xs">
+                                    Add beds first — publish needs at least 1 available bed
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                            ) : (
+                              <Switch
+                                checked={published}
+                                disabled={publishMutation.isPending && publishMutation.variables?.id === pg.id}
+                                onCheckedChange={(v) => publishMutation.mutate({ id: pg.id, publish: v, status: pg.status })}
+                                aria-label={published ? `Unpublish ${pg.name}` : `Publish ${pg.name}`}
+                                className="data-[state=checked]:bg-emerald-500"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {published ? (
+                                  <Badge className="gap-1 border border-emerald-200 bg-emerald-100 text-emerald-700">
+                                    <Eye className="size-3" /> Published
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="gap-1 border-border bg-background text-muted-foreground">
+                                    <EyeOff className="size-3" /> Draft
+                                  </Badge>
+                                )}
+                                {allFull && (
+                                  <Badge variant="outline" className="gap-1 border-amber-200 bg-amber-50 text-amber-800">
+                                    <AlertCircle className="size-3" />
+                                    All beds full — hidden from tenants
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="mt-1 truncate text-xs text-muted-foreground">
+                                {noBeds
+                                  ? 'Add beds first — publish needs at least 1 available bed'
+                                  : allFull
+                                    ? 'No bookable bed right now — tenants cannot see it'
+                                    : published
+                                      ? 'Live on StayEg — tenants can find and book it'
+                                      : 'Hidden from tenants — switch on to publish'}
+                              </p>
+                            </div>
+                          </div>
+                          {noBeds && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0 border-brand-teal/30 text-brand-teal hover:bg-brand-teal/10"
+                              onClick={() => {
+                                setSelectedPG(pg);
+                                useAppStore.getState().setCurrentView('OWNER_ROOMS');
+                              }}
+                            >
+                              <BedDouble className="size-3.5 mr-1.5" /> Rooms &amp; Beds
+                            </Button>
+                          )}
                         </div>
                       </div>
 

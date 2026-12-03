@@ -13,21 +13,14 @@ import {
   Shield,
   Camera,
   X,
-  CreditCard,
-  Smartphone,
-  Landmark,
-  Wallet,
   Tag,
   ChevronRight,
   ChevronLeft,
   ImageIcon,
   Clock,
-  Copy,
   CheckCircle2,
-  Ticket,
   LogIn,
   Sparkles,
-  Zap,
   IndianRupee,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -59,32 +52,14 @@ import {
 } from '@/components/ui/popover';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
-import { AVAILABLE_COUPONS, BADGE } from '@/lib/constants';
-import type { PaymentMethod } from '@/lib/types';
+import { BADGE } from '@/lib/constants';
 
 interface BookingModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-const STEPS = ['Room Images', 'Personal Details', 'Review & Pay'] as const;
-
-const PAYMENT_OPTIONS: { value: PaymentMethod; label: string; icon: React.ElementType }[] = [
-  { value: 'CREDIT_CARD', label: 'Credit Card', icon: CreditCard },
-  { value: 'DEBIT_CARD', label: 'Debit Card', icon: CreditCard },
-  { value: 'UPI', label: 'UPI', icon: Smartphone },
-  { value: 'NET_BANKING', label: 'Net Banking', icon: Landmark },
-  { value: 'WALLET', label: 'Wallet', icon: Wallet },
-];
-
-const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
-
-const BANKS = [
-  'SBI', 'HDFC Bank', 'ICICI Bank', 'Axis Bank', 'Kotak Mahindra',
-  'Punjab National Bank', 'Bank of Baroda', 'Canara Bank', 'Union Bank', 'IndusInd Bank',
-];
-
-const WALLET_OPTIONS = ['Paytm', 'PhonePe', 'Amazon Pay', 'Freecharge', 'MobiKwik'];
+const STEPS = ['Room Images', 'Personal Details', 'Confirm Booking'] as const;
 
 const SHIFT_OPTIONS = [
   { value: 'MORNING', label: 'Morning (6 AM - 12 PM)' },
@@ -120,12 +95,6 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
-  const [couponCode, setCouponCode] = useState('');
-  const [couponError, setCouponError] = useState('');
-  const [couponDiscount, setCouponDiscount] = useState(0);
-  const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('RAZORPAY');
-  const [razorpayLoading, setRazorpayLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [formData, setFormData] = useState({
@@ -137,77 +106,15 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
     agreedToTerms: false,
   });
 
-  const [cardDetails, setCardDetails] = useState({
-    number: '',
-    expiry: '',
-    cvv: '',
-    name: '',
-  });
-
-  const [upiId, setUpiId] = useState('');
-  const [selectedBank, setSelectedBank] = useState('');
-  const [selectedWallet, setSelectedWallet] = useState('');
-
   const monthRent = selectedBed?.price || selectedPG?.price || 0;
   const securityDeposit = selectedPG?.securityDeposit || Math.round(monthRent * 2);
-  const advanceAmount = Math.round((selectedPG?.price || 0) * 0.5);
-  const totalBeforeDiscount = advanceAmount + securityDeposit;
-  const totalAmount = Math.max(0, totalBeforeDiscount - couponDiscount);
   const bookingId = `SEG${Date.now().toString(36).toUpperCase()}`;
 
-  // Coupon validation
-  const handleApplyCoupon = () => {
-    setCouponError('');
-    setCouponDiscount(0);
-
-    if (!couponCode.trim()) {
-      setCouponError('Please enter a coupon code');
-      return;
-    }
-
-    const coupon = AVAILABLE_COUPONS.find(
-      (c) => c.code.toUpperCase() === couponCode.trim().toUpperCase()
-    );
-
-    if (!coupon) {
-      setCouponError('Invalid coupon code');
-      return;
-    }
-
-    const now = new Date();
-    if (new Date(coupon.validTill) < now) {
-      setCouponError('This coupon has expired');
-      return;
-    }
-
-    if (totalBeforeDiscount < coupon.minAmount) {
-      setCouponError(`Minimum amount ₹${coupon.minAmount.toLocaleString('en-IN')} required`);
-      return;
-    }
-
-    // Calculate discount
-    let discount = 0;
-    if (coupon.discountPercent > 0) {
-      discount = Math.round((totalBeforeDiscount * coupon.discountPercent) / 100);
-    }
-    if ((coupon as { flatDiscount?: number }).flatDiscount) {
-      discount = (coupon as { flatDiscount?: number }).flatDiscount!;
-    }
-    discount = Math.min(discount, coupon.maxDiscount);
-
-    setCouponDiscount(discount);
-    setAppliedCoupon(coupon.code.toUpperCase());
-    showToast(`Coupon applied! You save ₹${discount.toLocaleString('en-IN')}`);
+  const handleInputChange = (field: string, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleRemoveCoupon = () => {
-    setCouponCode('');
-    setCouponDiscount(0);
-    setAppliedCoupon(null);
-    setCouponError('');
-  };
-
-  // Image upload simulation
+  // Image upload (local preview; photos document the room condition)
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
@@ -250,10 +157,6 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
     return imgs.length > 0 ? imgs : [str];
   })();
 
-  const handleInputChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-  };
-
   // Step validation
   const canProceedFromStep1 = () => {
     if (!formData.name || !formData.email || !formData.phone) {
@@ -285,9 +188,17 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
 
   const handleConfirmBooking = async () => {
     if (!selectedPG || !selectedBed || !currentUser || !checkInDate) return;
+    if (!formData.agreedToTerms) {
+      setError('Please agree to the terms and conditions.');
+      return;
+    }
 
     setIsSubmitting(true);
+    setError(null);
     try {
+      // FREE BOOKING — no payment is collected online. The bed is reserved
+      // instantly and the owner confirms; rent/deposit are settled directly
+      // with the owner at move-in.
       const res = await authFetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -296,10 +207,8 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
           pgId: selectedPG.id,
           bedId: selectedBed.id,
           checkInDate: format(checkInDate, 'yyyy-MM-dd'),
-          advancePaid: totalAmount,
-          couponCode: appliedCoupon,
-          discount: couponDiscount,
-          paymentMethod,
+          advancePaid: 0,
+          paymentMethod: 'FREE',
           images: uploadedImages,
         }),
       });
@@ -309,6 +218,7 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
         throw new Error(data.error || 'Booking failed');
       }
 
+      showToast('Booking request sent — the owner will confirm shortly!');
       setStep(4); // success
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -317,140 +227,10 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
     }
   };
 
-  // Razorpay checkout handler
-  const openRazorpayCheckout = (options: Record<string, unknown>) => {
-    const rzp = new (window as unknown as { Razorpay: new (o: Record<string, unknown>) => { open: () => void } }).Razorpay(options);
-    rzp.open();
-  };
-
-  const handleRazorpayPay = async () => {
-    if (!selectedPG || !selectedBed || !currentUser || !checkInDate) return;
-    if (!formData.agreedToTerms) {
-      setError('Please agree to the terms and conditions.');
-      return;
-    }
-
-    setRazorpayLoading(true);
-    setError(null);
-
-    try {
-      // Step 1: Create Razorpay order
-      const orderRes = await authFetch('/api/payments/razorpay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: totalAmount,
-          userId: currentUser.id,
-          pgId: selectedPG.id,
-          bedId: selectedBed.id,
-          type: 'ADVANCE',
-          userName: formData.name,
-          userEmail: formData.email,
-          userPhone: formData.phone,
-        }),
-      });
-
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.error || 'Failed to create payment order');
-      }
-
-      // Step 2: Define checkout options
-      const rzpOptions: Record<string, unknown> = {
-        key: orderData.key,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: orderData.name,
-        description: orderData.description,
-        order_id: orderData.orderId,
-        handler: async (response: { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }) => {
-          // Step 3: Verify payment with backend
-          try {
-            const verifyRes = await authFetch('/api/payments/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
-                userId: currentUser!.id,
-                pgId: selectedPG!.id,
-                amount: totalAmount,
-                type: 'ADVANCE',
-              }),
-            });
-
-            if (!verifyRes.ok) {
-              throw new Error('Payment verification failed');
-            }
-
-            // Step 4: Create the booking after successful payment
-            const res = await authFetch('/api/bookings', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                userId: currentUser!.id,
-                pgId: selectedPG!.id,
-                bedId: selectedBed!.id,
-                checkInDate: format(checkInDate!, 'yyyy-MM-dd'),
-                advancePaid: totalAmount,
-                couponCode: appliedCoupon,
-                discount: couponDiscount,
-                paymentMethod: 'RAZORPAY',
-                images: uploadedImages,
-              }),
-            });
-
-            if (!res.ok) {
-              const data = await res.json();
-              throw new Error(data.error || 'Booking failed after payment');
-            }
-
-            showToast('Payment successful! Booking confirmed.');
-            setStep(4); // success
-          } catch (err: unknown) {
-            setError(err instanceof Error ? err.message : 'Payment was received but booking failed. Please contact support.');
-          }
-        },
-        prefill: orderData.prefill,
-        theme: orderData.theme,
-        modal: {
-          ondismiss: () => {
-            showToast('Payment cancelled');
-          },
-        },
-      };
-
-      // Step 5: Load Razorpay script and open checkout
-      if (!(window as unknown as Record<string, unknown>).Razorpay) {
-        const script = document.createElement('script');
-        script.src = RAZORPAY_SCRIPT_URL;
-        script.async = true;
-        script.onload = () => {
-          openRazorpayCheckout(rzpOptions);
-          setRazorpayLoading(false);
-        };
-        script.onerror = () => {
-          setError('Failed to load payment gateway. Please try again.');
-          setRazorpayLoading(false);
-        };
-        document.body.appendChild(script);
-      } else {
-        openRazorpayCheckout(rzpOptions);
-        setRazorpayLoading(false);
-      }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Payment failed. Please try again.');
-      setRazorpayLoading(false);
-    }
-  };
-
   const handleClose = () => {
     setStep(0);
     setError(null);
     setUploadedImages([]);
-    setCouponCode('');
-    setCouponDiscount(0);
     setAppliedCoupon(null);
     onOpenChange(false);
   };
@@ -459,8 +239,6 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
     setStep(0);
     setError(null);
     setUploadedImages([]);
-    setCouponCode('');
-    setCouponDiscount(0);
     onOpenChange(false);
     setCurrentView('MY_BOOKINGS');
   };
@@ -468,14 +246,6 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
   const handleLoginRedirect = () => {
     handleClose();
     setCurrentView('LOGIN');
-  };
-
-  const handleCopyCoupon = (code: string) => {
-    navigator.clipboard.writeText(code).then(() => {
-      setCopiedCoupon(code);
-      setCouponCode(code);
-      setTimeout(() => setCopiedCoupon(null), 2000);
-    });
   };
 
   // Progress calculation
@@ -576,15 +346,15 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
                   <span className="text-sm font-mono font-bold text-foreground">{bookingId}</span>
                 </div>
                 <p className="text-muted-foreground text-sm">
-                  Your booking at <span className="font-medium text-foreground">{selectedPG?.name}</span> has been confirmed.
+                  Your booking request at <span className="font-medium text-foreground">{selectedPG?.name}</span> has been sent to the owner for confirmation.
                 </p>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Check-in: {checkInDate ? format(checkInDate, 'dd MMM yyyy') : 'N/A'}
+                  Check-in: {checkInDate ? format(checkInDate, 'dd MMM yyyy') : 'N/A'} • No payment due now
                 </p>
                 {appliedCoupon && (
                   <Badge className={`mt-2 ${BADGE.green} hover:opacity-80`}>
                     <Tag className="size-3 mr-1" />
-                    Coupon {appliedCoupon} saved ₹{couponDiscount.toLocaleString('en-IN')}
+                    Coupon {appliedCoupon} will apply to your first rent with the owner
                   </Badge>
                 )}
               </motion.div>
@@ -617,14 +387,14 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
             {/* Stepper Header */}
             <DialogHeader>
               <DialogTitle className="text-xl">
-                {step === 0 ? 'Upload Room Photos' : step === 1 ? 'Personal Details' : 'Review & Pay'}
+                {step === 0 ? 'Upload Room Photos' : step === 1 ? 'Personal Details' : 'Confirm Booking'}
               </DialogTitle>
               <DialogDescription>
                 {step === 0
                   ? 'Capture room condition before move-in'
                   : step === 1
                   ? 'Fill in your details to book a bed'
-                  : `Complete payment for ${selectedPG?.name}`}
+                  : `Confirm your free booking at ${selectedPG?.name}`}
               </DialogDescription>
             </DialogHeader>
 
@@ -939,14 +709,14 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
                       onClick={handleNext}
                       className="flex-1 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white"
                     >
-                      Review & Pay
+                      Review & Confirm
                       <ChevronRight className="size-4 ml-1" />
                     </Button>
                   </div>
                 </motion.div>
               )}
 
-              {/* Step 2: Review & Pay */}
+              {/* Step 2: Confirm Booking (100% FREE) */}
               {step === 2 && (
                 <motion.div
                   key="step-2"
@@ -1006,349 +776,58 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
                     </div>
                   </div>
 
-                  {/* Cost Breakdown */}
-                  <div className="bg-brand-sage/10 border border-brand-sage/20 rounded-xl p-4 space-y-2">
-                    <h4 className="text-sm font-semibold text-foreground mb-1 flex items-center gap-2">
-                      <Shield className="size-4" />
-                      Cost Breakdown
-                    </h4>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Monthly Rent</span>
-                      <span className="text-sm font-medium text-foreground">₹{monthRent.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Advance Payment (50%)</span>
-                      <span className="text-sm font-medium text-foreground">₹{advanceAmount.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-sm text-muted-foreground">Security Deposit</span>
-                      <span className="text-sm font-medium text-foreground">₹{securityDeposit.toLocaleString('en-IN')}</span>
-                    </div>
-                    <Separator className="bg-brand-sage/20/50" />
-                    <div className="flex justify-between">
-                      <span className="text-sm font-semibold text-foreground">Subtotal</span>
-                      <span className="text-sm font-bold text-foreground">₹{totalBeforeDiscount.toLocaleString('en-IN')}</span>
-                    </div>
-
-                    {/* Coupon Section */}
-                    {appliedCoupon ? (
-                      <div className="flex items-center justify-between bg-brand-lime/15 border border-brand-lime/20 rounded-lg p-2.5">
-                        <div className="flex items-center gap-2">
-                          <Tag className="size-4 text-brand-lime" />
-                          <div>
-                            <span className="text-sm font-medium text-foreground">{appliedCoupon}</span>
-                            <span className="text-xs text-brand-lime ml-2">-₹{couponDiscount.toLocaleString('en-IN')}</span>
-                          </div>
-                        </div>
-                        <button
-                          onClick={handleRemoveCoupon}
-                          className="text-xs text-red-500 hover:text-red-700 font-medium"
-                        >
-                          Remove
-                        </button>
+                  {/* FREE booking banner */}
+                  <div className="relative overflow-hidden rounded-xl border-2 border-brand-lime/40 bg-gradient-to-br from-brand-lime/15 via-brand-teal/10 to-transparent p-5">
+                    <div className="absolute -right-6 -top-6 size-24 rounded-full bg-brand-lime/20 blur-2xl" aria-hidden="true" />
+                    <div className="flex items-center gap-3">
+                      <div className="size-11 rounded-xl bg-gradient-to-br from-brand-lime to-brand-teal flex items-center justify-center shadow-md shrink-0">
+                        <Check className="size-6 text-white" strokeWidth={3} />
                       </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="flex gap-2">
-                          <div className="relative flex-1">
-                            <Ticket className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                            <Input
-                              placeholder="Have a coupon? Enter code"
-                              value={couponCode}
-                              onChange={(e) => {
-                                setCouponCode(e.target.value);
-                                setCouponError('');
-                              }}
-                              className="pl-9 h-9 text-sm"
-                            />
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={handleApplyCoupon}
-                            className="h-9 px-4 border-brand-teal/20 text-brand-teal hover:bg-brand-teal/10"
-                          >
-                            Apply
-                          </Button>
-                        </div>
-                        {couponError && (
-                          <p className="text-xs text-red-500 flex items-center gap-1">
-                            <AlertCircle className="size-3" />
-                            {couponError}
-                          </p>
-                        )}
-
-                        {/* Quick coupon suggestions */}
-                        {!couponCode && (
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className="text-xs text-muted-foreground">Try:</span>
-                            {AVAILABLE_COUPONS.filter((c) => c.applicableFor.includes('ADVANCE')).map((c) => (
-                              <button
-                                key={c.code}
-                                onClick={() => handleCopyCoupon(c.code)}
-                                className="text-xs bg-brand-teal/10 text-brand-teal px-2 py-0.5 rounded-full hover:bg-brand-teal/15 transition-colors flex items-center gap-1"
-                              >
-                                {copiedCoupon === c.code ? (
-                                  <CheckCircle2 className="size-3" />
-                                ) : (
-                                  <Copy className="size-3" />
-                                )}
-                                {c.code}
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                      <div className="flex-1">
+                        <p className="text-base font-bold text-foreground">
+                          This booking is <span className="text-brand-teal">100% FREE</span>
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          No advance, no booking fee, no card needed.
+                        </p>
                       </div>
-                    )}
-
-                    {couponDiscount > 0 && (
-                      <div className="flex justify-between text-brand-lime">
-                        <span className="text-sm font-medium">Coupon Discount</span>
-                        <span className="text-sm font-bold">-₹{couponDiscount.toLocaleString('en-IN')}</span>
-                      </div>
-                    )}
-
-                    <Separator className="bg-brand-sage/20/50" />
-                    <div className="flex justify-between">
-                      <span className="text-base font-bold text-foreground">Total</span>
-                      <div className="flex items-baseline gap-1">
-                        <IndianRupee className="size-5 text-brand-teal" />
-                        <span className="text-xl font-bold text-foreground">{totalAmount.toLocaleString('en-IN')}</span>
+                      <div className="text-right shrink-0">
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Due now</p>
+                        <p className="text-2xl font-extrabold text-brand-teal leading-none">\u20B90</p>
                       </div>
                     </div>
+                    <Separator className="my-3 bg-brand-lime/30" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div className="flex justify-between bg-background/50 rounded-lg px-3 py-2">
+                        <span className="text-muted-foreground">Monthly rent</span>
+                        <span className="font-semibold text-foreground">\u20B9{monthRent.toLocaleString('en-IN')} <span className="font-normal text-muted-foreground">/ month</span></span>
+                      </div>
+                      <div className="flex justify-between bg-background/50 rounded-lg px-3 py-2">
+                        <span className="text-muted-foreground">Security deposit</span>
+                        <span className="font-semibold text-foreground">\u20B9{securityDeposit.toLocaleString('en-IN')} <span className="font-normal text-muted-foreground">at move-in</span></span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground mt-2.5 flex items-start gap-1.5">
+                      <Shield className="size-3 mt-0.5 shrink-0 text-brand-teal" />
+                      Rent and deposit are settled directly with the PG owner when you move in. StayEg never charges tenants a booking fee.
+                    </p>
                   </div>
 
-                  {/* Payment Method Selection */}
-                  <div className="space-y-3">
-                    <Label className="text-sm font-semibold text-foreground flex items-center gap-2">
-                      <CreditCard className="size-4" />
-                      Payment Method
-                    </Label>
-
-                    {/* Razorpay - Recommended */}
-                    <button
-                      onClick={() => setPaymentMethod('RAZORPAY')}
-                      className={`w-full flex items-center gap-3 px-4 py-3.5 rounded-xl border-2 transition-all ${
-                        paymentMethod === 'RAZORPAY'
-                          ? 'border-brand-teal/50 bg-brand-teal/10'
-                          : 'border-border bg-card hover:border-brand-teal/20 hover:bg-brand-teal/5'
-                      }`}
-                    >
-                      <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
-                        <Zap className="size-5 text-brand-teal" />
-                      </div>
-                      <div className="flex-1 text-left">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-foreground">Pay with Razorpay</span>
-                          <Badge className="text-[10px] px-1.5 py-0 bg-brand-teal/20 text-brand-teal border-0">Recommended</Badge>
-                        </div>
-                        <span className="text-xs text-muted-foreground">Cards, UPI, Net Banking & Wallets — 100% secure</span>
-                      </div>
-                      <div className={`size-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                        paymentMethod === 'RAZORPAY' ? 'border-brand-teal bg-brand-teal' : 'border-muted-foreground/30'
-                      }`}>
-                        {paymentMethod === 'RAZORPAY' && <Check className="size-3 text-white" />}
-                      </div>
-                    </button>
-
-                    {/* Divider */}
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-px bg-border" />
-                      <span className="text-xs text-muted-foreground">or pay directly</span>
-                      <div className="flex-1 h-px bg-border" />
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {PAYMENT_OPTIONS.map((opt) => {
-                        const Icon = opt.icon;
-                        return (
-                          <button
-                            key={opt.value}
-                            onClick={() => setPaymentMethod(opt.value)}
-                            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border-2 transition-all ${
-                              paymentMethod === opt.value
-                                ? 'border-brand-teal/50 bg-brand-teal/10 text-brand-teal'
-                                : 'border-border bg-card text-muted-foreground hover:border-brand-teal/20 hover:bg-brand-teal/10'
-                            }`}
-                          >
-                            <Icon className="size-4" />
-                            <span className="text-xs font-medium">{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Payment Method Specific Inputs */}
-                    <AnimatePresence mode="wait">
-                      {paymentMethod === 'RAZORPAY' && (
-                        <motion.div
-                          key="razorpay-info"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="space-y-2 bg-brand-teal/5 border border-brand-teal/20 rounded-xl p-4 overflow-hidden"
-                        >
-                          <div className="flex items-start gap-3">
-                            <div className="size-8 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0 mt-0.5">
-                              <Zap className="size-4 text-brand-teal" />
-                            </div>
-                            <div className="flex-1">
-                              <p className="text-sm font-medium text-foreground">Secure Checkout by Razorpay</p>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                Click &quot;Pay with Razorpay&quot; below to open the secure payment window. 
-                                You can pay using Credit/Debit Card, UPI, Net Banking, or Wallet.
-                              </p>
-                              <div className="flex items-center gap-3 mt-2">
-                                <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                                  <Shield className="size-3" />
-                                  256-bit SSL
-                                </div>
-                                <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                                  <Check className="size-3" />
-                                  PCI DSS Compliant
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-
-                      {(paymentMethod === 'CREDIT_CARD' || paymentMethod === 'DEBIT_CARD') && (
-                        <motion.div
-                          key="card-inputs"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="space-y-3 bg-muted rounded-xl p-4 overflow-hidden"
-                        >
-                          <div className="space-y-2">
-                            <Label className="text-xs text-muted-foreground">Card Number</Label>
-                            <Input
-                              placeholder="1234 5678 9012 3456"
-                              value={cardDetails.number}
-                              onChange={(e) =>
-                                setCardDetails((p) => ({ ...p, number: e.target.value }))
-                              }
-                              maxLength={19}
-                              className="text-sm"
-                            />
-                          </div>
-                          <div className="grid grid-cols-2 gap-3">
-                            <div className="space-y-2">
-                              <Label className="text-xs text-muted-foreground">Expiry Date</Label>
-                              <Input
-                                placeholder="MM/YY"
-                                value={cardDetails.expiry}
-                                onChange={(e) =>
-                                  setCardDetails((p) => ({ ...p, expiry: e.target.value }))
-                                }
-                                maxLength={5}
-                                className="text-sm"
-                              />
-                            </div>
-                            <div className="space-y-2">
-                              <Label className="text-xs text-muted-foreground">CVV</Label>
-                              <Input
-                                placeholder="123"
-                                value={cardDetails.cvv}
-                                onChange={(e) =>
-                                  setCardDetails((p) => ({ ...p, cvv: e.target.value }))
-                                }
-                                maxLength={4}
-                                type="password"
-                                className="text-sm"
-                              />
-                            </div>
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs text-muted-foreground">Name on Card</Label>
-                            <Input
-                              placeholder="Enter name on card"
-                              value={cardDetails.name}
-                              onChange={(e) =>
-                                setCardDetails((p) => ({ ...p, name: e.target.value }))
-                              }
-                              className="text-sm"
-                            />
-                          </div>
-                        </motion.div>
-                      )}
-
-                      {paymentMethod === 'UPI' && (
-                        <motion.div
-                          key="upi-input"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
-                        >
-                          <Label className="text-xs text-muted-foreground">UPI ID</Label>
-                          <div className="relative">
-                            <Smartphone className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                            <Input
-                              placeholder="yourname@upi"
-                              value={upiId}
-                              onChange={(e) => setUpiId(e.target.value)}
-                              className="pl-9 text-sm"
-                            />
-                          </div>
-                          <p className="text-xs text-muted-foreground">You will receive a payment request on your UPI app</p>
-                        </motion.div>
-                      )}
-
-                      {paymentMethod === 'NET_BANKING' && (
-                        <motion.div
-                          key="bank-input"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
-                        >
-                          <Label className="text-xs text-muted-foreground">Select Your Bank</Label>
-                          <Select value={selectedBank} onValueChange={setSelectedBank}>
-                            <SelectTrigger className="text-sm">
-                              <SelectValue placeholder="Choose bank" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {BANKS.map((bank) => (
-                                <SelectItem key={bank} value={bank}>
-                                  {bank}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          <p className="text-xs text-muted-foreground">You will be redirected to your bank&apos;s payment page</p>
-                        </motion.div>
-                      )}
-
-                      {paymentMethod === 'WALLET' && (
-                        <motion.div
-                          key="wallet-input"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="space-y-2 bg-muted rounded-xl p-4 overflow-hidden"
-                        >
-                          <Label className="text-xs text-muted-foreground">Select Wallet</Label>
-                          <div className="grid grid-cols-2 gap-2">
-                            {WALLET_OPTIONS.map((w) => (
-                              <button
-                                key={w}
-                                onClick={() => setSelectedWallet(w)}
-                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-all ${
-                                  selectedWallet === w
-                                    ? 'border-brand-teal/50 bg-brand-teal/10 text-brand-teal'
-                                    : 'border-border text-muted-foreground hover:border-brand-teal/20'
-                                }`}
-                              >
-                                <Wallet className="size-3.5" />
-                                {w}
-                              </button>
-                            ))}
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                  {/* What happens next */}
+                  <div className="bg-card border border-border rounded-xl p-4">
+                    <h4 className="text-sm font-semibold text-foreground mb-2.5">What happens next?</h4>
+                    <ol className="space-y-2">
+                      {[
+                        'Your booking request is sent to the owner instantly.',
+                        'The owner confirms your bed within 24 hours.',
+                        'You get a notification — then simply move in and settle rent directly with the owner.',
+                      ].map((t, i) => (
+                        <li key={i} className="flex items-start gap-2.5 text-xs text-muted-foreground">
+                          <span className="size-5 rounded-full bg-brand-teal/15 text-brand-teal text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                          <span className="leading-relaxed">{t}</span>
+                        </li>
+                      ))}
+                    </ol>
                   </div>
 
                   {/* Terms */}
@@ -1362,8 +841,8 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
                       className="mt-0.5"
                     />
                     <Label htmlFor="terms" className="text-xs text-muted-foreground font-normal leading-relaxed cursor-pointer">
-                      I agree to StayEg&apos;s terms of service, cancellation policy, and house rules.
-                      I understand that the advance payment is non-refundable if cancelled within 7 days of check-in.
+                      I agree to StayEg&apos;s terms of service, cancellation policy, and the PG&apos;s house rules.
+                      I understand this booking is free and the owner will confirm my bed.
                     </Label>
                   </div>
 
@@ -1395,29 +874,9 @@ export default function BookingModal({ open, onOpenChange }: BookingModalProps) 
                           className="size-5 border-2 border-white/30 border-t-white rounded-full"
                         />
                       ) : (
-                        <>Confirm & Pay ₹{totalAmount.toLocaleString('en-IN')}</>
+                        <><Check className="size-4 mr-1.5" />Confirm FREE Booking</>
                       )}
                     </Button>
-                    {paymentMethod === 'RAZORPAY' && (
-                      <Button
-                        onClick={handleRazorpayPay}
-                        disabled={razorpayLoading || !formData.agreedToTerms}
-                        className="flex-1 bg-gradient-to-r from-brand-teal to-brand-lime hover:from-brand-teal/90 hover:to-brand-lime/90 text-white h-11"
-                      >
-                        {razorpayLoading ? (
-                          <motion.div
-                            animate={{ rotate: 360 }}
-                            transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-                            className="size-5 border-2 border-white/30 border-t-white rounded-full"
-                          />
-                        ) : (
-                          <>
-                            <Zap className="size-4 mr-1.5" />
-                            Pay ₹{totalAmount.toLocaleString('en-IN')} with Razorpay
-                          </>
-                        )}
-                      </Button>
-                    )}
                   </div>
                 </motion.div>
               )}

@@ -6,9 +6,17 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    // Public tenant listings use INNER joins so that only PGs having at least
+    // one AVAILABLE bed are returned (auto-hide when all beds are full);
+    // the owner view keeps LEFT joins so draft/empty PGs stay visible.
+    const isPublicListing = !searchParams.get('ownerId');
     let query = supabase
       .from('pgs')
-      .select('*, owner:users(id,name,phone,avatar), rooms(*, beds(*))');
+      .select(
+        isPublicListing
+          ? '*, owner:users(id,name,phone,avatar), rooms!inner(*, beds!inner(*))'
+          : '*, owner:users(id,name,phone,avatar), rooms(*, beds(*))'
+      );
 
     const ownerId = searchParams.get('ownerId') || '';
     const gender = searchParams.get('gender') || '';
@@ -30,7 +38,15 @@ export async function GET(request: NextRequest) {
       }
       query = query.eq('owner_id', ownerId);
     } else {
-      query = query.eq('status', 'APPROVED').eq('city', city);
+      // Public tenant view: live listings = owner-published with at least one
+      // bookable bed (AVAILABLE/RESERVED) and not rejected by moderation.
+      // Owners control publish/unpublish themselves (free booking platform);
+      // StayEg verification remains a separate badge (is_verified/status).
+      query = query
+        .neq('status', 'REJECTED')
+        .eq('is_published', true)
+        .eq('rooms.beds.status', 'AVAILABLE');
+      query = query.eq('city', city);
     }
 
     if (gender && gender !== 'ALL') {
@@ -122,6 +138,7 @@ export async function POST(request: NextRequest) {
         amenities: amenities ? amenities.join(',') : '',
         images: images ? images.join(',') : '',
         status: 'PENDING',
+        is_published: false,
       })
       .select()
       .single();
@@ -172,6 +189,24 @@ export async function PUT(request: NextRequest) {
     if (data.securityDeposit !== undefined) updateData.security_deposit = data.securityDeposit;
     if (data.amenities !== undefined) updateData.amenities = Array.isArray(data.amenities) ? data.amenities.join(',') : data.amenities;
     if (data.images !== undefined) updateData.images = Array.isArray(data.images) ? data.images.join(',') : data.images;
+    // Publish/unpublish is the owner's own control (free booking platform):
+    // the API still guards that the PG has a bookable bed before publishing.
+    if (data.isPublished !== undefined) {
+      if (data.isPublished === true) {
+        const { data: bookable } = await supabase
+          .from('beds')
+          .select('id')
+          .in('status', ['AVAILABLE', 'RESERVED'])
+          .in('room_id', (await supabase.from('rooms').select('id').eq('pg_id', id)).data?.map((r: { id: string }) => r.id) || []);
+        if (!bookable || bookable.length === 0) {
+          return NextResponse.json(
+            { error: 'Add at least one available bed before publishing. Beds get added under Rooms & Beds.' },
+            { status: 409 }
+          );
+        }
+      }
+      updateData.is_published = data.isPublished;
+    }
     // status / is_verified are ADMIN-only fields (moderation workflow)
     if (isAdminUser) {
       if (data.status !== undefined) updateData.status = data.status;

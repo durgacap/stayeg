@@ -5,7 +5,7 @@ import { motion, useInView } from 'framer-motion';
 import {
   Search, MapPin, Users, Building2, Star, ChevronRight,
   Shield, Banknote, Smartphone, UsersRound, Lock, Headphones,
-  ArrowRight, CheckCircle2, Sparkles, Wifi, Snowflake,
+  ArrowRight, CheckCircle2, Sparkles, Wifi, Snowflake, PlayCircle,
   UtensilsCrossed, TrainFront, BedDouble, Quote,
   ChevronLeft, BadgeCheck, IndianRupee,
 } from 'lucide-react';
@@ -236,6 +236,19 @@ export default function HeroSection() {
                   <span className="hidden sm:inline">Search</span>
                 </Button>
               </div>
+            </div>
+
+            {/* Secondary CTA — animated tenant guide */}
+            <div className="flex justify-center mt-3">
+              <button
+                onClick={() => setCurrentView('TENANT_GUIDE')}
+                className="group inline-flex items-center gap-2 rounded-full border border-gold/40 bg-card px-4 py-2 text-sm font-medium text-foreground shadow-gold-sm hover:border-primary/40 hover:bg-primary/5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                aria-label="Open the animated tenant guide: see how StayEg works"
+              >
+                <PlayCircle className="size-4.5 text-primary group-hover:scale-110 transition-transform" aria-hidden="true" />
+                See how StayEg works
+                <span className="hidden sm:inline text-xs font-normal text-muted-foreground">&mdash; 60-sec animated walkthrough</span>
+              </button>
             </div>
 
             {/* Quick tags */}

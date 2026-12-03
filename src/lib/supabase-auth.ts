@@ -196,11 +196,17 @@ export async function findAuthUserByEmail(
  * Create-or-update the Supabase auth account password for an email.
  * Creates the auth account when missing (email confirmed — the address was
  * verified through the OTP gate beforehand).
+ *
+ * CRITICAL (write-verify-retry): some Supabase create calls silently produce
+ * an account WITHOUT a usable password (observed in production — signup
+ * claimed success but grant_type=password always failed). We therefore
+ * VERIFY the password with a real sign-in right after writing it, and retry
+ * via the admin PUT path before giving up.
  */
 export async function setAuthPassword(
   email: string,
   password: string
-): Promise<AuthResult<{ authUserId: string; created: boolean }>> {
+): Promise<AuthResult<{ authUserId: string; created: boolean; verified: boolean }>> {
   try {
     if (!SERVICE_KEY) return err('NO_SERVICE_KEY', 'Password service unavailable', 500);
 
@@ -210,9 +216,11 @@ export async function setAuthPassword(
       key: SERVICE_KEY,
       body: JSON.stringify({ email, password, email_confirm: true }),
     });
+    let authUserId = '';
+    let created = false;
     if (createRes.status >= 200 && createRes.status < 300) {
-      const id = String((createRes.body as Record<string, unknown>)?.id || '');
-      if (id) return { ok: true, data: { authUserId: id, created: true } };
+      authUserId = String((createRes.body as Record<string, unknown>)?.id || '');
+      created = true;
     }
 
     const errMsg = String((createRes.body as Record<string, unknown>)?.msg || '');
@@ -220,25 +228,60 @@ export async function setAuthPassword(
       createRes.status === 422 ||
       /already.*(registered|exists)|email.*taken/i.test(errMsg);
 
-    // 2) Account exists (e.g. created earlier by the OTP sign-in flow) → update it
-    const existing = await findAuthUserByEmail(email);
-    if (existing) {
-      const upd = await authFetch(`/admin/users/${existing.id}`, {
-        method: 'PUT',
-        key: SERVICE_KEY,
-        body: JSON.stringify({ password, email_confirm: true }),
-      });
-      if (upd.status >= 200 && upd.status < 300) {
-        return { ok: true, data: { authUserId: existing.id, created: false } };
+    // 2) Account exists (created earlier by the OTP sign-in flow) → update it
+    if (!created) {
+      const existing = await findAuthUserByEmail(email);
+      if (existing) {
+        const upd = await authFetch(`/admin/users/${existing.id}`, {
+          method: 'PUT',
+          key: SERVICE_KEY,
+          body: JSON.stringify({ password, email_confirm: true }),
+        });
+        if (upd.status >= 200 && upd.status < 300) {
+          authUserId = existing.id;
+        } else {
+          return goTrueError(upd);
+        }
+      } else if (alreadyExists) {
+        // Rare: user listed but lookup failed — surface a clear retryable error
+        return err('AUTH_USER_LOOKUP_FAILED', 'Account exists but could not be updated. Try again.', 502);
+      } else {
+        return goTrueError(createRes);
       }
-      return goTrueError(upd);
     }
 
-    if (alreadyExists) {
-      // Rare: user listed but lookup failed — surface a clear retryable error
-      return err('AUTH_USER_LOOKUP_FAILED', 'Account exists but could not be updated. Try again.', 502);
+    if (!authUserId) {
+      return err('AUTH_USER_LOOKUP_FAILED', 'Could not resolve the auth account. Try again.', 502);
     }
-    return goTrueError(createRes);
+
+    /* ── VERIFY the password actually works (never trust a silent create) ── */
+    await new Promise((r) => setTimeout(r, 250)); // GoTrue propagation delay
+    const verify = await signInWithPassword(email, password);
+    if (verify.ok) {
+      return { ok: true, data: { authUserId, created, verified: true } };
+    }
+
+    // Verification failed → force-set the password via admin PUT and re-verify
+    const retryUpd = await authFetch(`/admin/users/${authUserId}`, {
+      method: 'PUT',
+      key: SERVICE_KEY,
+      body: JSON.stringify({ password, email_confirm: true }),
+    });
+    if (retryUpd.status >= 200 && retryUpd.status < 300) {
+      await new Promise((r) => setTimeout(r, 250));
+      const verify2 = await signInWithPassword(email, password);
+      if (verify2.ok) {
+        return { ok: true, data: { authUserId, created, verified: true } };
+      }
+    }
+
+    // Password could not be attached — tell the caller clearly so the UI can
+    // fall back to OTP (instead of silently creating an un-loginable account).
+    return err(
+      'PASSWORD_VERIFY_FAILED',
+      'Password could not be activated for this account. Please log in with OTP, then set your password.',
+      502
+    );
   } catch (e) {
     return err('NETWORK', e instanceof Error ? e.message : 'Password setup failed', 500);
   }

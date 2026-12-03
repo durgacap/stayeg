@@ -14,7 +14,7 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { signToken } from '@/lib/jwt';
-import { signInWithPassword, findEmailByUsername, getUserCredentials, findAuthUserByEmail } from '@/lib/supabase-auth';
+import { signInWithPassword, findEmailByUsername, getUserCredentials } from '@/lib/supabase-auth';
 
 export async function POST(request: NextRequest) {
   try {
@@ -92,34 +92,22 @@ export async function POST(request: NextRequest) {
     if (!auth.ok) {
       const invalid = /invalid|incorrect|wrong|credential/i.test(auth.message) || auth.status === 400;
 
-      /* ── Auto-heal legacy accounts created WITHOUT a password ──
-         Accounts created through the OTP flows (or seeds) exist in Supabase
-         Auth with no password attached. Password login can never succeed for
-         them, so instead of a dead-end "Incorrect password" we detect the
-         state and tell the client to switch to OTP login — after which the
-         user creates a password once and password login works forever. */
+      /* ── Honest failure handling ──
+         NOTE: this Supabase version never returns `encrypted_password` in the
+         admin API, so we CANNOT reliably distinguish "wrong password" from
+         "password was never saved". Both cases return invalid_credentials.
+         So instead of a misleading claim, we return a dual-path message: the
+         user can retry the password, use OTP login, or reset the password —
+         the login UI renders those actions when it sees INVALID_PASSWORD. */
       if (invalid) {
-        const authUser = await findAuthUserByEmail(email).catch(() => null);
-        const hasPassword = !!authUser && authUser.hasPassword === true;
-        if (authUser && !hasPassword) {
-          return NextResponse.json(
-            {
-              error: 'Your account was created with OTP verification and has no password yet. Please log in with OTP — then create your password.',
-              code: 'NO_PASSWORD_SET',
-            },
-            { status: 403 }
-          );
-        }
-        if (!authUser) {
-          // App user exists but no Supabase Auth account was ever provisioned.
-          return NextResponse.json(
-            {
-              error: 'Your account is verified without a password. Please log in with OTP — then create your password.',
-              code: 'NO_PASSWORD_SET',
-            },
-            { status: 403 }
-          );
-        }
+        return NextResponse.json(
+          {
+            error: 'That password did not match. You can try again, log in with an OTP code, or reset your password.',
+            code: 'INVALID_PASSWORD',
+            hint: 'otp_available',
+          },
+          { status: 401 }
+        );
       }
 
       return NextResponse.json(

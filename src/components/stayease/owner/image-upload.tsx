@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { authFetch } from '@/lib/api-client';
 
 interface ImageUploadProps {
   images: string[];
@@ -42,7 +43,8 @@ export default function ImageUpload({
     }, 150);
 
     try {
-      const res = await fetch('/api/upload', { method: 'POST', body: formData });
+      // authFetch attaches the session Bearer token — /api/upload requires it
+      const res = await authFetch('/api/upload', { method: 'POST', body: formData });
       clearInterval(progressInterval);
 
       if (!res.ok) {

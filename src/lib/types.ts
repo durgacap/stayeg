@@ -128,6 +128,10 @@ export interface PG {
   totalReviews: number;
   status: PGStatus;
   isVerified: boolean;
+  /** Owner publish toggle (camelCase convenience). */
+  isPublished?: boolean;
+  /** Wire format returned by GET /api/pgs (Supabase column). */
+  is_published?: boolean;
   createdAt?: string;
   updatedAt?: string;
   owner?: User;

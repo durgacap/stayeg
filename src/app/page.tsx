@@ -599,6 +599,14 @@ export default function StayeGApp() {
     }
   }, [isLoggedIn, currentRole, currentView, showSetupWizard]);
 
+  // Owner dashboard "User Guide" quick action re-opens the animated guide on
+  // demand (the dashboard dispatches a custom event).
+  useEffect(() => {
+    const handler = () => setShowOwnerGuide(true);
+    window.addEventListener('stayeg:show-owner-guide', handler);
+    return () => window.removeEventListener('stayeg:show-owner-guide', handler);
+  }, []);
+
   useEffect(() => {
     if (isLoggedIn && currentRole === 'OWNER' && currentView === 'OWNER_DASHBOARD' && !localStorage.getItem('stayeg_owner_setup_done')) {
       // Only nag owners who actually have NO PG yet — claim-verified owners

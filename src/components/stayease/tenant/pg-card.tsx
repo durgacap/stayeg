@@ -144,6 +144,13 @@ export default function PGCard({ pg, index = 0 }: PGCardProps) {
     }, 0);
   }, [pg.rooms]);
 
+  // True when the pg object actually carries rooms+beds data — only then can
+  // "zero available" be trusted as "Currently full" (otherwise data is unknown).
+  const hasBedData = useMemo(() => {
+    if (!pg.rooms) return false;
+    return pg.rooms.some((room) => (room.beds?.length || 0) > 0);
+  }, [pg.rooms]);
+
   const handlePrevImage = (e: React.MouseEvent) => {
     e.stopPropagation();
     setCurrentImage((prev) => (prev === 0 ? images.length - 1 : prev - 1));
@@ -330,17 +337,27 @@ export default function PGCard({ pg, index = 0 }: PGCardProps) {
             </motion.div>
           )}
 
-          {/* Available Beds & Book Button — staggered entrance */}
-          <motion.div className="flex items-center justify-between pt-1" variants={staggerItem}>
-            <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <BedDouble className="size-4 text-brand-lime" />
-              <span>
-                {availableBeds > 0 ? (
-                  <span className="text-brand-lime font-medium">{availableBeds} beds available</span>
-                ) : (
-                  <span className="text-red-500 font-medium">No beds available</span>
-                )}
-              </span>
+          {/* Available Beds badge & Book Button — staggered entrance */}
+          <motion.div className="flex items-center justify-between gap-2 pt-1" variants={staggerItem}>
+            <div className="min-w-0">
+              {availableBeds > 0 ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1">
+                  <BedDouble className="size-3.5 shrink-0 text-emerald-600" />
+                  <span className="text-xs font-semibold text-emerald-700">
+                    {availableBeds} bed{availableBeds !== 1 ? 's' : ''} available
+                  </span>
+                </span>
+              ) : hasBedData ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1">
+                  <BedDouble className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="text-xs font-medium text-muted-foreground">Currently full</span>
+                </span>
+              ) : (
+                <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <BedDouble className="size-4 text-brand-lime" />
+                  <span className="font-medium text-red-500">No beds available</span>
+                </div>
+              )}
             </div>
             <motion.div whileTap={tapBounce}>
               <Button

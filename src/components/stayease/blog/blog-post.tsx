@@ -130,6 +130,17 @@ export default function BlogPostPage() {
   const related = useMemo(() => getRelatedPosts(post, 3), [post]);
   const [activeSection, setActiveSection] = useState('');
 
+  /* SEO backlinks: resolve every internalLinks slug to a real post.
+     Unresolvable slugs are dropped so we never render dead links. */
+  const internalTargets = useMemo(
+    () =>
+      post.internalLinks.flatMap((l) => {
+        const target = getPostBySlug(l.slug);
+        return target ? [{ slug: l.slug, anchorText: l.anchorText, target }] : [];
+      }),
+    [post]
+  );
+
   const headings = useMemo(
     () => post.blocks.filter((b): b is Extract<BlogBlock, { kind: 'h2' }> => b.kind === 'h2'),
     [post]
@@ -202,13 +213,13 @@ export default function BlogPostPage() {
     setCurrentView('BLOG_POST');
   };
 
-  const renderCta = (block: Extract<BlogBlock, { kind: 'cta' }>) => {
+  const renderCta = (block: Extract<BlogBlock, { kind: 'cta' }>, i?: number) => {
     const map: Record<string, string> = {
       explore: 'PG_LISTING', claim: 'OWNER_CLAIM', signup: 'SIGNUP',
       pricing: 'PRICING', community: 'COMMUNITY',
     };
     return (
-      <Reveal className="my-8">
+      <Reveal key={i} className="my-8">
         <div className={`rounded-2xl bg-gradient-to-r ${a.grad} p-6 text-white text-center shadow-lg`}>
           <h3 className="text-lg font-bold">{block.title}</h3>
           <p className="mt-1.5 text-sm text-white/90 max-w-xl mx-auto">{block.text}</p>
@@ -349,7 +360,7 @@ export default function BlogPostPage() {
           </Reveal>
         );
       case 'cta':
-        return renderCta(b);
+        return renderCta(b, i);
       default:
         return null;
     }
@@ -421,6 +432,57 @@ export default function BlogPostPage() {
           {post.blocks.map(renderBlock)}
         </article>
 
+        {/* ── internal links / SEO backlinks ── */}
+        {internalTargets.length > 0 && (
+          <section aria-labelledby="internal-links-heading" className="mt-12">
+            <Reveal>
+              <h2 id="internal-links-heading" className="text-lg font-bold tracking-tight flex items-center gap-2">
+                <BookOpen className={`size-4.5 ${a.text}`} aria-hidden="true" /> Keep reading
+              </h2>
+              <p className="text-xs text-muted-foreground mt-1 mb-3">Guides this article links to — continue where you left off.</p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {internalTargets.map(({ slug, anchorText, target }) => {
+                  const ta = ACCENT[target.accent];
+                  const TIcon = BLOG_ICONS[target.icon] || BookOpen;
+                  return (
+                    <button
+                      key={slug}
+                      onClick={() => openRelated(slug)}
+                      className="group text-left rounded-2xl border border-border/60 bg-card p-3.5 hover:border-brand-teal/40 hover:shadow-md transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal/40"
+                      aria-label={`Read: ${target.title}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <span
+                          className={`shrink-0 size-10 rounded-xl bg-gradient-to-br ${ta.grad} flex items-center justify-center`}
+                          aria-hidden="true"
+                        >
+                          <TIcon className="size-4.5 text-white" />
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-sm font-semibold leading-snug group-hover:text-brand-teal transition-colors line-clamp-2">
+                            {target.title}
+                          </span>
+                          {anchorText !== target.title && (
+                            <span className="block text-xs text-muted-foreground mt-0.5 leading-snug line-clamp-1">{anchorText}</span>
+                          )}
+                          <span className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <Clock className="size-3" aria-hidden="true" />
+                            {target.readMinutes} min read &middot; {target.category}
+                          </span>
+                        </span>
+                        <ArrowRight
+                          className="size-4 shrink-0 mt-3 text-muted-foreground/60 group-hover:text-brand-teal group-hover:translate-x-0.5 transition-all"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </Reveal>
+          </section>
+        )}
+
         {/* ── FAQ (AEO) ── */}
         <section aria-labelledby="faq-heading" className="mt-12">
           <Reveal>
@@ -439,35 +501,37 @@ export default function BlogPostPage() {
         </section>
 
         {/* ── authoritative references ── */}
-        <section aria-labelledby="refs-heading" className="mt-10">
-          <Reveal>
-            <h2 id="refs-heading" className="text-lg font-bold tracking-tight">Sources & further reading</h2>
-            <p className="text-xs text-muted-foreground mt-1 mb-3">Hand-picked, authoritative pages used while writing this guide.</p>
-            <ul className="grid sm:grid-cols-2 gap-2">
-              {post.externalLinks.map((l) => (
-                <li key={l.url}>
-                  <a
-                    href={l.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-start gap-2 rounded-xl border border-border/60 bg-card p-3 hover:border-brand-teal/40 hover:shadow-sm transition-all group"
-                  >
-                    <ExternalLink className="size-4 mt-0.5 text-muted-foreground group-hover:text-brand-teal shrink-0" aria-hidden="true" />
-                    <span>
-                      <span className="text-sm font-medium group-hover:text-brand-teal transition-colors">{l.label}</span>
-                      <span className="block text-xs text-muted-foreground mt-0.5 leading-snug">{l.description}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </Reveal>
-        </section>
+        {post.externalLinks.length > 0 && (
+          <section aria-labelledby="refs-heading" className="mt-10">
+            <Reveal>
+              <h2 id="refs-heading" className="text-lg font-bold tracking-tight">Sources & further reading</h2>
+              <p className="text-xs text-muted-foreground mt-1 mb-3">Hand-picked, authoritative pages used while writing this guide.</p>
+              <ul className="grid sm:grid-cols-2 gap-2">
+                {post.externalLinks.map((l) => (
+                  <li key={l.url}>
+                    <a
+                      href={l.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-start gap-2 rounded-xl border border-border/60 bg-card p-3 hover:border-brand-teal/40 hover:shadow-sm transition-all group"
+                    >
+                      <ExternalLink className="size-4 mt-0.5 text-muted-foreground group-hover:text-brand-teal shrink-0" aria-hidden="true" />
+                      <span>
+                        <span className="text-sm font-medium group-hover:text-brand-teal transition-colors">{l.label}</span>
+                        <span className="block text-xs text-muted-foreground mt-0.5 leading-snug">{l.description}</span>
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Reveal>
+          </section>
+        )}
 
         {/* ── related posts ── */}
         <section aria-labelledby="related-heading" className="mt-10">
           <Reveal>
-            <h2 id="related-heading" className="text-lg font-bold tracking-tight">Keep reading</h2>
+            <h2 id="related-heading" className="text-lg font-bold tracking-tight">Related articles</h2>
             <div className="mt-3 grid sm:grid-cols-3 gap-3">
               {related.map((r) => {
                 const ra = ACCENT[r.accent];

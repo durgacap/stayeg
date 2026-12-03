@@ -86,6 +86,9 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  // When a password attempt fails we surface a one-tap "Login with OTP
+  // instead" fallback (prefilled identity) instead of a dead-end toast.
+  const [otpFallback, setOtpFallback] = useState<string | null>(null);
 
   /* ── resend countdown timer ── */
   useEffect(() => {
@@ -140,20 +143,12 @@ export default function LoginPage() {
       }
       if (data.error) showToast(data.error);
 
-      /* ── Account exists but was created via OTP (no password attached) ──
-         Seamlessly switch the user to OTP login instead of a dead end. */
-      if (data.code === 'NO_PASSWORD_SET') {
+      /* ── Password did not match (wrong password OR never saved — the API
+         cannot distinguish). Offer the OTP fallback instead of a dead end. */
+      if (data.code === 'INVALID_PASSWORD' || data.code === 'NO_PASSWORD_SET') {
+        setOtpFallback(id);
         if (id.includes('@')) {
-          setLoginMethod('email');
           setEmail(id.toLowerCase());
-          setPassword('');
-          setShowOTP(false);
-          showToast('Password not set yet — switching you to Email OTP login.');
-          setTimeout(() => handleSendEmailOTP(), 400);
-        } else {
-          setLoginMethod('phone');
-          setShowOTP(false);
-          showToast('Password not set yet — use Phone OTP to log in, then create your password.');
         }
       }
     } catch {
@@ -481,6 +476,53 @@ export default function LoginPage() {
                                 </>
                               )}
                             </GradientButton>
+
+                            {/* ── OTP fallback (appears after a failed attempt) ── */}
+                            <AnimatePresence>
+                              {otpFallback && (
+                                <motion.div
+                                  initial={{ opacity: 0, height: 0 }}
+                                  animate={{ opacity: 1, height: 'auto' }}
+                                  exit={{ opacity: 0, height: 0 }}
+                                  className="overflow-hidden"
+                                >
+                                  <div className="mt-3 rounded-xl border border-brand-teal/25 bg-brand-teal/5 p-3.5">
+                                    <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                                      <Shield className="size-3.5 text-brand-teal shrink-0" />
+                                      Having trouble with your password?
+                                    </p>
+                                    <p className="text-[11px] text-muted-foreground mt-1">
+                                      Log in with a one-time code instead — no password needed. You can set a new password afterwards.
+                                    </p>
+                                    <div className="flex gap-2 mt-2.5">
+                                      <button
+                                        onClick={() => {
+                                          if (otpFallback.includes('@')) {
+                                            setLoginMethod('email');
+                                            setEmail(otpFallback.toLowerCase());
+                                          } else {
+                                            setLoginMethod('phone');
+                                          }
+                                          setPassword('');
+                                          setShowOTP(false);
+                                          setOtpFallback(null);
+                                        }}
+                                        className="flex-1 h-9 rounded-lg bg-gradient-to-r from-brand-deep to-brand-teal text-white text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
+                                      >
+                                        <Mail className="size-3.5" />
+                                        Login with OTP
+                                      </button>
+                                      <button
+                                        onClick={() => setCurrentView('FORGOT_PASSWORD')}
+                                        className="h-9 px-3 rounded-lg border border-border text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                      >
+                                        Reset
+                                      </button>
+                                    </div>
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
 
                             <p className="text-[11px] text-muted-foreground mt-3 flex items-start gap-1.5">
                               <AlertCircle className="size-3 mt-0.5 shrink-0" />

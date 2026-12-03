@@ -46,35 +46,65 @@ const ACCENT: Record<BlogAccent, { grad: string; chip: string; text: string; rin
   lime:    { grad: 'from-lime-500 via-green-500 to-lime-700',     chip: 'bg-lime-500/15 text-lime-600 dark:text-lime-300',    text: 'text-lime-600 dark:text-lime-300',    ring: 'ring-lime-500/30' },
 };
 
-/* ── generated hooking thumbnail (no fake logos, pure design) ── */
+/* punchy kicker per category — typographic hook, no images */
+const KICKER: Record<string, string> = {
+  Guides: '2026 Guide',
+  'PG Owners': 'Owner Playbook',
+  Tenants: 'Tenant Handbook',
+  Industry: 'Industry Watch',
+  StayEg: 'Product Notes',
+  'Policy & Safety': 'Safety Brief',
+};
+
+/* ── generated hooking thumbnail: gradient + typography, no fake photos ── */
 function BlogThumb({ post, className = '', big = false }: { post: BlogPostData; className?: string; big?: boolean }) {
   const a = ACCENT[post.accent];
   const Icon = BLOG_ICONS[post.icon] || BookOpen;
+  const kicker = (KICKER[post.category] || post.category).toUpperCase();
   return (
     <div className={`relative overflow-hidden bg-gradient-to-br ${a.grad} ${className}`}>
-      {/* pattern rings */}
-      <svg className="absolute inset-0 w-full h-full opacity-25" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">
-        <circle cx="170" cy="20" r="46" fill="none" stroke="white" strokeWidth="1.4" />
-        <circle cx="170" cy="20" r="30" fill="none" stroke="white" strokeWidth="1.2" />
-        <circle cx="24" cy="106" r="42" fill="none" stroke="white" strokeWidth="1.4" />
-        <circle cx="24" cy="106" r="26" fill="none" stroke="white" strokeWidth="1.1" />
+      {/* subtle pattern rings + waves */}
+      <svg className="absolute inset-0 w-full h-full opacity-30" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">
+        <circle cx="176" cy="14" r="48" fill="none" stroke="white" strokeWidth="1.4" />
+        <circle cx="176" cy="14" r="31" fill="none" stroke="white" strokeWidth="1.1" />
+        <circle cx="16" cy="112" r="44" fill="none" stroke="white" strokeWidth="1.4" />
+        <circle cx="16" cy="112" r="27" fill="none" stroke="white" strokeWidth="1" />
+        <path d="M0 30 Q50 12 100 30 T200 30" fill="none" stroke="white" strokeWidth="1" opacity="0.6" />
         <path d="M0 84 Q50 60 100 84 T200 84" fill="none" stroke="white" strokeWidth="1.2" />
-        <path d="M0 94 Q50 70 100 94 T200 94" fill="none" stroke="white" strokeWidth="1" opacity="0.7" />
+        <path d="M0 94 Q50 70 100 94 T200 94" fill="none" stroke="white" strokeWidth="0.9" opacity="0.7" />
       </svg>
-      <div className={`absolute inset-0 flex ${big ? 'items-end p-5' : 'items-center justify-center'}`}>
-        {big ? (
-          <div className="text-white">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="inline-flex items-center justify-center size-10 rounded-xl bg-white/20 backdrop-blur-sm">
-                <Icon className="size-5" />
-              </span>
-              <span className="text-[11px] font-semibold uppercase tracking-wider bg-white/20 backdrop-blur-sm px-2.5 py-1 rounded-full">{post.category}</span>
-            </div>
-            <h3 className="font-bold leading-snug text-white drop-shadow-sm text-lg sm:text-xl line-clamp-2">{post.title}</h3>
-          </div>
-        ) : (
-          <Icon className="size-9 text-white/95 drop-shadow" aria-hidden="true" />
-        )}
+      {/* legibility wash — keeps the headline punchy over the gradient */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/[0.04]" aria-hidden="true" />
+
+      {/* glass icon tile */}
+      <span
+        className={`absolute top-3 left-3 inline-flex items-center justify-center rounded-xl bg-white/20 ring-1 ring-white/30 backdrop-blur-sm ${big ? 'size-11' : 'size-9'}`}
+        aria-hidden="true"
+      >
+        <Icon className={`text-white ${big ? 'size-5.5' : 'size-4.5'}`} />
+      </span>
+
+      {/* hook copy: kicker + category chip + big extrabold headline */}
+      <div className={`relative h-full flex flex-col justify-end text-white ${big ? 'p-5 sm:p-6' : 'p-3.5'}`}>
+        <div className={`flex flex-wrap items-center gap-2 ${big ? 'mb-2' : 'mb-1.5'}`}>
+          <span
+            className={`font-bold uppercase tracking-[0.18em] text-white/85 drop-shadow-sm ${big ? 'text-[11px]' : 'text-[10px]'}`}
+          >
+            {kicker}
+          </span>
+          <span
+            className={`font-semibold bg-white/20 ring-1 ring-white/25 backdrop-blur-sm px-2 rounded-full ${big ? 'text-[11px] py-1' : 'text-[9.5px] py-0.5'}`}
+          >
+            {post.category}
+          </span>
+        </div>
+        <h3
+          className={`font-extrabold leading-tight tracking-tight text-white drop-shadow-[0_2px_5px_rgba(0,0,0,0.45)] ${
+            big ? 'text-xl sm:text-2xl line-clamp-3' : 'text-[15px] sm:text-base line-clamp-2'
+          }`}
+        >
+          {post.title}
+        </h3>
       </div>
     </div>
   );
@@ -243,9 +273,6 @@ export default function BlogListPage() {
                     >
                       <div className="relative h-36">
                         <BlogThumb post={post} className="w-full h-full" />
-                        <span className="absolute top-3 left-3 text-[11px] font-semibold uppercase tracking-wide bg-black/30 backdrop-blur-sm text-white px-2 py-0.5 rounded-full">
-                          {post.category}
-                        </span>
                         {post.featured && (
                           <span className="absolute top-3 right-3 text-[11px] font-semibold bg-amber-400/95 text-amber-950 px-2 py-0.5 rounded-full flex items-center gap-1">
                             <Star className="size-3" aria-hidden="true" /> Featured

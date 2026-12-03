@@ -6,7 +6,7 @@ import {
   Sparkles,
   User as UserIcon, Mail, Phone, MapPin, Briefcase, ShieldCheck,
   ShieldX, Clock, Camera, ChevronRight, LogOut, Bell, CreditCard,
-  Star, FileText, Info, KeyRound, Lock,
+  Star, FileText, Info, KeyRound, Lock, PlayCircle,
   HelpCircle, Share2, BadgeCheck,
   Loader2, Upload, BadgeCheck as BadgeVerified, AlertCircle, CheckCircle2, X,
   Heart, BarChart3, MessageSquareHeart, Building2,
@@ -838,6 +838,7 @@ export default function TenantProfile() {
             <h3 className="text-sm font-bold text-foreground mb-1">More</h3>
             <Separator className="mb-1" />
             {[
+              { icon: PlayCircle, label: 'Animated User Guide', view: 'TENANT_GUIDE' as AppView },
               { icon: MessageSquareHeart, label: 'Feedback & Suggestions', view: 'FEEDBACK' as AppView },
               { icon: BarChart3, label: "What's Next — Feature Polls", view: 'POLLS' as AppView },
               { icon: HelpCircle, label: 'Help & FAQ', view: 'TENANT_SUPPORT' as AppView },
