@@ -110,9 +110,9 @@ const STEPS = [
   {
     step: 3,
     icon: ShieldCheck,
-    title: 'Book & Pay Securely',
+    title: 'Book FREE Instantly',
     description:
-      'Select an available bed and book instantly. Pay securely via UPI, cards, or net banking through our PCI-DSS compliant payment gateway. Apply coupons for discounts.',
+      'Select an available bed and book instantly — 100% free on StayEg. No booking fee and no advance payment online. The PG confirms your bed, and you settle rent and deposit directly at move-in.',
     color: 'bg-brand-deep-light text-brand-deep',
   },
   {

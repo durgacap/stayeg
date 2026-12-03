@@ -44,9 +44,9 @@ const STEPS: OnboardingStep[] = [
   },
   {
     id: 3,
-    title: 'Book & Pay Securely',
+    title: 'Book FREE Instantly',
     description:
-      'Book your preferred bed in just a few taps. Pay securely with UPI, cards, or net banking. Track your payments and get digital receipts instantly.',
+      'Book your preferred bed in just a few taps — completely FREE. No booking fee, no advance online. Settle rent directly with the PG when you move in.',
     icon: <CreditCard className="size-10" />,
     gradient: 'from-brand-deep to-brand-sage',
     bgColor: 'bg-brand-sage/10',

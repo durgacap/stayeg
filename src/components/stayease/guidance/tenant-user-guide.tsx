@@ -117,7 +117,7 @@ const GUIDE_SECTIONS: GuideSection[] = [
     id: 'book-pg',
     icon: CalendarCheck,
     title: 'How to Book a PG',
-    subtitle: 'Complete the booking flow with secure payment methods and redeem coupons.',
+    subtitle: 'Book your bed for FREE — no booking fee, no advance online. Settle rent directly at move-in.',
     steps: [
       {
         number: 1,
@@ -129,31 +129,31 @@ const GUIDE_SECTIONS: GuideSection[] = [
         number: 2,
         title: 'Choose Your Move-in Date',
         description:
-          'Tap "Book Now" and select your preferred check-in date from the calendar. The system shows the total rent for your first month, security deposit amount, and any applicable charges clearly before you proceed.',
+          'Tap "Book FREE" and select your preferred check-in date from the calendar. You will see the monthly rent and security deposit upfront — these are settled directly with the PG at move-in, not online.',
       },
       {
         number: 3,
-        title: 'Apply a Coupon (if available)',
+        title: 'Review Your Booking',
         description:
-          'Before paying, check if you have any active coupons in your account. Enter the coupon code in the "Apply Coupon" field — valid coupons automatically reduce your total. You can find coupons on the Payments page or through promotional notifications.',
+          'Check your booking summary: PG name, room and bed, move-in date and your contact details. Everything is shown clearly before you confirm — nothing is hidden.',
       },
       {
         number: 4,
-        title: 'Pay Securely',
+        title: 'Confirm FREE Booking (₹0)',
         description:
-          'Choose from multiple payment options: UPI (Google Pay, PhonePe, Paytm), Credit/Debit Card (Visa, Mastercard, RuPay), or Net Banking. All payments are encrypted and processed through certified payment gateways.',
+          'Booking on StayEg is 100% free — you pay ₹0 online. Your bed is reserved instantly and the PG owner is notified right away. No card, no UPI, no payment gateway.',
       },
       {
         number: 5,
-        title: 'Confirm Your Booking',
+        title: 'Get Confirmed & Move In',
         description:
-          'After successful payment, you will receive a confirmation screen with your booking ID, PG name, room details, and move-in date. A confirmation is also sent to your registered email and phone number.',
+          'Once the owner confirms (usually within 24 hours), you get a notification with your booking ID and details. Then simply move in and settle rent and deposit directly with the PG.',
       },
     ],
     tips: [
       'Book at least 3-5 days before your move-in date to allow time for the owner to prepare the room.',
-      'Your security deposit is fully refundable at the time of move-out, subject to the PG\'s terms and any outstanding dues.',
-      'If the booking is not confirmed within 24 hours (rare), your payment is automatically refunded.',
+      'Your security deposit is settled directly with the PG at move-in and is fully refundable at move-out, subject to the PG\'s terms.',
+      'If the booking is not confirmed within 24 hours (rare), the bed is automatically released — and it was always free anyway.',
     ],
   },
   {
