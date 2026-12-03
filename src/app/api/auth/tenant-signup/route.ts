@@ -80,7 +80,9 @@ export async function POST(request: NextRequest) {
       // allow this verified flow to attach the chosen User ID + password.
       const creds = await getUserCredentials(u.id);
       const authUser = await findAuthUserByEmail(email);
-      const hasRealPassword = !!authUser && authUser.email_confirmed;
+      // NOTE: email_confirmed alone is NOT proof of a password — OTP-created
+      // accounts are auto-confirmed. Only `hasPassword` counts as "real".
+      const hasRealPassword = !!authUser && authUser.hasPassword;
 
       if (!hasRealPassword) {
         const takenByOther =

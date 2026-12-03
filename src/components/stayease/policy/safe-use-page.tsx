@@ -122,13 +122,13 @@ const GENERAL_TIPS = [
   {
     icon: Flag,
     title: 'Report Fraudulent Activity',
-    description: 'If you encounter a listing with doctored photographs, a user demanding off-platform payment, or any behaviour that violates StayEg\'s Terms of Service, report it immediately using the in-app reporting tool or email fraud@stayeg.in. Every report is investigated within 24 hours.',
+    description: 'If you encounter a listing with doctored photographs, a user demanding off-platform payment, or any behaviour that violates StayEg\'s Terms of Service, report it immediately using the in-app reporting tool. Every report is investigated within 24 hours.',
     level: 'critical' as const,
   },
   {
     icon: Shield,
     title: 'Protect Your Account Credentials',
-    description: 'StayEg will never ask for your OTP, password, PIN, or full bank details via phone, email, or chat. If anyone claiming to represent StayEg requests this information, it is a scam. Forward the communication to security@stayeg.in and change your password immediately.',
+    description: 'StayEg will never ask for your OTP, password, PIN, or full bank details via phone, email, or chat. If anyone claiming to represent StayEg requests this information, it is a scam. Report it through the in-app Support section and change your password immediately.',
     level: 'critical' as const,
   },
   {
@@ -144,7 +144,7 @@ const EMERGENCY_CONTACTS = [
   { name: 'Fire Emergency', number: '101', icon: FireExtinguisher, color: BADGE.orange },
   { name: 'Ambulance', number: '108', icon: Heart, color: BADGE.pink },
   { name: 'Women Helpline', number: '1091', icon: Phone, color: BADGE.purple },
-  { name: 'StayEg Support', number: '+91 80-4567-8900', icon: MessageSquare, color: 'text-brand-teal bg-brand-teal/10' },
+  { name: 'StayEg Support', number: 'In-app Support section', icon: MessageSquare, color: 'text-brand-teal bg-brand-teal/10' },
 ];
 
 const levelConfig = {

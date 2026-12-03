@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Sparkles,
   User as UserIcon, Mail, Phone, MapPin, Briefcase, ShieldCheck,
   ShieldX, Clock, Camera, ChevronRight, LogOut, Bell, CreditCard,
   Star, FileText, Info, KeyRound, Lock,
@@ -33,6 +34,8 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/store/use-app-store';
+import LockedFeatureCard from '@/components/stayease/locked-feature';
+import { locksForSurface } from '@/lib/feature-locks';
 import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { fadeIn } from '@/lib/animations';
@@ -163,6 +166,49 @@ export default function TenantProfile() {
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
   const [notifications, setNotifications] = useState(true);
   const [emailUpdates, setEmailUpdates] = useState(true);
+
+  // Security: does this account have a password? (OTP-only accounts do not)
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwNew, setPwNew] = useState('');
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [pwSaving, setPwSaving] = useState(false);
+
+  useEffect(() => {
+    const email = currentUser?.email || '';
+    if (!email) return;
+    fetch(`/api/auth/credential?identifier=${encodeURIComponent(email)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setHasPassword(!!d?.hasPassword))
+      .catch(() => setHasPassword(true));
+  }, [currentUser?.email]);
+
+  const handleSavePassword = useCallback(async () => {
+    const isFirstSetup = hasPassword === false;
+    if (!isFirstSetup && !pwCurrent) { toast.error('Please enter your current password'); return; }
+    if (pwNew.length < 8) { toast.error('Password must be at least 8 characters'); return; }
+    if (pwNew !== pwConfirm) { toast.error('Passwords do not match'); return; }
+    setPwSaving(true);
+    try {
+      const token = localStorage.getItem('stayeg-jwt-token') || '';
+      const res = await fetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(isFirstSetup ? { newPassword: pwNew } : { currentPassword: pwCurrent, newPassword: pwNew }),
+      });
+      const data = await res.json();
+      if (res.ok && (data.success || data.ok)) {
+        setPwNew(''); setPwCurrent(''); setPwConfirm(''); setPwOpen(false); setHasPassword(true);
+        toast.success(isFirstSetup ? 'Password created! Use it next time you sign in.' : 'Password updated.');
+      } else {
+        toast.error(data.error || 'Could not update password');
+      }
+    } catch {
+      toast.error('Network error — please try again');
+    }
+    setPwSaving(false);
+  }, [hasPassword, pwCurrent, pwNew, pwConfirm]);
 
   // Load my PG interests (real directory) — async, never setState synchronously
   useEffect(() => {
@@ -727,6 +773,64 @@ export default function TenantProfile() {
         </Card>
       </motion.div>
 
+      {/* ---- Security (password) ---- */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
+        <Card className="border-border/50 shadow-sm">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-1">
+              <h3 className="text-sm font-bold text-foreground">Security</h3>
+              {hasPassword === false && (
+                <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-300 border-0 text-[10px]">
+                  OTP account — set a password
+                </Badge>
+              )}
+            </div>
+            <Separator className="mb-3" />
+            {pwOpen ? (
+              <div className="space-y-2.5">
+                {hasPassword !== false && (
+                  <div className="space-y-1">
+                    <Label className="text-xs font-medium">Current password</Label>
+                    <Input type="password" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="current-password" />
+                  </div>
+                )}
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">{hasPassword === false ? 'New password (min 8 chars)' : 'New password'}</Label>
+                  <Input type="password" value={pwNew} onChange={(e) => setPwNew(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="new-password" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">Confirm password</Label>
+                  <Input type="password" value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="new-password" />
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button variant="outline" onClick={() => { setPwOpen(false); setPwNew(''); setPwCurrent(''); setPwConfirm(''); }} className="flex-1 h-9 text-xs rounded-lg">Cancel</Button>
+                  <Button onClick={handleSavePassword} disabled={pwSaving} className="flex-1 h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg">
+                    {pwSaving ? <Loader2 className="size-3.5 animate-spin" /> : (hasPassword === false ? 'Create Password' : 'Update Password')}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setPwOpen(true)}
+                className="w-full flex items-center gap-3 py-1"
+                aria-label={hasPassword === false ? 'Create password' : 'Change password'}
+              >
+                <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
+                  <KeyRound className="size-4 text-muted-foreground" />
+                </div>
+                <div className="flex-1 text-left">
+                  <p className="text-xs font-medium text-foreground">{hasPassword === false ? 'Create password' : 'Change password'}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {hasPassword === false ? 'Sign in faster with a password instead of OTP' : 'Update your sign-in password'}
+                  </p>
+                </div>
+                <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+              </button>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
+
       {/* ---- Quick Links ---- */}
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
         <Card className="border-border/50 shadow-sm">
@@ -767,6 +871,24 @@ export default function TenantProfile() {
         >
           <LogOut className="size-4 mr-2" /> Logout
         </Button>
+      </motion.div>
+
+      {/* ---- Roadmap (locked features) ---- */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}>
+        <Card className="border-border/50 shadow-sm">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2 mb-1">
+              <h3 className="text-sm font-bold text-foreground">On the way</h3>
+              <Sparkles className="size-3.5 text-brand-teal" />
+            </div>
+            <p className="text-[10px] text-muted-foreground mb-3">Features we have built and are polishing before they unlock for everyone. Tap one to see the status.</p>
+            <div className="space-y-2">
+              {locksForSurface('tenant').map((f) => (
+                <LockedFeatureCard key={f.key} feature={f} compact />
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </motion.div>
 
       {/* ---- App Version ---- */}

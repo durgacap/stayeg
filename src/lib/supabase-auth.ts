@@ -165,7 +165,7 @@ export async function verifyRecoveryOTP(
 /** Look up a GoTrue (auth) user by email using the service key. */
 export async function findAuthUserByEmail(
   email: string
-): Promise<{ id: string; email: string; email_confirmed: boolean } | null> {
+): Promise<{ id: string; email: string; email_confirmed: boolean; hasPassword: boolean } | null> {
   if (!SERVICE_KEY) return null;
   try {
     // Paginate (small projects only — StayEg auth users are few)
@@ -179,6 +179,8 @@ export async function findAuthUserByEmail(
             id: String(u.id),
             email: String(u.email),
             email_confirmed: !!u.email_confirmed_at || !!u.confirmed_at,
+            // `encrypted_password` is empty string for OTP-created accounts
+            hasPassword: typeof u.encrypted_password === 'string' && u.encrypted_password.length > 0,
           };
         }
       }

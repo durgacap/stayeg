@@ -63,3 +63,12 @@ server.log
 
 # Agent work logs
 agent-ctx/
+# local deploy artifacts (too large for git)
+download/
+*.tar.gz
+
+# local-only credential files (never commit real secrets)
+scripts/env-canonical.env
+.env
+.env.backup
+.env.local

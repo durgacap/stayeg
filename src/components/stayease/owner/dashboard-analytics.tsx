@@ -15,6 +15,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { CARD_BG, TEXT_COLOR } from '@/lib/constants';
+import LockedFeatureCard from '@/components/stayease/locked-feature';
+import { locksForSurface } from '@/lib/feature-locks';
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
@@ -485,6 +487,19 @@ export default function OwnerDashboard() {
               Upgrade Plan
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Roadmap — capabilities being polished before public release */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base font-semibold">On the way</CardTitle>
+          <p className="text-xs text-muted-foreground">Capabilities we have built and are polishing before they unlock for everyone. Tap one to see the status.</p>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
+          {locksForSurface('owner').map((f) => (
+            <LockedFeatureCard key={f.key} feature={f} />
+          ))}
         </CardContent>
       </Card>
     </div>

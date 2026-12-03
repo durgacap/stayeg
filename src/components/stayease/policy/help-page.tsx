@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { motion, useInView } from 'framer-motion';
 import {
+  Clock,
   ArrowLeft,
   HelpCircle,
   Search,
@@ -264,7 +265,7 @@ const PAYMENT_FAQ = [
   {
     question: 'Is my payment secure?',
     answer:
-      'Every transaction on StayEg is processed through PCI-DSS Level 1 compliant payment gateways with 256-bit SSL encryption. StayEg does not store your full card details on its servers. Each payment generates a digital receipt stored in your payment history, and the entire transaction trail is auditable. If you ever notice an unauthorised charge, contact support@stayeg.in immediately.',
+      'Every transaction on StayEg is processed through PCI-DSS Level 1 compliant payment gateways with 256-bit SSL encryption. StayEg does not store your full card details on its servers. Each payment generates a digital receipt stored in your payment history, and the entire transaction trail is auditable. If you ever notice an unauthorised charge, raise it from the in-app Support section immediately.',
   },
   {
     question: 'How do coupons work?',
@@ -279,7 +280,7 @@ const PAYMENT_FAQ = [
   {
     question: 'How do I get a refund?',
     answer:
-      'For booking cancellations, go to "My Bookings," select the booking, and tap "Cancel." If you are eligible for a refund (per the cancellation policy), it is automatically initiated to your original payment method within 5–7 business days. For security deposit refunds, the PG owner initiates the process after checkout inspection. If you face delays, email support@stayeg.in with your booking ID.',
+      'For booking cancellations, go to "My Bookings," select the booking, and tap "Cancel." If you are eligible for a refund (per the cancellation policy), it is automatically initiated to your original payment method within 5–7 business days. For security deposit refunds, the PG owner initiates the process after checkout inspection. If you face delays, raise a request from the in-app Support section with your booking ID.',
   },
   {
     question: 'Are there any hidden charges?',
@@ -559,20 +560,20 @@ export default function HelpPage() {
                   <div className="grid sm:grid-cols-2 gap-3">
                     <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
                       <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
-                        <Mail className="size-4 text-brand-teal" />
+                        <MessageSquare className="size-4 text-brand-teal" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-muted-foreground">Email</p>
-                        <p className="text-sm text-foreground truncate">support@stayeg.in</p>
+                        <p className="text-xs font-medium text-muted-foreground">In-app Support</p>
+                        <p className="text-sm text-foreground truncate">Support section — fastest channel</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3 rounded-lg border border-border bg-card p-3">
-                      <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
-                        <Phone className="size-4 text-brand-teal" />
+                      <div className="size-9 rounded-lg bg-brand-sage/15 flex items-center justify-center shrink-0">
+                        <Clock className="size-4 text-brand-sage" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-muted-foreground">Phone</p>
-                        <p className="text-sm text-foreground">+91 80-4567-8900</p>
+                        <p className="text-xs font-medium text-muted-foreground">Response time</p>
+                        <p className="text-sm text-foreground">Typically within a day</p>
                       </div>
                     </div>
                   </div>

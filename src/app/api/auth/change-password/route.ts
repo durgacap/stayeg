@@ -19,11 +19,17 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json().catch(() => ({}));
-    const { currentPassword, newPassword } = body;
+    const { newPassword } = body;
+    // Passwordless accounts (OTP-only users, claim-created owners) have no
+    // current password — the Bearer session itself proves identity, so the
+    // "current password" requirement is waived when none is provided.
+    const currentPassword = body.currentPassword === undefined || body.currentPassword === null
+      ? ''
+      : String(body.currentPassword);
 
-    if (!currentPassword || !newPassword) {
+    if (!newPassword) {
       return NextResponse.json(
-        { error: 'Current password and new password are required' },
+        { error: 'New password is required' },
         { status: 400 }
       );
     }
@@ -37,16 +43,16 @@ export async function POST(request: NextRequest) {
 
     const hasAuthAccount = !!(await findAuthUserByEmail(email));
 
-    if (!hasAuthAccount) {
-      // Claim-created owners (fast-track PG claim) have NO GoTrue auth account
-      // yet — this request IS their first password setup. The Bearer session
-      // already proves identity, so provisioning here is safe.
+    if (!hasAuthAccount || !currentPassword) {
+      // Claim-created owners / OTP-only users have NO GoTrue auth account (or
+      // no password on it) yet — this request IS their first password setup.
+      // The Bearer session already proves identity, so provisioning here is safe.
       const provisioned = await setAuthPassword(email, String(newPassword));
       if (provisioned.ok) {
         try {
           await db.from('users').update({ updated_at: new Date().toISOString() }).eq('id', authResult.user.id);
         } catch { /* non-fatal */ }
-        return NextResponse.json({ success: true, message: 'Password set successfully. Use it next time you sign in.' });
+        return NextResponse.json({ success: true, message: 'Password set successfully. Use it next time you sign in.', isFirstSetup: true });
       }
       return NextResponse.json(
         { error: 'Could not set up your password right now. Please try again.', code: provisioned.code },

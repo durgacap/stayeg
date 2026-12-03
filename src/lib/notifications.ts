@@ -47,7 +47,7 @@ export async function sendNotification(payload: NotificationPayload): Promise<{ 
       const resend = new Resend(process.env.RESEND_API_KEY);
       
       await resend.emails.send({
-        from: 'StayEg <noreply@stayeg.in>',
+        from: 'StayEg <onboarding@resend.dev>',
         to: payload.email,
         subject: payload.title,
         html: `

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useInView } from 'framer-motion';
 import {
+  MessageSquare,
   ArrowLeft,
   Shield,
   Eye,
@@ -18,12 +19,7 @@ import {
   Globe,
   Clock,
   Mail,
-  Phone,
   MapPin,
-  Twitter,
-  Linkedin,
-  Instagram,
-  ExternalLink,
   Rocket,
   Sparkles,
   Layers,
@@ -531,27 +527,14 @@ export default function AboutPage() {
         <FadeIn delay={0.1}>
           <Card className="border-gold/20 shadow-gold-sm max-w-lg mx-auto">
             <CardContent className="p-6 space-y-4">
-              {/* Email */}
+              {/* In-app support */}
               <div className="flex items-start gap-3">
                 <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
-                  <Mail className="size-4 text-brand-teal" />
+                  <MessageSquare className="size-4 text-brand-teal" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-0.5">Email</p>
-                  <p className="text-sm text-foreground">hello@stayeg.in</p>
-                </div>
-              </div>
-
-              <Separator />
-
-              {/* Phone */}
-              <div className="flex items-start gap-3">
-                <div className="size-9 rounded-lg bg-brand-teal/15 flex items-center justify-center shrink-0">
-                  <Phone className="size-4 text-brand-teal" />
-                </div>
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-0.5">Phone</p>
-                  <p className="text-sm text-foreground">+91 80-4567-8900</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-0.5">Support</p>
+                  <p className="text-sm text-foreground">In-app Support section — the fastest way to reach our team</p>
                 </div>
               </div>
 
@@ -563,12 +546,9 @@ export default function AboutPage() {
                   <MapPin className="size-4 text-brand-teal" />
                 </div>
                 <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-0.5">Office</p>
+                  <p className="text-xs font-medium text-muted-foreground mb-0.5">Based in</p>
                   <p className="text-sm text-foreground">
-                    StayEg Technologies Private Limited<br />
-                    3rd Floor, Innovation Hub<br />
-                    Koramangala, Bangalore 560034<br />
-                    Karnataka, India
+                    Bangalore, Karnataka, India
                   </p>
                 </div>
               </div>
@@ -578,26 +558,15 @@ export default function AboutPage() {
               {/* Social links */}
               <div>
                 <p className="text-xs font-medium text-muted-foreground mb-2">Follow Us</p>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="icon" className="size-9 border-border hover:border-brand-teal/30 hover:bg-brand-teal/10">
-                    <Twitter className="size-4 text-muted-foreground" />
-                  </Button>
-                  <Button variant="outline" size="icon" className="size-9 border-border hover:border-brand-teal/30 hover:bg-brand-teal/10">
-                    <Linkedin className="size-4 text-muted-foreground" />
-                  </Button>
-                  <Button variant="outline" size="icon" className="size-9 border-border hover:border-brand-teal/30 hover:bg-brand-teal/10">
-                    <Instagram className="size-4 text-muted-foreground" />
-                  </Button>
-                  <Button variant="outline" size="icon" className="size-9 border-border hover:border-brand-teal/30 hover:bg-brand-teal/10">
-                    <ExternalLink className="size-4 text-muted-foreground" />
-                  </Button>
-                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Official social media channels are being set up and will be announced here soon.
+                </p>
               </div>
 
               {/* Business hours */}
               <div className="pt-2">
                 <p className="text-[11px] text-muted-foreground text-center">
-                  Business Hours: Monday to Saturday, 9:00 AM - 6:00 PM IST
+                  Support hours: Monday to Saturday, 9:00 AM - 6:00 PM IST
                 </p>
               </div>
             </CardContent>

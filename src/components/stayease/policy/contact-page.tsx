@@ -6,13 +6,10 @@ import {
   ArrowLeft,
   Headphones,
   Mail,
-  Phone,
+  MessageSquare,
   MapPin,
   Clock,
   Send,
-  Twitter,
-  Linkedin,
-  Instagram,
   HelpCircle,
   ChevronRight,
   Loader2,
@@ -100,53 +97,32 @@ function StaggerItem({ children, className = '' }: { children: React.ReactNode; 
 
 const CONTACT_CARDS = [
   {
-    icon: Mail,
-    label: 'Email',
-    value: 'support@stayeg.in',
-    description: 'We reply within 2 hours during business hours',
+    icon: MessageSquare,
+    label: 'In-app Support',
+    value: 'Fastest way to reach us',
+    description: 'Open the Support section inside the StayEg app — we monitor it continuously',
     color: 'bg-brand-teal/15 text-brand-teal',
   },
   {
-    icon: Phone,
-    label: 'Phone',
-    value: '+91 80-4567-8900',
-    description: 'Monday to Saturday, 9 AM – 6 PM IST',
+    icon: Mail,
+    label: 'Email',
+    value: 'Via the in-app contact form',
+    description: 'Submit your question below and our team replies in the app',
     color: 'bg-brand-sage/15 text-brand-sage',
   },
   {
     icon: MapPin,
-    label: 'Office Address',
-    value: 'StayEg Technologies Pvt. Ltd.',
-    description: '3rd Floor, Innovation Hub, Koramangala, Bangalore 560034, Karnataka, India',
+    label: 'Based in',
+    value: 'Bangalore, India',
+    description: 'Built and operated from India\'s PG capital',
     color: 'bg-brand-deep-light text-brand-deep',
   },
   {
     icon: Clock,
-    label: 'Business Hours',
-    value: 'Mon – Sat, 9:00 AM – 6:00 PM',
-    description: 'Emergency helpline available 24/7',
+    label: 'Response Time',
+    value: 'Typically within a day',
+    description: 'Every message from the app is tracked to closure',
     color: 'bg-brand-teal/15 text-brand-teal',
-  },
-];
-
-const SOCIAL_LINKS = [
-  {
-    icon: Twitter,
-    label: 'Twitter / X',
-    handle: '@StayEgIndia',
-    color: 'hover:border-brand-teal/30 hover:bg-brand-teal/10',
-  },
-  {
-    icon: Linkedin,
-    label: 'LinkedIn',
-    handle: 'StayEg Technologies',
-    color: 'hover:border-brand-teal/30 hover:bg-brand-teal/10',
-  },
-  {
-    icon: Instagram,
-    label: 'Instagram',
-    handle: '@stayeg.india',
-    color: 'hover:border-brand-teal/30 hover:bg-brand-teal/10',
   },
 ];
 
@@ -376,29 +352,13 @@ export default function ContactPage() {
                 </div>
               </Card>
 
-              {/* Social media links */}
+              {/* Social media — official handles launch soon */}
               <Card className="border-border">
                 <CardContent className="p-5">
-                  <p className="text-sm font-semibold text-foreground mb-3">Follow Us</p>
-                  <div className="space-y-2">
-                    {SOCIAL_LINKS.map((social) => {
-                      const Icon = social.icon;
-                      return (
-                        <div
-                          key={social.label}
-                          className={`flex items-center gap-3 rounded-lg border border-border p-3 transition-colors cursor-pointer ${social.color}`}
-                        >
-                          <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0">
-                            <Icon className="size-4 text-brand-teal" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-foreground">{social.label}</p>
-                            <p className="text-xs text-muted-foreground">{social.handle}</p>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <p className="text-sm font-semibold text-foreground mb-2">Follow Us</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Our official social media channels are being set up and will be announced here soon. For now, the fastest way to reach the StayEg team is the Support section inside the app.
+                  </p>
                 </CardContent>
               </Card>
             </FadeIn>

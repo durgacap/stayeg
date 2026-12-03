@@ -523,50 +523,50 @@ export const AREA_NAMES = Object.keys(AREA_DATA);
 const IMG = {
   exterior: [
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ca5c67b538b9.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbc4b69bdda2.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/080d1a5e6ccd.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/b2587038b551.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/45faa0cf77b0.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/7d0beb41f8df.png',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/927c7e4d6ce2.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/cb2a05590775.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/900e5c2de054.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/b88e89312eec.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/4771596bf721.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f246032b9c98.jpeg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/464cd2952e08.jpg',
   ],
   single: [
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ac184c128a0f.png',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/b9b06da70e92.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/99aec721d642.jpeg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/e70c9a07cd5b.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/81ed2499afc6.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/0ce52b010474.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d925a18190c3.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3165612051be.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/64f58f664851.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d09fb95f706f.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d33cf07f9f53.jpg',
   ],
   double: [] as string[], // filled below
   bunk: [
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/2f9489df8752.jpeg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9af4e310ed76.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/abd5ee9ae31a.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/364886cb7f23.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/588b5e5c067c.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/faf77749c588.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/a42ca3f8d738.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/04a596dba989.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/68503d511ee0.png',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/cb7ada0bf471.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/c98725724d12.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3897621c3fa1.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3544104a87d7.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/05209b4c37b2.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/037ef74bd461.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/09f97d95b312.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/2ccf0d1391e0.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/8d08edffcddc.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/588b5e5c067c.jpg',
   ],
   kitchen: [
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/0e9310c1a8c6.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9e4e9985aaab.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/7734d0c02a53.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/421a175ccc16.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ecf65dbd8fed.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/6b90a02cab38.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbec3a455d7d.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d98754b37477.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/a011dfd316e4.jpg',
     'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fc192e98e0de.jpg',
-    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ae5ebf0eb4a6.jpg',
+    'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/a73814cb9d3c.jpg',
   ],
   lounge: [] as string[], // filled below
   girls: [] as string[], // filled below
@@ -577,26 +577,26 @@ IMG.double = [
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/99aec721d642.jpeg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/922b71c3cab9.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d925a18190c3.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/530bfed2f391.webp',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/82dfed0e5936.jpg',
 ];
 IMG.lounge = [
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/0e9310c1a8c6.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/9e4e9985aaab.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/35503489297c.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/421a175ccc16.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/fbec3a455d7d.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/d98754b37477.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/ae5ebf0eb4a6.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f3ac7761251a.jpg',
 ];
 IMG.girls = [
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/84a5f5b665f6.jpeg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/93629af42cd1.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/16c90584a1f8.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/041b60456490.jpg',
   'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/43c478087594.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/3165612051be.jpg',
-  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/f52373340bec.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/67d1458f2d10.jpg',
+  'https://z-cdn.chatglm.cn/image-search-mcp/images-ppt/cd58f970c3b0.jpg',
 ];
 
 // ============================================================================
@@ -708,7 +708,7 @@ export function enrichListing(listing: DirectoryBase): PgEnrichment {
   const h2 = stableHash((listing.pg_name || '') + '|' + (listing.area || ''));
   const area = listing.area || 'Bangalore';
   const info = getAreaInfo(area);
-  const cat = categoryProfile(listing.category);
+  const cat = categoryProfile(listing.category || '');
   const name = (listing.pg_name || 'PG Accommodation').trim();
   const rating = typeof listing.rating_numeric === 'number' ? listing.rating_numeric : 0;
   const reviews = typeof listing.reviews_numeric === 'number' ? listing.reviews_numeric : 0;
@@ -904,7 +904,7 @@ export function enrichListingLite(listing: DirectoryBase): {
     genderLabel: full.genderLabel,
     availableBeds: full.availableBeds,
     popularity: full.popularity,
-    categoryLabel: categoryProfile(listing.category).label,
+    categoryLabel: categoryProfile(listing.category || '').label,
     areaTier: full.areaTier,
   };
 }

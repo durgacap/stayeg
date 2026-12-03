@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
 import { CITIES } from '@/lib/constants';
+import { ALL_POSTS } from '@/lib/blog';
 import type { PGGender } from '@/lib/types';
 
 // ============================
@@ -580,6 +581,63 @@ export default function HeroSection() {
                   </button>
                 </div>
               </div>
+            </div>
+          </FadeInSection>
+        </div>
+      </section>
+
+      {/* ===================== */}
+      {/* 8.5 BLOG             */}
+      {/* ===================== */}
+      <section className="py-12 md:py-16 bg-background">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+          <div className="flex items-end justify-between mb-8">
+            <div>
+              <div className="inline-flex items-center gap-1.5 bg-primary/10 text-primary text-xs font-semibold px-3 py-1 rounded-full mb-3">
+                <Sparkles className="size-3.5" />
+                StayEg Blog
+              </div>
+              <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground">
+                Learn Before You <span className="text-primary">Move In</span>
+              </h2>
+              <p className="text-muted-foreground text-sm mt-2 max-w-lg">
+                Deep, honest guides on PG living, rent cycles, verification and growth — written for tenants and owners.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => setCurrentView('BLOG_LIST')}
+              className="hidden sm:inline-flex rounded-lg border-primary/30 text-primary hover:bg-primary/10"
+            >
+              View all articles <ArrowRight className="size-4 ml-1.5" />
+            </Button>
+          </div>
+          <FadeInSection>
+            <div className="grid sm:grid-cols-3 gap-4">
+              {ALL_POSTS.slice(0, 3).map((post) => (
+                <button
+                  key={post.slug}
+                  onClick={() => { useAppStore.getState().setSelectedBlogSlug(post.slug); setCurrentView('BLOG_POST'); }}
+                  className="group text-left rounded-xl border border-border bg-card overflow-hidden hover:border-primary/40 hover:shadow-lg hover:shadow-primary/[0.06] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  aria-label={`Read: ${post.title}`}
+                >
+                  <div className="h-2 bg-gradient-to-r from-primary via-primary/70 to-primary/40" />
+                  <div className="p-4">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 px-2 py-0.5 rounded-full">{post.category}</span>
+                    <h3 className="text-sm font-semibold leading-snug mt-2.5 group-hover:text-primary transition-colors line-clamp-2">{post.title}</h3>
+                    <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{post.excerpt}</p>
+                    <p className="text-[11px] text-muted-foreground mt-3 flex items-center gap-1.5">
+                      <span>{post.readMinutes} min read</span>
+                      <ArrowRight className="size-3 ml-auto group-hover:translate-x-1 transition-transform" />
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+            <div className="sm:hidden mt-4 text-center">
+              <Button variant="outline" onClick={() => setCurrentView('BLOG_LIST')} className="rounded-lg border-primary/30 text-primary hover:bg-primary/10">
+                View all articles <ArrowRight className="size-4 ml-1.5" />
+              </Button>
             </div>
           </FadeInSection>
         </div>

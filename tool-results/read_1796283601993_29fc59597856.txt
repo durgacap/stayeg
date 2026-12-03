@@ -1,0 +1,347 @@
+     1→     1→<!DOCTYPE html>
+     2→     2→<html lang="en">
+     3→     3→<head>
+     4→     4→<meta charset="UTF-8">
+     5→     5→<meta name="viewport" content="width=device-width, initial-scale=1.0">
+     6→     6→<title>StayEg — Figma UI/UX Design Project · PRD · Investor File</title>
+     7→     7→<style>
+     8→     8→/* ============ FIGMA SHELL ============ */
+     9→     9→*{margin:0;padding:0;box-sizing:border-box}
+    10→    10→html{scroll-behavior:smooth}
+    11→    11→body{font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#e9e9e9;color:#1f2430}
+    12→    12→.ic{width:1em;height:1em;display:inline-block;vertical-align:-0.14em;flex:none}
+    13→    13→/* topbar */
+    14→    14→.fig-top{position:fixed;top:0;left:0;right:0;height:46px;background:#1e1e1e;display:flex;align-items:center;gap:12px;padding:0 14px;z-index:100;color:#d5d5d5;font-size:12px}
+    15→    15→.fig-logo{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#1E40AF,#1D4ED8);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:11px}
+    16→    16→.fig-file{color:#fff;font-weight:600;font-size:13px}
+    17→    17→.fig-chip{background:#2c2c2c;border:1px solid #3d3d3d;border-radius:20px;padding:3px 10px;font-size:11px;color:#bbb}
+    18→    18→.fig-chip.gold{border-color:#C9A84C;color:#E9D9A8;background:#2a2517}
+    19→    19→.fig-top .spacer{flex:1}
+    20→    20→/* sidebar */
+    21→    21→.fig-side{position:fixed;top:46px;left:0;bottom:0;width:236px;background:#2c2c2c;color:#c9c9c9;overflow-y:auto;padding:14px 10px 30px;z-index:90;font-size:12px}
+    22→    22→.fig-side h4{font-size:10px;letter-spacing:.12em;color:#8a8a8a;text-transform:uppercase;margin:10px 10px 8px}
+    23→    23→.fig-page{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;cursor:pointer;margin-bottom:2px;border:1px solid transparent}
+    24→    24→.fig-page:hover{background:#383838}
+    25→    25→.fig-page.active{background:#3d4a6b;color:#fff;border-color:#5b6ea8}
+    26→    26→.fig-page .pg-emoji{width:20px;height:20px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:11px;background:#3a3a3a;flex:none}
+    27→    27→.fig-page.active .pg-emoji{background:#1D4ED8}
+    28→    28→.fig-page .pg-count{margin-left:auto;font-size:10px;color:#8a8a8a;background:#262626;border-radius:10px;padding:1px 7px}
+    29→    29→.fig-side .foot{margin:18px 10px;color:#7a7a7a;font-size:10.5px;line-height:1.6}
+    30→    30→/* canvas */
+    31→    31→.fig-canvas{margin-left:236px;padding:66px 34px 80px;max-width:1720px}
+    32→    32→.page{padding-top:18px}
+    33→    33→.page-head{margin:6px 0 26px;padding:26px 30px;background:#fff;border:1px solid #dcdcdc;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+    34→    34→.page-head h1{font-size:24px;font-weight:800;letter-spacing:-.02em;color:#101828;display:flex;align-items:center;gap:12px}
+    35→    35→.page-head .sub{color:#5b6474;font-size:13.5px;margin-top:8px;line-height:1.6;max-width:900px}
+    36→    36→.page-head .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+    37→    37→.tag{background:#eef2ff;color:#1E40AF;border:1px solid #dbe4ff;border-radius:20px;padding:3px 11px;font-size:11px;font-weight:600}
+    38→    38→.tag.g{background:#ecfdf5;color:#15803D;border-color:#bbf7d0}
+    39→    39→.tag.a{background:#fffbeb;color:#92400E;border-color:#fde68a}
+    40→    40→.tag.r{background:#fef2f2;color:#B91C1C;border-color:#fecaca}
+    41→    41→.tag.s{background:#f1f5f9;color:#475569;border-color:#e2e8f0}
+    42→    42→/* frame + label */
+    43→    43→.frame-label{font-size:11.5px;font-weight:700;color:#5f6673;margin:0 0 7px;display:flex;align-items:center;gap:7px}
+    44→    44→.frame-label .fl-ic{width:17px;height:17px;border-radius:5px;background:#1D4ED8;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:9.5px}
+    45→    45→.frame-label .fl-ic.g{background:#16A34A}.frame-label .fl-ic.a{background:#D97706}.frame-label .fl-ic.v{background:#7C3AED}.frame-label .fl-ic.s{background:#64748B}
+    46→    46→.frame{background:#fff;border:1px solid #d9d9d9;border-radius:11px;box-shadow:0 1px 4px rgba(0,0,0,.10);overflow:hidden}
+    47→    47→.screen-row{display:flex;gap:18px;align-items:flex-start;margin-bottom:34px;flex-wrap:wrap}
+    48→    48→/* annotation card */
+    49→    49→.anno{width:330px;background:#fff;border:1px solid #dcdcdc;border-radius:11px;padding:15px 16px;box-shadow:0 1px 3px rgba(0,0,0,.07);flex:none}
+    50→    50→.anno h5{font-size:12.5px;font-weight:800;color:#101828;display:flex;align-items:center;gap:8px;margin-bottom:4px}
+    51→    51→.anno h5 .dot{width:8px;height:8px;border-radius:50%;background:#1D4ED8}
+    52→    52→.anno .one{font-size:11px;color:#6b7280;margin-bottom:10px;line-height:1.5}
+    53→    53→.anno ol{list-style:none;counter-reset:n}
+    54→    54→.anno ol li{counter-increment:n;position:relative;padding:6px 0 6px 30px;font-size:11.8px;color:#374151;line-height:1.5;border-top:1px dashed #eceef2}
+    55→    55→.anno ol li:first-child{border-top:0}
+    56→    56→.anno ol li:before{content:counter(n,decimal-leading-zero);position:absolute;left:0;top:7px;font-size:9.5px;font-weight:800;color:#fff;background:#1D4ED8;border-radius:4px;width:20px;height:16px;display:flex;align-items:center;justify-content:center}
+    57→    57→.anno ol li b{color:#101828}
+    58→    58→.anno .apis{margin-top:10px;background:#f8fafc;border:1px solid #eef1f5;border-radius:8px;padding:8px 10px;font-size:10.3px;color:#475569;line-height:1.6;font-family:'JetBrains Mono',Consolas,monospace}
+    59→    59→.anno .apis b{color:#1E40AF}
+    60→    60→/* ============ MOCKUP PRIMITIVES ============ */
+    61→    61→.mock{width:352px;flex:none;background:#f7f8fa;border:1px solid #d9d9d9;border-radius:11px;overflow:hidden;font-size:11px;box-shadow:0 1px 4px rgba(0,0,0,.10)}
+    62→    62→.mock.tall{max-height:640px;overflow-y:auto}
+    63→    63→.mock .m-browser{background:#e8eaee;padding:6px 10px;display:flex;align-items:center;gap:6px;border-bottom:1px solid #d7dae0}
+    64→    64→.mock .m-browser .dot{width:7px;height:7px;border-radius:50%;background:#c9cdd4}
+    65→    65→.mock .m-url{flex:1;background:#fff;border-radius:10px;font-size:9px;color:#8a90a0;padding:3px 9px;font-family:monospace}
+    66→    66→.m-top{background:linear-gradient(90deg,#1E40AF,#1D4ED8);color:#fff;padding:9px 12px;display:flex;align-items:center;gap:9px}
+    67→    67→.m-top .lg{width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:10px}
+    68→    68→.m-top b{font-size:12px}
+    69→    69→.m-top .sp{flex:1}
+    70→    70→.m-nav{background:#fff;border-bottom:1px solid #e5e7eb;padding:6px 12px;display:flex;gap:12px;align-items:center;font-size:10px;color:#4b5563}
+    71→    71→.m-nav .on{color:#1D4ED8;font-weight:700}
+    72→    72→.m-body{padding:11px}
+    73→    73→.m-body.tight{padding:8px}
+    74→    74→.m-h1{font-size:14px;font-weight:800;color:#111827;letter-spacing:-.01em}
+    75→    75→.m-sub{font-size:9.5px;color:#6b7280;margin-top:2px}
+    76→    76→.m-sec{font-size:10px;font-weight:800;color:#111827;margin:10px 0 6px;display:flex;align-items:center;gap:6px}
+    77→    77→.m-sec .lnk{margin-left:auto;font-size:9px;color:#1D4ED8;font-weight:600}
+    78→    78→.m-btn{display:inline-flex;align-items:center;gap:5px;background:linear-gradient(90deg,#1E40AF,#1D4ED8);color:#fff;border-radius:8px;padding:6px 12px;font-size:10px;font-weight:700}
+    79→    79→.m-btn.o{background:#fff;color:#1D4ED8;border:1px solid #bfdbfe}
+    80→    80→.m-btn.g{background:#059669}.m-btn.r{background:#DC2626}.m-btn.d{background:#111827}.m-btn.gold{background:linear-gradient(90deg,#A68B3C,#C9A84C)}
+    81→    81→.m-btn.sm{padding:4px 9px;font-size:9px;border-radius:7px}.m-btn.blk{width:100%;justify-content:center;padding:8px}
+    82→    82→.m-inp{background:#fff;border:1px solid #d1d5db;border-radius:8px;padding:6px 9px;font-size:9.5px;color:#9ca3af;display:flex;align-items:center;gap:6px;margin-bottom:7px}
+    83→    83→.m-lbl{font-size:8.5px;font-weight:700;color:#374151;margin-bottom:3px;display:block}
+    84→    84→.m-chip{display:inline-flex;align-items:center;gap:4px;background:#eef2ff;color:#1E40AF;border-radius:20px;padding:2.5px 8px;font-size:8.6px;font-weight:600;margin:0 4px 4px 0}
+    85→    85→.m-chip.g{background:#ecfdf5;color:#15803D}.m-chip.a{background:#fffbeb;color:#92400E}.m-chip.r{background:#fef2f2;color:#B91C1C}.m-chip.s{background:#f1f5f9;color:#475569}.m-chip.sky{background:#f0f9ff;color:#0369a1}.m-chip.v{background:#f5f3ff;color:#6D28D9}
+    86→    86→.m-badge{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 7px;font-size:8.4px;font-weight:700}
+    87→    87→.m-badge.g{background:#d1fae5;color:#065F46}.m-badge.a{background:#fef3c7;color:#92400E}.m-badge.r{background:#fee2e2;color:#991B1B}.m-badge.s{background:#e2e8f0;color:#334155}.m-badge.sky{background:#dbeafe;color:#1E40AF}.m-badge.v{background:#ede9fe;color:#5B21B6}
+    88→    88→.m-card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin-bottom:8px}
+    89→    89→.m-card.hl{border-color:#bfdbfe;background:#f8faff}
+    90→    90→.m-card.warn{border-color:#fde68a;background:#fffbeb}
+    91→    91→.m-card.ok{border-color:#a7f3d0;background:#ecfdf5}
+    92→    92→.m-img{height:74px;border-radius:9px;background:linear-gradient(135deg,#c7d7f5,#8fb2e8);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;position:relative;overflow:hidden}
+    93→    93→.m-img .ov{position:absolute;left:6px;top:6px}
+    94→    94→.m-img .ovr{position:absolute;right:6px;bottom:6px;background:rgba(17,24,39,.75);color:#fff;border-radius:6px;padding:1.5px 7px;font-size:8.4px;font-weight:700}
+    95→    95→.m-stat{background:#fff;border:1px solid #e5e7eb;border-radius:9px;padding:8px;display:flex;gap:8px;align-items:center}
+    96→    96→.m-stat .si{width:24px;height:24px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+    97→    97→.m-stat .v{font-size:12px;font-weight:800;color:#111827}
+    98→    98→.m-stat .k{font-size:8.3px;color:#6b7280}
+    99→    99→.m-grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+   100→   100→.m-grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}
+   101→   101→.m-grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}
+   102→   102→.m-row{display:flex;align-items:center;gap:8px;padding:7px 9px;background:#fff;border:1px solid #e5e7eb;border-radius:9px;margin-bottom:6px}
+   103→   103→.m-row .av{width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#1E40AF,#1D4ED8);color:#fff;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;flex:none}
+   104→   104→.m-row .tt{font-size:10px;font-weight:700;color:#111827}
+   105→   105→.m-row .dd{font-size:8.6px;color:#6b7280}
+   106→   106→.m-bar{height:5px;border-radius:4px;background:#e5e7eb;overflow:hidden;margin:4px 0}
+   107→   107→.m-bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#1E40AF,#1D4ED8)}
+   108→   108→.m-bar.g i{background:#059669}.m-bar.a i{background:#D97706}.m-bar.r i{background:#DC2626}
+   109→   109→.m-tabbar{background:#fff;border-top:1px solid #e5e7eb;padding:6px 8px;display:flex;justify-content:space-around;font-size:8px;color:#6b7280}
+   110→   110→.m-tabbar .on{color:#1D4ED8;font-weight:800}
+   111→   111→.m-tabbar .ti{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8px}
+   112→   112→.m-tabs{display:flex;gap:6px;margin-bottom:8px}
+   113→   113→.m-tabs .t{flex:1;text-align:center;background:#fff;border:1px solid #e5e7eb;border-radius:7px;padding:4.5px 6px;font-size:9px;color:#4b5563;font-weight:600}
+   114→   114→.m-tabs .t.on{background:#eef2ff;color:#1D4ED8;border-color:#bfdbfe}
+   115→   115→.m-foot{padding:8px 11px;font-size:8.4px;color:#9ca3af;text-align:center;border-top:1px dashed #e5e7eb}
+   116→   116→.m-empty{border:1.5px dashed #cbd5e1;border-radius:10px;padding:14px;text-align:center;color:#64748b;font-size:9.5px;margin:6px 0}
+   117→   117→.m-empty .ei{width:30px;height:30px;border-radius:9px;background:#f1f5f9;display:inline-flex;align-items:center;justify-content:center;font-size:14px;color:#64748b;margin-bottom:5px}
+   118→   118→.m-note-tip{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:6px 8px;font-size:8.6px;color:#92400E;margin-bottom:7px;display:flex;gap:6px;align-items:flex-start}
+   119→   119→.m-note-ok{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:6px 8px;font-size:8.6px;color:#065F46;margin-bottom:7px;display:flex;gap:6px;align-items:flex-start}
+   120→   120→.m-note-b{background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:6px 8px;font-size:8.6px;color:#1E40AF;margin-bottom:7px;display:flex;gap:6px;align-items:flex-start}
+   121→   121→.m-fab{position:absolute;right:10px;bottom:10px;width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#0E7490,#0891b2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 4px 10px rgba(8,145,178,.4)}
+   122→   122→.mock{position:relative}
+   123→   123→/* phone */
+   124→   124→.phone{width:264px;flex:none;background:#111;border-radius:26px;padding:7px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+   125→   125→.phone .scr{background:#f7f8fa;border-radius:20px;overflow:hidden;max-height:520px;display:flex;flex-direction:column}
+   126→   126→.phone .notch{height:18px;background:#111;display:flex;align-items:center;justify-content:center}
+   127→   127→.phone .notch i{width:64px;height:9px;background:#2a2a2a;border-radius:6px;display:block}
+   128→   128→.phone .scr-body{flex:1;overflow-y:auto;padding:10px}
+   129→   129→.phone .m-tabbar{border-radius:0 0 20px 20px}
+   130→   130→/* ============ SECTIONS / TABLES / FLOWS ============ */
+   131→   131→.sect-title{display:flex;align-items:center;gap:10px;margin:34px 0 6px;font-size:16px;font-weight:800;color:#101828}
+   132→   132→.sect-title .n{width:26px;height:26px;border-radius:8px;background:#1D4ED8;color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+   133→   133→.sect-title .n.g{background:#16A34A}.sect-title .n.a{background:#D97706}.sect-title .n.v{background:#7C3AED}.sect-title .n.s{background:#64748B}
+   134→   134→.sect-sub{color:#5b6474;font-size:12.5px;margin:0 0 16px 36px;line-height:1.6;max-width:920px}
+   135→   135→table.prd{width:100%;border-collapse:collapse;background:#fff;border:1px solid #dcdcdc;border-radius:11px;overflow:hidden;font-size:11.5px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:26px}
+   136→   136→table.prd th{background:#101828;color:#e5e7eb;text-align:left;padding:9px 12px;font-size:10.5px;letter-spacing:.04em;text-transform:uppercase}
+   137→   137→table.prd td{padding:8px 12px;border-top:1px solid #eef0f4;vertical-align:top;line-height:1.5;color:#374151}
+   138→   138→table.prd tr:hover td{background:#f8fafc}
+   139→   139→table.prd td b{color:#101828}
+   140→   140→table.prd .id{font-family:monospace;font-weight:700;color:#1E40AF;font-size:10.5px;white-space:nowrap}
+   141→   141→table.prd .st-l{color:#065F46;font-weight:700}.table .st-p{color:#92400E;font-weight:700}
+   142→   142→table.prd .st-p{color:#B45309;font-weight:700}
+   143→   143→.pill{display:inline-block;border-radius:20px;padding:2px 9px;font-size:9.8px;font-weight:700}
+   144→   144→.pill.live{background:#d1fae5;color:#065F46}.pill.planned{background:#fef3c7;color:#92400E}.pill.beta{background:#dbeafe;color:#1E40AE}
+   145→   145→.pill.core{background:#ede9fe;color:#5B21B6}.pill.next{background:#fce7f3;color:#9D174D}
+   146→   146→/* flows */
+   147→   147→.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin-bottom:22px}
+   148→   148→.flow-node{background:#fff;border:1.5px solid #c7d2fe;border-radius:12px;padding:11px 13px;width:196px;flex:none;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+   149→   149→.flow-node .fi{width:26px;height:26px;border-radius:8px;background:#eef2ff;color:#1E40AF;display:flex;align-items:center;justify-content:center;font-size:13px;margin-bottom:7px}
+   150→   150→.flow-node b{font-size:12px;color:#101828;display:block}
+   151→   151→.flow-node span{font-size:10px;color:#6b7280;line-height:1.45;display:block;margin-top:3px}
+   152→   152→.flow-node.dec{border-color:#fcd34d;background:#fffdf5}
+   153→   153→.flow-node.dec .fi{background:#fef3c7;color:#92400E}
+   154→   154→.flow-node.sys{border-color:#bbf7d0;background:#f6fef9}
+   155→   155→.flow-node.sys .fi{background:#d1fae5;color:#047857}
+   156→   156→.flow-node.err{border-color:#fecaca;background:#fff8f8}
+   157→   157→.flow-node.err .fi{background:#fee2e2;color:#B91C1C}
+   158→   158→.flow-arrow{width:34px;flex:none;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:15px;font-weight:800}
+   159→   159→/* swatches & tokens */
+   160→   160→.sw{width:120px;background:#fff;border:1px solid #e2e5ea;border-radius:10px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+   161→   161→.sw .c{height:52px}
+   162→   162→.sw .l{padding:8px 10px;font-size:10px}
+   163→   163→.sw .l b{display:block;font-size:10.5px;color:#101828}
+   164→   164→.sw .l span{color:#6b7280;font-family:monospace;font-size:9.5px}
+   165→   165→.tok-grid{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+   166→   166→.type-row{display:flex;align-items:baseline;gap:18px;padding:10px 14px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;margin-bottom:8px}
+   167→   167→.type-row .m{width:210px;flex:none;font-size:10px;color:#6b7280;font-family:monospace}
+   168→   168→.icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-bottom:22px}
+   169→   169→.icon-cell{background:#fff;border:1px solid #e5e7eb;border-radius:9px;padding:10px 6px;text-align:center}
+   170→   170→.icon-cell .ii{width:30px;height:30px;margin:0 auto 6px;border-radius:8px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;color:#1E40AF;font-size:15px}
+   171→   171→.icon-cell span{font-size:8.6px;color:#64748b;font-family:monospace}
+   172→   172→.comp-show{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start;margin-bottom:22px}
+   173→   173→.comp-box{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px;flex:none}
+   174→   174→.comp-box h6{font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px}
+   175→   175→/* pitch */
+   176→   176→.pitch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:26px}
+   177→   177→.pitch-card{background:#fff;border:1px solid #dcdcdc;border-radius:13px;padding:18px 20px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+   178→   178→.pitch-card h3{font-size:14.5px;font-weight:800;color:#101828;margin-bottom:6px;display:flex;align-items:center;gap:9px}
+   179→   179→.pitch-card h3 .pi{width:26px;height:26px;border-radius:8px;background:#1D4ED8;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex:none}
+   180→   180→.pitch-card p,.pitch-card li{font-size:12px;color:#4b5563;line-height:1.65}
+   181→   181→.pitch-card ul{margin:6px 0 0 0;list-style:none}
+   182→   182→.pitch-card ul li{padding:3.5px 0 3.5px 20px;position:relative}
+   183→   183→.pitch-card ul li:before{content:"";position:absolute;left:4px;top:10px;width:6px;height:6px;border-radius:50%;background:#1D4ED8}
+   184→   184→.pitch-card.dark{background:#101828;border-color:#101828;color:#e5e7eb}
+   185→   185→.pitch-card.dark h3{color:#fff}.pitch-card.dark p,.pitch-card.dark li{color:#c3cad6}
+   186→   186→.pitch-card.gold{background:linear-gradient(135deg,#A68B3C,#C9A84C);border-color:#A68B3C;color:#fff}
+   187→   187→.pitch-card.gold h3{color:#fff}.pitch-card.gold p,.pitch-card.gold li{color:#fdf6df}
+   188→   188→.big-stat{text-align:center;padding:14px 8px}
+   189→   189→.big-stat .n{font-size:26px;font-weight:800;color:#1E40AF;letter-spacing:-.02em}
+   190→   190→.big-stat .k{font-size:10.5px;color:#6b7280;margin-top:3px}
+   191→   191→.kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;background:#fff;border:1px solid #dcdcdc;border-radius:13px;padding:16px;margin-bottom:26px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+   192→   192→/* arch matrix chips */
+   193→   193→.chip-w{display:inline-flex;align-items:center;gap:5px;background:#eef2ff;color:#1E40AF;border-radius:14px;padding:2px 8px;font-size:9.6px;font-weight:600;margin:1.5px}
+   194→   194→.chip-m{background:#f0fdfa;color:#0F766E;border-color:#99f6e4}
+   195→   195→.chip-b{background:#fdf4ff;color:#A21CAF}
+   196→   196→.chip-i{background:#f1f5f9;color:#475569}
+   197→   197→.hr{height:1px;background:#dcdcdc;margin:30px 0;border:0}
+   198→   198→.mini-table{font-size:10px}
+   199→   199→.mini-table td{padding:4.5px 6px}
+   200→   200→/* responsive */
+   201→   201→@media (max-width:860px){.fig-side{display:none}.fig-canvas{margin-left:0;padding:60px 12px 60px}.mock,.anno{width:100%}}
+   202→   202→@media print{.fig-top,.fig-side{display:none}.fig-canvas{margin:0;padding:0}.mock.tall,.phone .scr{max-height:none;overflow:visible}.page{page-break-after:always}}
+   203→   203→::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#b9bec9;border-radius:6px}
+   204→   204→</style>
+   205→   205→</head>
+   206→   206→<body>
+   207→   207→<!-- ============ SVG ICON SPRITE (lucide-style) ============ -->
+   208→   208→<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+   209→   209→<g id="sw" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></g>
+   210→   210→<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+   211→   211→<symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+   212→   212→<symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v8h4"/><path d="M18 9h2a2 2 0 0 1 2 2v11h-4"/><path d="M10 6h4M10 10h4M10 14h4M10 18h4"/></symbol>
+   213→   213→<symbol id="i-bed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20v-8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8Z"/><path d="M2 16h20"/><path d="M6 10V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></symbol>
+   214→   214→<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+   215→   215→<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+   216→   216→<symbol id="i-user-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></symbol>
+   217→   217→<symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26"/></symbol>
+   218→   218→<symbol id="i-heart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></symbol>
+   219→   219→<symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+   220→   220→<symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+   221→   221→<symbol id="i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></symbol>
+   222→   222→<symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1Z"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+   223→   223→<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2Z"/></symbol>
+   224→   224→<symbol id="i-shield-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2Z"/><path d="m9 12 2 2 4-4"/></symbol>
+   225→   225→<symbol id="i-shield-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2Z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+   226→   226→<symbol id="i-badge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/></symbol>
+   227→   227→<symbol id="i-qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M17 17v.01M21 17v.01M18 21v.01M21 21v.01"/></symbol>
+   228→   228→<symbol id="i-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+   229→   229→<symbol id="i-hat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1Z"/><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><path d="M14 6a6 6 0 0 1 6 6v3"/></symbol>
+   230→   230→<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+   231→   231→<symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+   232→   232→<symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+   233→   233→<symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+   234→   234→<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+   235→   235→<symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+   236→   236→<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+   237→   237→<symbol id="i-check-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+   238→   238→<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+   239→   239→<symbol id="i-x-c" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+   240→   240→<symbol id="i-cr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
+   241→   241→<symbol id="i-cl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
+   242→   242→<symbol id="i-cd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+   243→   243→<symbol id="i-cu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></symbol>
+   244→   244→<symbol id="i-ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+   245→   245→<symbol id="i-al" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></symbol>
+   246→   246→<symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></symbol>
+   247→   247→<symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46"/></symbol>
+   248→   248→<symbol id="i-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+   249→   249→<symbol id="i-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/></symbol>
+   250→   250→<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+   251→   251→<symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+   252→   252→<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+   253→   253→<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+   254→   254→<symbol id="i-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+   255→   255→<symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+   256→   256→<symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13a10 10 0 0 1 14 0"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M12 20h.01"/></symbol>
+   257→   257→<symbol id="i-food" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></symbol>
+   258→   258→<symbol id="i-ac" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="m4.93 4.93 14.14 14.14"/><path d="M2 12h20"/><path d="m4.93 19.07 14.14-14.14"/></symbol>
+   259→   259→<symbol id="i-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.2-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 17h6"/></symbol>
+   260→   260→<symbol id="i-tv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="m17 2-5 5-5-5"/></symbol>
+   261→   261→<symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/></symbol>
+   262→   262→<symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M12 10V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="15" r="1"/><circle cx="15" cy="15" r="1"/></symbol>
+   263→   263→<symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10"/></symbol>
+   264→   264→<symbol id="i-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></symbol>
+   265→   265→<symbol id="i-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7Z"/><path d="M5 20h14"/></symbol>
+   266→   266→<symbol id="i-tup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+   267→   267→<symbol id="i-tdn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 17 13.5 8.5 8.5 13.5 2 7"/><polyline points="16 17 22 17 22 11"/></symbol>
+   268→   268→<symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+   269→   269→<symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+   270→   270→<symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+   271→   271→<symbol id="i-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/></symbol>
+   272→   272→<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+   273→   273→<symbol id="i-headset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></symbol>
+   274→   274→<symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/><path d="M2 12h20"/></symbol>
+   275→   275→<symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><path d="M21 12H9"/></symbol>
+   276→   276→<symbol id="i-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><path d="M15 12H3"/></symbol>
+   277→   277→<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+   278→   278→<symbol id="i-printer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+   279→   279→<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+   280→   280→<symbol id="i-thumb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></symbol>
+   281→   281→<symbol id="i-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z"/><path d="M4 22v-7"/></symbol>
+   282→   282→<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+   283→   283→<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+   284→   284→<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
+   285→   285→<symbol id="i-megaphone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+   286→   286→<symbol id="i-radio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></symbol>
+   287→   287→<symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l5-5V5a2 2 0 0 0-2-2Z"/><path d="M15 21v-4a2 2 0 0 1 2-2h4"/></symbol>
+   288→   288→<symbol id="i-zoom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></symbol>
+   289→   289→<symbol id="i-brief" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></symbol>
+   290→   290→<symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+   291→   291→<symbol id="i-rupee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 8h12"/><path d="m6 13 8.5 8"/><path d="M6 13h3a5 5 0 0 0 5-5"/></symbol>
+   292→   292→<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+   293→   293→<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
+   294→   294→<symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></symbol>
+   295→   295→<symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+   296→   296→<symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+   297→   297→<symbol id="i-rocket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
+   298→   298→<symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2 0-.26-.05-.5-.14-.72a2 2 0 0 1 1.86-2.78H17a5 5 0 0 0 5-5c0-5.52-4.48-10-10-10Z"/></symbol>
+   299→   299→<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+   300→   300→<symbol id="i-compass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88"/></symbol>
+   301→   301→<symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+   302→   302→<symbol id="i-wa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.6a8.38 8.38 0 0 1-.9-3.9 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5.8 0 1.5-.7 1.2-1.5l-.4-1-1.8.4-1.9-1.9-.4-1.9 1-.4c.8-.3.5-1.2-.7-1.2-.9 0-2.5.6-2.5 2z"/></symbol>
+   303→   303→<symbol id="i-bank" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 22h18"/><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="m12 2 9 6H3Z"/></symbol>
+   304→   304→<symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 6 2 2 3-3"/><path d="m3 12 2 2 3-3"/><path d="m3 18 2 2 3-3"/><path d="M11 6h10"/><path d="M11 12h10"/><path d="M11 18h10"/></symbol>
+   305→   305→<symbol id="i-door" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.562Z"/></symbol>
+   306→   306→<symbol id="i-game" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="10" rx="4"/><path d="M6 12h4"/><path d="M8 10v4"/><path d="M15.5 12h.01"/><path d="M18 13.5h.01"/></symbol>
+   307→   307→<symbol id="i-door-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/></symbol>
+   308→   308→<symbol id="i-google" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 5.5 17 4a8 8 0 1 0 2.5 6h-7.5"/></symbol>
+   309→   309→</defs></svg>
+   310→   310→
+   311→   311→<!-- ============ TOP BAR ============ -->
+   312→   312→<header class="fig-top">
+   313→   313→  <div class="fig-logo">SE</div>
+   314→   314→  <div class="fig-file">StayEg — Product UI/UX Design System, PRD &amp; Investor File</div>
+   315→   315→  <span class="fig-chip">v3.0 · Full Feature Coverage</span>
+   316→   316→  <span class="fig-chip gold">Investor Ready · India</span>
+   317→   317→  <div class="spacer"></div>
+   318→   318→  <span>Founder &amp; UI/UX Team · stayeg.in</span>
+   319→   319→</header>
+   320→   320→
+   321→   321→<!-- ============ SIDEBAR (Figma Pages) ============ -->
+   322→   322→<aside class="fig-side">
+   323→   323→  <h4>Figma Pages</h4>
+   324→   324→  <div class="fig-page" data-t="p-cover"><span class="pg-emoji">🏁</span> 00 · Cover &amp; Overview <span class="pg-count">1</span></div>
+   325→   325→  <div class="fig-page" data-t="p-ds"><span class="pg-emoji">🎨</span> 01 · Design System <span class="pg-count">6</span></div>
+   326→   326→  <div class="fig-page" data-t="p-tenant"><span class="pg-emoji">🧳</span> 02 · Tenant Web App <span class="pg-count">24</span></div>
+   327→   327→  <div class="fig-page" data-t="p-mobile"><span class="pg-emoji">📱</span> 03 · Mobile App (PWA) <span class="pg-count">7</span></div>
+   328→   328→  <div class="fig-page" data-t="p-owner"><span class="pg-emoji">🏢</span> 04 · Owner Dashboard <span class="pg-count">22</span></div>
+   329→   329→  <div class="fig-page" data-t="p-admin"><span class="pg-emoji">🛡️</span> 05 · Admin Console <span class="pg-count">7</span></div>
+   330→   330→  <div class="fig-page" data-t="p-flows"><span class="pg-emoji">🔀</span> 06 · Flows &amp; Workflows <span class="pg-count">10</span></div>
+   331→   331→  <div class="fig-page" data-t="p-prd"><span class="pg-emoji">📋</span> 07 · PRD — Feature Spec <span class="pg-count">9</span></div>
+   332→   332→  <div class="fig-page" data-t="p-arch"><span class="pg-emoji">🏗️</span> 08 · 4-Layer Architecture <span class="pg-count">2</span></div>
+   333→   333→  <div class="fig-page" data-t="p-pitch"><span class="pg-emoji">💼</span> 09 · Investor Pitch <span class="pg-count">12</span></div>
+   334→   334→  <div class="foot">
+   335→   335→    <b style="color:#aaa">StayEg Design Project</b><br>
+   336→   336→    Source of truth: stayeg.in production code.<br>
+   337→   337→    All screens mapped 1:1 from the live app.<br><br>
+   338→   338→    Use: present to VCs, Startup India, SISFS &amp; MSME panels.
+   339→   339→  </div>
+   340→   340→</aside>
+   341→   341→
+   342→   342→<!-- ============ CANVAS ============ -->
+   343→   343→<main class="fig-canvas">
+   344→   344→
+   345→   345→<!-- ================= PAGE 00 · COVER ================= -->
+
+[showing lines 1-345 of 347; use offset=346 with limit to continue reading]

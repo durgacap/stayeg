@@ -119,7 +119,7 @@ Data Retention:
 • Anonymised, aggregated analytics data may be retained indefinitely for platform improvement
 • Financial transaction records are retained for 7 years as mandated by Indian tax law
 
-No system is immune to risk. We encourage you to use a strong, unique password and enable two-factor authentication where available. Report any suspected security incident to security@stayeg.in immediately.`,
+No system is immune to risk. We encourage you to use a strong, unique password and enable two-factor authentication where available. Report any suspected security incident through the in-app Support section immediately.`,
   },
   {
     number: '5',
@@ -171,7 +171,7 @@ DPDPA-Specific Rights:
 • Right to withdraw consent for any non-essential data processing activity
 • Right to lodge a complaint with the Data Protection Board of India at dpb.gov.in
 
-To exercise any of these rights, email privacy@stayeg.in with your registered email address and the specific request. We acknowledge all requests within 72 hours and resolve them within 30 calendar days as required by law.`,
+To exercise any of these rights, raise a request through the in-app Support section with your registered email address and the specific request. We acknowledge all requests within 72 hours and resolve them within 30 calendar days as required by law.`,
   },
   {
     number: '7',
@@ -184,7 +184,7 @@ If we discover that a child under 18 has provided personal information:
 • We may terminate the child's account
 • We will notify the parent or guardian
 
-Parents or guardians who believe their child has provided personal information to StayEg should contact us at privacy@stayeg.in, and we will take appropriate action.
+Parents or guardians who believe their child has provided personal information to StayEg should contact us through the in-app Support section, and we will take appropriate action.
 
 Educational institutions or organizations that wish to use StayEg for students must ensure proper parental consent mechanisms are in place.`,
   },
@@ -229,7 +229,7 @@ We recommend reviewing the privacy policies of these third-party services. StayE
 We encourage you to review this Policy periodically. Your continued use of the Platform after changes are posted constitutes acceptance of the updated Policy.
 
 If you disagree with any changes, you may:
-• Contact us to express concerns at privacy@stayeg.in
+• Contact us to express concerns through the in-app Support section
 • Delete your account before changes take effect
 • Request data export before closing your account`,
   },
@@ -241,21 +241,21 @@ If you disagree with any changes, you may:
 
 StayEg Data Protection Officer
 StayEg Technologies Private Limited
-3rd Floor, Innovation Hub, Koramangala
+Bangalore
 Bangalore 560034, Karnataka, India
-Email: privacy@stayeg.in
-Phone: +91 80-4567-8900
+Contact: via the in-app Support section
+Contact: via the in-app Support section
 
 Grievance Officer (under the IT Act, 2000, the Intermediary Guidelines Rules, 2021 and the DPDP Act, 2023):
-Email: grievance@stayeg.in
-Phone: +91 80-4567-8900
-Postal Address: 3rd Floor, Innovation Hub, Koramangala, Bangalore 560034, Karnataka, India
+Contact: via the in-app Support section
+Contact: via the in-app Support section
+Postal Address: Bangalore, Karnataka, India
 
 Grievances are acknowledged within 24–48 hours and resolved within 30 days (15 days for data-protection requests). If you are not satisfied with the resolution, you may escalate to the Grievance Appellate Committee as provided under the IT Rules, 2021.
 
 For general support:
-Email: support@stayeg.in
-Phone: +91 80-4567-8900
+Contact: through the in-app Support section or the contact page
+Contact: via the in-app Support section
 Business Hours: Monday to Saturday, 9:00 AM – 6:00 PM IST
 
 We acknowledge all privacy-related inquiries within 72 hours and provide a substantive response within 30 calendar days, in compliance with the Digital Personal Data Protection Act 2023.`,

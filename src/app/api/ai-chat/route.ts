@@ -15,7 +15,7 @@ Key info about StayEg:
 - Cities: Bangalore, Delhi, Mumbai, Pune, Hyderabad, Chennai
 - Features: PG listing, booking, rent management, complaints, vendor management
 - Pricing: Free for tenants, subscription plans for PG owners
-- Support: support@stayeg.in, +91 80-4567-8900
+- Support: use the in-app Support section or the contact page
 
 Be concise, friendly, and helpful. If you don't know something, suggest contacting support.
 Keep responses under 150 words unless the user asks for detailed help.`;

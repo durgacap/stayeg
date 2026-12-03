@@ -139,6 +139,23 @@ export default function LoginPage() {
         return;
       }
       if (data.error) showToast(data.error);
+
+      /* ── Account exists but was created via OTP (no password attached) ──
+         Seamlessly switch the user to OTP login instead of a dead end. */
+      if (data.code === 'NO_PASSWORD_SET') {
+        if (id.includes('@')) {
+          setLoginMethod('email');
+          setEmail(id.toLowerCase());
+          setPassword('');
+          setShowOTP(false);
+          showToast('Password not set yet — switching you to Email OTP login.');
+          setTimeout(() => handleSendEmailOTP(), 400);
+        } else {
+          setLoginMethod('phone');
+          setShowOTP(false);
+          showToast('Password not set yet — use Phone OTP to log in, then create your password.');
+        }
+      }
     } catch {
       showToast('Login failed. Please try again.');
     }

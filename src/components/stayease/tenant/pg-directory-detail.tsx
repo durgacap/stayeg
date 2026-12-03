@@ -17,7 +17,7 @@ import {
   Users, Wallet, CalendarClock, UtensilsCrossed, Wifi, Shield, Sparkles,
   Droplets, Navigation, MessageSquareQuote, Home, ChevronDown, Copy, Check,
   FileText, Send, X, Landmark, Train, Hospital, ShoppingBag, GraduationCap, Trees,
-  KeyRound, Info, TrendingUp, LineChart, PiggyBank,
+  KeyRound, Info, TrendingUp, LineChart, PiggyBank, Zap, BedDouble, PartyPopper,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -117,6 +117,22 @@ export default function PGDirectoryDetail() {
   const [iMsg, setIMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // ── FREE instant booking flow (real booking via /api/bookings/directory) ──
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bSharing, setBSharing] = useState('ANY');
+  const [bDate, setBDate] = useState('');
+  const [bSubmitting, setBSubmitting] = useState(false);
+  const [bookingResult, setBookingResult] = useState<null | {
+    bookingId: string;
+    pgName: string;
+    area: string;
+    sharingLabel: string;
+    bedNumber: number;
+    roomCode: string;
+    monthlyRent: number;
+    moveInDate: string;
+  }>(null);
+
   // claim form — simple: name + phone; owner code is an optional fast-track
   const [cCode, setCCode] = useState('');
   const [cName, setCName] = useState('');
@@ -168,7 +184,7 @@ export default function PGDirectoryDetail() {
   const listing = data?.listing;
 
   const overallRating = useMemo(() => {
-    if (!data) return { avg: listing?.rating || 0, count: listing?.reviews || 0, appReviews: data?.reviews.length || 0 };
+    if (!data) return { avg: listing?.rating || 0, count: listing?.reviews || 0, appReviews: 0 };
     const appReviews = data.reviews;
     if (appReviews.length === 0) return { avg: listing?.rating || 0, count: listing?.reviews || 0, appReviews: 0 };
     const appAvg = appReviews.reduce((s, r) => s + r.rating, 0) / appReviews.length;
@@ -197,6 +213,57 @@ export default function PGDirectoryDetail() {
     }
     setInterestType(type);
     setInterestOpen(true);
+  };
+
+  /* ── FREE booking: open the real booking sheet (₹0 platform fee) ── */
+  const openFreeBooking = (sharing?: string) => {
+    if (!isLoggedIn) {
+      toast.info('Login to book this PG — booking on StayEg is completely FREE');
+      setCurrentView('LOGIN');
+      return;
+    }
+    setBSharing(sharing || 'ANY');
+    setBDate(iDate || new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setBookingResult(null);
+    setBookingOpen(true);
+  };
+
+  const submitFreeBooking = async () => {
+    if (!listing) return;
+    if (!bDate) { toast.error('Please pick your move-in date'); return; }
+    setBSubmitting(true);
+    try {
+      const res = await authFetch('/api/bookings/directory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          directoryId: listing.id,
+          sharing: bSharing || 'ANY',
+          moveInDate: bDate,
+          name: iName,
+          phone: iPhone,
+          message: iMsg,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || 'Booking failed');
+      setBookingResult({
+        bookingId: payload.booking.id,
+        pgName: payload.pg?.name || listing.name,
+        area: payload.pg?.area || listing.area,
+        sharingLabel: payload.bed?.sharingLabel || 'Selected sharing',
+        bedNumber: payload.bed?.bedNumber ?? 0,
+        roomCode: payload.bed?.roomCode || '',
+        monthlyRent: payload.bed?.monthlyRent || 0,
+        moveInDate: payload.booking.checkInDate,
+      });
+      setMyInterestState({ id: 'booking-' + payload.booking.id, type: 'BOOKING', status: 'CONFIRMED' });
+      toast.success('Booking confirmed — you paid ₹0!');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Booking failed');
+    } finally {
+      setBSubmitting(false);
+    }
   };
 
   const submitInterest = async () => {
@@ -509,7 +576,9 @@ export default function PGDirectoryDetail() {
                     <td className="py-3 text-muted-foreground">{r.deposit > 0 ? `₹${r.deposit.toLocaleString('en-IN')}` : 'None'}</td>
                     <td className="py-3"><span className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{r.available} open</span></td>
                     <td className="py-3 text-right">
-                      <Button size="sm" variant="outline" onClick={() => openInterest('BOOKING')}>Book / Enquire</Button>
+                      <Button size="sm" onClick={() => openFreeBooking(r.sharing)} className="gap-1 bg-gradient-to-r from-brand-deep to-brand-teal text-white">
+                        <Zap className="size-3.5" /> Book FREE
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -950,18 +1019,113 @@ export default function PGDirectoryDetail() {
               <span className="hidden sm:inline rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600">
                 {myInterestState.type === 'BOOKING' ? 'Booking requested' : myInterestState.type === 'VISIT' ? 'Visit requested' : 'Interested'}
               </span>
-              <Button size="sm" className="gap-1.5" onClick={() => openInterest(myInterestState!.type as 'INTEREST' | 'VISIT' | 'BOOKING')}>
-                <Heart className="size-4 fill-current" /> Update
+              <Button size="sm" className="gap-1.5" onClick={() => openFreeBooking()}>
+                <Zap className="size-4" /> Book FREE
               </Button>
             </div>
           ) : (
             <div className="flex gap-2 shrink-0">
               <Button variant="outline" size="sm" className="gap-1.5" onClick={() => openInterest('VISIT')}><CalendarClock className="size-4" /> Visit</Button>
-              <Button size="sm" className="gap-1.5" onClick={() => openInterest('INTEREST')}><Heart className="size-4" /> Show interest</Button>
+              <Button size="sm" className="gap-1.5 bg-gradient-to-r from-brand-deep to-brand-teal text-white" onClick={() => openFreeBooking()}>
+                <Zap className="size-4" /> Book FREE
+              </Button>
             </div>
           )}
         </div>
       </div>
+
+      {/* ---------------- FREE booking dialog (real booking, ₹0) ---------------- */}
+      <Dialog open={bookingOpen} onOpenChange={(open) => { setBookingOpen(open); if (!open) setBookingResult(null); }}>
+        <DialogContent className="max-w-md rounded-2xl">
+          {bookingResult ? (
+            /* ── SUCCESS STATE ── */
+            <div className="text-center py-2">
+              <motion.div
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+                className="mx-auto mb-3 flex size-16 items-center justify-center rounded-full bg-emerald-100"
+              >
+                <PartyPopper className="size-8 text-emerald-600" />
+              </motion.div>
+              <h3 className="text-lg font-bold">Booking Confirmed!</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Your FREE booking at <span className="font-semibold text-foreground">{bookingResult.pgName}</span> is locked in.
+              </p>
+
+              <div className="mt-4 rounded-xl border border-border/60 bg-muted/40 p-3 text-left space-y-2">
+                <div className="flex justify-between text-sm"><span className="text-muted-foreground">Booking ID</span><span className="font-mono font-semibold text-xs">{bookingResult.bookingId.slice(0, 12).toUpperCase()}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-muted-foreground">Room</span><span className="font-semibold">{bookingResult.sharingLabel} · Bed #{bookingResult.bedNumber}{bookingResult.roomCode ? ` · ${bookingResult.roomCode}` : ''}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-muted-foreground">Move-in</span><span className="font-semibold">{new Date(bookingResult.moveInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-muted-foreground">Monthly rent</span><span className="font-semibold">₹{bookingResult.monthlyRent.toLocaleString('en-IN')}</span></div>
+                <div className="flex justify-between text-sm border-t border-border/50 pt-2"><span className="text-muted-foreground">You paid now</span><span className="font-bold text-emerald-600">₹0 — FREE</span></div>
+              </div>
+
+              <p className="mt-3 text-[11px] text-muted-foreground">
+                StayEg charges zero brokerage and zero booking fee. Settle rent & deposit directly with the PG at move-in. The PG will confirm your slot shortly.
+              </p>
+
+              <div className="mt-4 flex flex-col gap-2">
+                <Button
+                  className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white"
+                  onClick={() => { setBookingOpen(false); setCurrentView('TENANT_MY_STAY'); }}
+                >
+                  <BedDouble className="size-4 mr-1.5" /> View in My Stay
+                </Button>
+                <Button variant="outline" className="w-full" onClick={() => { setBookingOpen(false); setBookingResult(null); }}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          ) : (
+            /* ── BOOKING FORM ── */
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <Zap className="size-4 text-brand-teal" /> Book FREE — {listing.name}
+                </DialogTitle>
+                <DialogDescription>
+                  {listing.area} · ₹0 booking fee · ₹0 brokerage. Reserve your bed now, settle rent directly with the PG at move-in.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3.5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5"><Label htmlFor="b-name">Your name</Label><Input id="b-name" value={iName} onChange={(e) => setIName(e.target.value)} placeholder="Full name" /></div>
+                  <div className="space-y-1.5"><Label htmlFor="b-phone">Phone</Label><Input id="b-phone" value={iPhone} onChange={(e) => setIPhone(e.target.value)} placeholder="10-digit mobile" inputMode="tel" /></div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="b-date">Move-in date</Label>
+                    <Input id="b-date" type="date" value={bDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setBDate(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Room type</Label>
+                    <Select value={bSharing} onValueChange={setBSharing}>
+                      <SelectTrigger aria-label="Room type"><SelectValue placeholder="Any (cheapest)" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ANY">Any (cheapest available)</SelectItem>
+                        {enrichment.roomOptions.map((r) => <SelectItem key={r.sharing} value={r.sharing}>{r.label} — ₹{r.price.toLocaleString('en-IN')}/mo</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="space-y-1.5"><Label htmlFor="b-msg">Message (optional)</Label><Textarea id="b-msg" value={iMsg} onChange={(e) => setIMsg(e.target.value)} placeholder="Anything the PG should know…" rows={2} /></div>
+
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-800 space-y-1">
+                  <p className="flex items-center gap-1.5 font-semibold"><Check className="size-3.5" /> What happens next</p>
+                  <p>1. Your bed is reserved instantly (free).</p>
+                  <p>2. The PG confirms your slot & shares move-in details.</p>
+                  <p>3. Pay rent & deposit directly to the PG at move-in — no StayEg charges, ever.</p>
+                </div>
+
+                <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white" onClick={submitFreeBooking} disabled={bSubmitting}>
+                  {bSubmitting ? 'Reserving your bed…' : 'Confirm FREE booking — ₹0'}
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* ---------------- Interest dialog ---------------- */}
       <Dialog open={interestOpen} onOpenChange={setInterestOpen}>

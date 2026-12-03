@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
+  Sparkles,
   User as UserIcon,
   Mail,
   Phone,
@@ -62,6 +63,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useAppStore } from '@/store/use-app-store';
+import LockedFeatureCard from '@/components/stayease/locked-feature';
+import { locksForSurface } from '@/lib/feature-locks';
 import { authFetch } from '@/lib/api-client';
 import { CITIES, BADGE } from '@/lib/constants';
 import type { KYCStatus, UserRole } from '@/lib/types';
@@ -208,6 +211,8 @@ export default function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
+  // Does this account already have a password? (OTP-only accounts do not)
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
 
   // Notification preferences (persisted to localStorage)
   const [emailNotifs, setEmailNotifs] = useState(() => {
@@ -233,6 +238,16 @@ export default function ProfilePage() {
   useEffect(() => { localStorage.setItem('stayeg_notif_promo', String(promoNotifs)); }, [promoNotifs]);
 
   const authToken = () => `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`;
+
+  // Password status: does the signed-in account have a password at all?
+  useEffect(() => {
+    const id = currentUser?.email || '';
+    if (!id) return;
+    fetch(`/api/auth/credential?identifier=${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setHasPassword(!!d?.hasPassword))
+      .catch(() => setHasPassword(true)); // fail open — never block the change form
+  }, [currentUser?.email]);
 
   // Real KYC status from the server
   useEffect(() => {
@@ -494,7 +509,10 @@ export default function ProfilePage() {
   }, [kycFullName, kycDob, kycAddress, aadhaarNumber, panNumber, aadhaarFront, aadhaarBack, panDoc, kycTerms, city, occupation]);
 
   const handleChangePassword = useCallback(async () => {
-    if (!currentPassword) {
+    // Passwordless accounts (OTP-only) can set their FIRST password without a
+    // current password — the signed-in session proves identity.
+    const isFirstSetup = hasPassword === false;
+    if (!isFirstSetup && !currentPassword) {
       toast.error('Please enter your current password');
       return;
     }
@@ -510,21 +528,22 @@ export default function ProfilePage() {
       const res = await fetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: authToken() },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify(isFirstSetup ? { newPassword } : { currentPassword, newPassword }),
       });
       const data = await res.json();
       if (res.ok && (data.success || data.ok)) {
         setCurrentPassword('');
         setNewPassword('');
         setConfirmPassword('');
-        toast.success('Password updated. Use the new password next time you sign in.');
+        setHasPassword(true);
+        toast.success(isFirstSetup ? 'Password created! Use it next time you sign in.' : 'Password updated. Use the new password next time you sign in.');
       } else {
         toast.error(data.error || 'Password update failed — check your current password');
       }
     } catch {
       toast.error('Network error — please try again');
     }
-  }, [currentPassword, newPassword, confirmPassword]);
+  }, [currentPassword, newPassword, confirmPassword, hasPassword]);
 
   const handleDeleteAccount = useCallback(() => {
     // Record the deletion request server-side, then sign the user out
@@ -1271,34 +1290,41 @@ export default function ProfilePage() {
 
               <Separator />
 
-              {/* Change Password */}
+              {/* Change / Set Password */}
               <div className="space-y-4">
                 <div className="flex items-center gap-2 mb-2">
                   <Lock className="size-4 text-muted-foreground" />
-                  <h3 className="text-sm font-semibold text-foreground">Change Password</h3>
+                  <h3 className="text-sm font-semibold text-foreground">{hasPassword === false ? 'Create Password' : 'Change Password'}</h3>
+                  {hasPassword === false && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium">
+                      OTP account — set a password for faster sign-in
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-3 max-w-md">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="current-password" className="text-xs text-muted-foreground">Current Password</Label>
-                    <div className="relative">
-                      <Input
-                        id="current-password"
-                        type={showCurrentPassword ? 'text' : 'password'}
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Enter current password"
-                        className="pr-9"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
-                      >
-                        {showCurrentPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </button>
+                  {hasPassword !== false && (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="current-password" className="text-xs text-muted-foreground">Current Password</Label>
+                      <div className="relative">
+                        <Input
+                          id="current-password"
+                          type={showCurrentPassword ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          placeholder="Enter current password"
+                          className="pr-9"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
+                        >
+                          {showCurrentPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <Label htmlFor="new-password" className="text-xs text-muted-foreground">New Password</Label>
@@ -1338,7 +1364,7 @@ export default function ProfilePage() {
                     className="gap-2 border-brand-teal/20 text-brand-teal hover:bg-brand-teal/10"
                   >
                     <Lock className="size-4" />
-                    Update Password
+                    {hasPassword === false ? 'Create Password' : 'Update Password'}
                   </Button>
                 </div>
               </div>
@@ -1380,6 +1406,24 @@ export default function ProfilePage() {
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        {/* Roadmap — tenant-facing capabilities being polished */}
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+          <Card>
+            <CardContent className="p-5">
+              <div className="flex items-center gap-2 mb-1">
+                <h3 className="text-sm font-semibold text-foreground">On the way</h3>
+                <Sparkles className="size-3.5 text-brand-teal" />
+              </div>
+              <p className="text-xs text-muted-foreground mb-3">Features we have built and are polishing before they unlock for everyone. Tap one to see the status.</p>
+              <div className="space-y-2.5">
+                {locksForSurface('tenant').map((f) => (
+                  <LockedFeatureCard key={f.key} feature={f} />
+                ))}
               </div>
             </CardContent>
           </Card>

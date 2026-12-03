@@ -420,10 +420,10 @@ export default function PricingPage() {
                 <Button
                   variant="outline"
                   className="border-muted-foreground/30 text-muted-foreground hover:text-background hover:bg-muted-foreground/20 px-6"
-                  onClick={() => showToast('Email sent to sales@stayeg.in')}
+                  onClick={() => showToast('Our sales team will reach out — request recorded')}
                 >
                   <Mail className="size-4 mr-2" />
-                  sales@stayeg.in
+                  the in-app sales request
                 </Button>
               </div>
             </CardContent>

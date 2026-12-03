@@ -91,9 +91,13 @@ export default function TenantHome() {
         const res = await authFetch(`/api/bookings?userId=${currentUser.id}`);
         const bookings = res.ok ? await res.json() : [];
         if (cancelled) return;
-        const active = Array.isArray(bookings)
-          ? bookings.find((b: TenantBooking) => ['ACTIVE', 'CONFIRMED'].includes(b.status))
-          : null;
+        // Current stay = ACTIVE > CONFIRMED > newest PENDING (free bookings start PENDING)
+        const list: TenantBooking[] = Array.isArray(bookings) ? bookings : [];
+        const active =
+          list.find((b: TenantBooking) => b.status === 'ACTIVE') ||
+          list.find((b: TenantBooking) => b.status === 'CONFIRMED') ||
+          list.find((b: TenantBooking) => b.status === 'PENDING') ||
+          null;
         setActiveBooking(active || null);
         if (active) {
           const pres = await authFetch(`/api/payments?userId=${currentUser.id}&pgId=${active.pg_id}`);
@@ -240,7 +244,9 @@ export default function TenantHome() {
               <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
               <div className="absolute bottom-3 left-4 right-4">
                 <div className="flex items-center gap-1.5 mb-0.5">
-                  <span className="rounded bg-green-500 text-white text-[10px] px-1.5 py-0 font-medium">Active</span>
+                  <span className={`rounded text-white text-[10px] px-1.5 py-0 font-medium ${activeBooking.status === 'ACTIVE' ? 'bg-green-500' : activeBooking.status === 'CONFIRMED' ? 'bg-brand-teal' : 'bg-amber-500'}`}>
+                    {activeBooking.status === 'ACTIVE' ? 'Active' : activeBooking.status === 'CONFIRMED' ? 'Confirmed' : 'Pending confirmation'}
+                  </span>
                   <ShieldCheck className="size-3.5 text-green-400" />
                 </div>
                 <h3 className="text-white font-bold text-base leading-tight truncate">

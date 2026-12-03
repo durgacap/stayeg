@@ -151,28 +151,20 @@ const jsonLd = {
         height: 200,
       },
       description:
-        "India's most trusted paying guest (PG) platform connecting 50,000+ tenants with 10,000+ verified PGs across 20+ cities.",
+        "StayEg — India's smart PG platform. Explore 2,400+ real PG listings in Bangalore with zero brokerage, and give PG owners a complete operating system.",
       foundingDate: "2024",
       address: {
         "@type": "PostalAddress",
         addressLocality: "Bangalore",
         addressRegion: "Karnataka",
-        postalCode: "560001",
         addressCountry: "IN",
       },
       contactPoint: {
         "@type": "ContactPoint",
         contactType: "customer support",
-        email: "support@stayeg.in",
-        telephone: "+91-80-1234-5678",
+        url: "https://stayeg.in/?view=CONTACT",
         availableLanguage: ["English", "Hindi"],
       },
-      sameAs: [
-        "https://twitter.com/stayeg",
-        "https://instagram.com/stayeg",
-        "https://linkedin.com/company/stayeg",
-        "https://facebook.com/stayeg",
-      ],
     },
     {
       "@type": "WebSite",
