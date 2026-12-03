@@ -16,7 +16,6 @@ import type {
 const TRANSIENT_VIEWS: ReadonlySet<string> = new Set([
   'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'BOOKING', 'NEW_MESSAGE', 'AI_CHAT',
 ]);
-
 /** Build a shareable/refreshable URL for a view. */
 function viewUrl(view: AppView): string {
   if (typeof window === 'undefined') return '/';
@@ -86,6 +85,9 @@ interface AppState {
   // Selected directory listing (unverified 2400+ directory) for detail view
   selectedDirectoryId: string | null;
   setSelectedDirectoryId: (id: string | null) => void;
+  // Selected blog post slug for the blog reader view
+  selectedBlogSlug: string | null;
+  setSelectedBlogSlug: (slug: string | null) => void;
   selectedRoom: Room | null;
   setSelectedRoom: (room: Room | null) => void;
   selectedBed: Bed | null;
@@ -289,6 +291,8 @@ export const useAppStore = create<AppState>()(
       setSelectedPG: (pg) => set({ selectedPG: pg }),
       selectedDirectoryId: null,
       setSelectedDirectoryId: (id) => set({ selectedDirectoryId: id }),
+      selectedBlogSlug: null,
+      setSelectedBlogSlug: (slug) => set({ selectedBlogSlug: slug }),
       selectedRoom: null,
       setSelectedRoom: (room) => set({ selectedRoom: room }),
       selectedBed: null,
@@ -367,6 +371,7 @@ export const useAppStore = create<AppState>()(
         currentView: state.currentView,
         viewHistory: state.viewHistory,
         exploreState: state.exploreState,
+        selectedBlogSlug: state.selectedBlogSlug,
       }) as Partial<AppState>,
       // Merge persisted state with defaults on rehydration
       merge: (persisted, current) => {
@@ -400,6 +405,7 @@ export const useAppStore = create<AppState>()(
           currentView: restoredView,
           viewHistory: restoredHistory,
           exploreState: p.exploreState ? { ...DEFAULT_EXPLORE, ...p.exploreState } : current.exploreState,
+          selectedBlogSlug: p.selectedBlogSlug ?? current.selectedBlogSlug,
         };
       },
     }

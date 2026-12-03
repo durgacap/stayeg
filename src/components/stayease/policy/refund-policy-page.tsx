@@ -103,7 +103,7 @@ const IMPORTANT_NOTES = [
   'In case of disputes between tenant and PG owner regarding deductions, StayEg offers mediation support. Both parties must submit evidence within 7 days of the dispute being raised.',
   'Fraudulent refund requests or misrepresentation of facts will result in account suspension and may attract legal action.',
   'StayEg is not liable for delays caused by payment gateway outages, bank processing times, or force majeure events.',
-  'For any refund-related queries not addressed in this policy, please contact support@stayeg.in with your booking ID or transaction reference number.',
+  'For any refund-related queries not addressed in this policy, please raise a request from the in-app Support section with your booking ID or transaction reference number.',
 ];
 
 /* ------------------------------------------------------------------ */
@@ -291,7 +291,7 @@ export default function RefundPolicyPage() {
                       If an amount was debited from your account but the booking was not confirmed (i.e., the payment 
                       was successful on your end but failed on StayEg&apos;s server), the amount is automatically reversed 
                       within 3–5 business days by the payment gateway. If the amount is not reversed within 7 business 
-                      days, email us at support@stayeg.in with your transaction ID and we will initiate a manual refund 
+                      days, raise a request from the in-app Support section with your transaction ID and we will initiate a manual refund 
                       within 24 hours.
                     </AccordionContent>
                   </AccordionItem>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, MapPin, Phone, Mail, Heart, Instagram, Twitter, Facebook, Linkedin } from 'lucide-react';
+import { Building2, MapPin, MessageSquare, Heart, Instagram, Twitter, Facebook, Linkedin } from 'lucide-react';
 import { motion, useInView } from 'framer-motion';
 import { useRef } from 'react';
 import { Separator } from '@/components/ui/separator';
@@ -23,9 +23,19 @@ const FOOTER_SECTIONS = [
     title: 'For PG Owners',
     links: [
       { label: 'Take Control of Your PG', view: 'OWNER_CLAIM' as AppView },
+      { label: 'First 1,000 Get 1 Year Free', view: 'CLAIM_OFFER' as AppView },
       { label: 'Verify Your Listing', view: 'OWNER_CLAIM' as AppView },
       { label: 'Pricing Plans', view: 'PRICING' as AppView },
       { label: 'Owner Dashboard', view: 'OWNER_DASHBOARD' as AppView, authRequired: true as const, roleRequired: 'OWNER' as const },
+    ],
+  },
+  {
+    title: 'Blog & Guides',
+    links: [
+      { label: 'All Articles', view: 'BLOG_LIST' as AppView },
+      { label: 'PG Living Guides', view: 'BLOG_LIST' as AppView },
+      { label: 'Owner Playbooks', view: 'BLOG_LIST' as AppView },
+      { label: 'Safety & Policy', view: 'BLOG_LIST' as AppView },
     ],
   },
   {
@@ -113,12 +123,8 @@ export default function SiteFooter() {
             </p>
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-sm text-gray-300">
-                <Phone className="size-4 text-brand-teal" />
-                <span>+91 1800-123-STAY (Toll Free)</span>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-gray-300">
-                <Mail className="size-4 text-brand-teal" />
-                <span>hello@stayeg.in</span>
+                <MessageSquare className="size-4 text-brand-teal" />
+                <span>Contact us anytime from the in-app Support section</span>
               </div>
               <div className="flex items-center gap-2 text-sm text-gray-300">
                 <MapPin className="size-4 text-brand-teal" />

@@ -156,10 +156,10 @@ Users who do not agree with modifications may terminate their account before the
     content: `For any questions, legal notices, or concerns regarding these Terms of Service, please contact us:
 
 StayEg Technologies Private Limited
-3rd Floor, Innovation Hub, Koramangala
+Bangalore
 Bangalore 560034, Karnataka, India
-Email: legal@stayeg.in
-Phone: +91 80-4567-8900
+Contact: via the in-app Support section
+Contact: via the in-app Support section
 
 Business Hours: Monday to Saturday, 9:00 AM – 6:00 PM IST
 Response Time: We acknowledge all legal inquiries within 48 hours and provide a substantive response within 10 business days.`,
@@ -170,9 +170,9 @@ Response Time: We acknowledge all legal inquiries within 48 hours and provide a 
     content: `In accordance with the Information Technology Act, 2000, the Intermediary Guidelines and Digital Media Ethics Code Rules, 2021, and the Digital Personal Data Protection Act, 2023, StayEg has appointed a Grievance Officer to address user complaints and grievances:
 
 Grievance Officer: Nodal Compliance Desk, StayEg Technologies Private Limited
-Email: grievance@stayeg.in
-Phone: +91 80-4567-8900
-Postal Address: 3rd Floor, Innovation Hub, Koramangala, Bangalore 560034, Karnataka, India
+Contact: via the in-app Support section
+Contact: via the in-app Support section
+Postal Address: Bangalore, Karnataka, India
 
 How we handle grievances:
 • Acknowledgement: every complaint is acknowledged within 24–48 hours of receipt

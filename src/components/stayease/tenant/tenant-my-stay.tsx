@@ -374,7 +374,7 @@ export default function TenantMyStay() {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-semibold text-red-800">Need urgent help?</p>
-            <p className="text-[11px] text-red-600">Reach StayEg support at support@stayeg.in — or raise an issue in-app for the fastest response.</p>
+            <p className="text-[11px] text-red-600">Raise an issue from the in-app Support section for the fastest response.</p>
           </div>
           <Button
             size="sm"

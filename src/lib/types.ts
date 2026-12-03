@@ -27,6 +27,11 @@ export type AppView =
   | 'LOGIN'
   | 'SIGNUP'
   | 'FORGOT_PASSWORD'
+  // Blog
+  | 'BLOG_LIST'
+  | 'BLOG_POST'
+  // Founding-member offer claim form
+  | 'CLAIM_OFFER'
   // Tenant (new mobile-first views)
   | 'TENANT_HOME'
   | 'TENANT_EXPLORE'

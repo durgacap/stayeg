@@ -4,7 +4,7 @@ import { useEffect, useState, ComponentType } from 'react';
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Home, Search, CalendarDays, MessageSquare,
+  Home, Search, CalendarDays, MessageSquare, BookOpen,
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
   UsersRound, ChevronRight, IndianRupee, QrCode, UserCog,
@@ -87,6 +87,9 @@ const TenantExplore = dynamic(() => import('@/components/stayease/tenant/tenant-
 const TenantSupport = dynamic(() => import('@/components/stayease/tenant/tenant-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const PGDirectoryDetail = dynamic(() => import('@/components/stayease/tenant/pg-directory-detail').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const FeedbackPage = dynamic(() => import('@/components/stayease/tenant/feedback-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const BlogListPage = dynamic(() => import('@/components/stayease/blog/blog-list').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const BlogPostPage = dynamic(() => import('@/components/stayease/blog/blog-post').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const ClaimOfferPage = dynamic(() => import('@/components/stayease/claim/claim-offer-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const PollsPage = dynamic(() => import('@/components/stayease/tenant/polls-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantUserGuide = dynamic(() => import('@/components/stayease/guidance/tenant-user-guide').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const DatabaseSetupV2 = dynamic(() => import('@/components/stayease/setup/database-setup-v2').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -96,6 +99,7 @@ const PUBLIC_NAV = [
   { view: 'LANDING' as const, label: 'Home', icon: Home },
   { view: 'PG_LISTING' as const, label: 'Explore PGs', icon: Search },
   { view: 'PRICING' as const, label: 'Pricing', icon: IndianRupee },
+  { view: 'BLOG_LIST' as const, label: 'Blog', icon: BookOpen },
   { view: 'COMMUNITY' as const, label: 'Community', icon: UsersRound },
 ];
 const TENANT_NAV = [
@@ -145,18 +149,25 @@ const INITIAL_VIEW_PARAM: string | null =
     ? new URLSearchParams(window.location.search).get('view')
     : null;
 
+/** Blog post slug from the ORIGINAL URL — captured before any history rewrite. */
+const INITIAL_POST_PARAM: string | null =
+  typeof window !== 'undefined'
+    ? new URLSearchParams(window.location.search).get('post')
+    : null;
+
 const DEEPLINK_VIEWS = new Set([
   'LANDING', 'PG_LISTING', 'PRICING', 'OWNER_CLAIM', 'COMMUNITY',
   'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY',
   'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
   'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP', 'PROFILE',
+  'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER',
   // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING']);
-const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER']);
+const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
   const { currentView, setCurrentView } = useAppStore();
@@ -322,6 +333,9 @@ function MainContent() {
 
     if (currentView === 'PRICING') return <PricingPage />;
     if (currentView === 'OWNER_CLAIM') return <OwnerClaimPage />;
+    if (currentView === 'BLOG_LIST') return <BlogListPage />;
+    if (currentView === 'BLOG_POST') return <BlogPostPage />;
+    if (currentView === 'CLAIM_OFFER') return <ClaimOfferPage />;
     if (currentView === 'TERMS') return <TermsPage />;
     if (currentView === 'PRIVACY') return <PrivacyPage />;
     if (currentView === 'SAFE_USE') return <SafeUsePage />;
@@ -476,22 +490,34 @@ export default function StayeGApp() {
   // Deep-link support: /?view=TENANT_EXPLORE (used by PWA shortcuts & shared links)
   // Reads the INITIAL param captured at module load — not the live URL, which the
   // bootstrap effect rewrites after rehydration (race fixed).
+  // Blog posts additionally accept /?view=BLOG_POST&post=<slug>; the slug is
+  // captured at module load and applied AFTER hydration so it beats the
+  // persisted-state restore.
   useEffect(() => {
+    if (!hydrated) return;
     if (typeof window === 'undefined') return;
     const requested = INITIAL_VIEW_PARAM;
     if (!requested || !DEEPLINK_VIEWS.has(requested as AppView)) return;
+
+    // Blog post deep-link: the module-load slug wins over any persisted value
+    if (requested === 'BLOG_POST' && INITIAL_POST_PARAM) {
+      try { sessionStorage.setItem('stayeg-blog-slug', INITIAL_POST_PARAM); } catch { /* storage unavailable */ }
+      useAppStore.getState().setSelectedBlogSlug(INITIAL_POST_PARAM);
+    }
+
     const current = useAppStore.getState().currentView;
     if (current !== requested) {
       // Replace (not push) so a deep-link open doesn't create a junk back entry
       replaceView(requested as AppView);
     }
-    // Clean the URL so refresh/back behaviour stays predictable
+    // Clean the URL so refresh/back behaviour stays predictable (keep ?post for shareable links)
+    const postSuffix = requested === 'BLOG_POST' && INITIAL_POST_PARAM ? `&post=${encodeURIComponent(INITIAL_POST_PARAM)}` : '';
     window.history.replaceState(
       { stayegView: requested },
       '',
-      `${window.location.pathname}?view=${encodeURIComponent(requested)}`
+      `${window.location.pathname}?view=${encodeURIComponent(requested)}${postSuffix}`
     );
-  }, [replaceView]);
+  }, [replaceView, hydrated]);
 
   // Check token validity on mount — if token missing/expired, logout immediately
   useEffect(() => {

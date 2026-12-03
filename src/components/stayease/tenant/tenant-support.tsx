@@ -133,7 +133,7 @@ export default function TenantSupport() {
       return;
     }
     if (!activePg) {
-      toast.error('Complaints are linked to your PG stay — check into a PG first, or email support@stayeg.in');
+      toast.error('Complaints are linked to your PG stay — check into a PG first, or use the contact form in Support');
       return;
     }
     setSubmitting(true);
@@ -332,7 +332,7 @@ export default function TenantSupport() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-foreground">StayEg Support</p>
-                  <p className="text-[11px] text-muted-foreground">support@stayeg.in — we reply within 24 hours</p>
+                  <p className="text-[11px] text-muted-foreground">In-app support — we reply within 24 hours</p>
                 </div>
               </div>
               {activePg && (
@@ -414,7 +414,7 @@ export default function TenantSupport() {
           <DialogFooter className="mt-2">
             {!activePg && (
               <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 w-full">
-                Complaints are linked to your PG stay. Once you check into a PG you can raise issues here — or email support@stayeg.in.
+                Complaints are linked to your PG stay. Once you check into a PG you can raise issues here — or use the contact form below.
               </p>
             )}
             <Button variant="outline" onClick={() => setComplaintDialogOpen(false)} className="h-9 text-xs rounded-lg">

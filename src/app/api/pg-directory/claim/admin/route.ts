@@ -248,7 +248,7 @@ export async function PUT(request: NextRequest) {
         await notifyUser(
           claim.userId,
           'Claim not approved',
-          `Your ownership claim for ${claim.directoryName || 'the PG'} could not be verified. ${adminNote || 'Please contact support@stayeg.in for details.'}`,
+          `Your ownership claim for ${claim.directoryName || 'the PG'} could not be verified. ${adminNote || 'Please use the in-app Support section for details.'}`,
           'WARNING'
         ).catch(() => null);
       }
