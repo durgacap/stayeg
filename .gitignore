@@ -72,3 +72,4 @@ scripts/env-canonical.env
 .env
 .env.backup
 .env.local
+download/
