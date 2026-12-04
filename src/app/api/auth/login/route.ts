@@ -14,7 +14,8 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { signToken } from '@/lib/jwt';
-import { signInWithPassword, findEmailByUsername, getUserCredentials } from '@/lib/supabase-auth';
+import { signInWithPassword, findEmailByUsername, getUserCredentials, setAuthPassword } from '@/lib/supabase-auth';
+import { verifyPassword } from '@/lib/password';
 
 export async function POST(request: NextRequest) {
   try {
@@ -89,31 +90,47 @@ export async function POST(request: NextRequest) {
     }
 
     const auth = await signInWithPassword(email, password);
+
     if (!auth.ok) {
       const invalid = /invalid|incorrect|wrong|credential/i.test(auth.message) || auth.status === 400;
 
-      /* ── Honest failure handling ──
-         NOTE: this Supabase version never returns `encrypted_password` in the
-         admin API, so we CANNOT reliably distinguish "wrong password" from
-         "password was never saved". Both cases return invalid_credentials.
-         So instead of a misleading claim, we return a dual-path message: the
-         user can retry the password, use OTP login, or reset the password —
-         the login UI renders those actions when it sees INVALID_PASSWORD. */
+      /* ── Ledger fallback + self-heal ──
+         HISTORIC BUG: some Supabase create/update calls silently produced
+         auth accounts WITHOUT a usable password (documented in
+         supabase-auth.ts). Those accounts hold a VALID bcrypt hash in the
+         app-side USER_CREDENTIAL ledger, but grant_type=password always
+         failed — users could never log in with the password they created.
+         Fix: verify against the ledger hash; on match, log the user in AND
+         repair the GoTrue password so future sign-ins hit the normal path. */
       if (invalid) {
+        let ledgerOk = false;
+        try {
+          const ledger = await getUserCredentials(String(user.id));
+          if (ledger?.passwordHash) {
+            ledgerOk = await verifyPassword(password, ledger.passwordHash);
+          }
+        } catch (e) {
+          console.warn('login ledger fallback error:', e);
+        }
+        if (ledgerOk) {
+          // Self-heal GoTrue (fire-and-forget — never block the login)
+          void setAuthPassword(email, password).catch(() => {});
+        } else {
+          return NextResponse.json(
+            {
+              error: 'That password did not match. You can try again, log in with an OTP code, or reset your password.',
+              code: 'INVALID_PASSWORD',
+              hint: 'otp_available',
+            },
+            { status: 401 }
+          );
+        }
+      } else {
         return NextResponse.json(
-          {
-            error: 'That password did not match. You can try again, log in with an OTP code, or reset your password.',
-            code: 'INVALID_PASSWORD',
-            hint: 'otp_available',
-          },
-          { status: 401 }
+          { error: auth.message, code: auth.code },
+          { status: auth.status || 500 }
         );
       }
-
-      return NextResponse.json(
-        { error: invalid ? 'Incorrect password. Try again or reset it.' : auth.message, code: invalid ? 'INVALID_PASSWORD' : auth.code },
-        { status: invalid ? 401 : auth.status || 500 }
-      );
     }
 
     // Check if OWNER account is pending approval

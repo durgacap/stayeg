@@ -7,12 +7,19 @@ import {
   Home, Search, CalendarDays, MessageSquare, BookOpen,
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
-  UsersRound, ChevronRight, IndianRupee, QrCode, UserCog,
+  UsersRound, ChevronRight, ChevronDown, IndianRupee, QrCode, UserCog,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { useAppStore } from '@/store/use-app-store';
 import type { AppView } from '@/lib/types';
 import { trackActivity } from '@/lib/telemetry-client';
@@ -116,19 +123,42 @@ const TENANT_MOBILE_NAV = [
   { view: 'TENANT_SUPPORT' as const, label: 'Support', icon: MessageSquare },
   { view: 'TENANT_PROFILE' as const, label: 'Profile', icon: User },
 ];
-const OWNER_NAV = [
-  { view: 'OWNER_DASHBOARD' as const, label: 'Dashboard', icon: LayoutDashboard },
-  { view: 'OWNER_PGS' as const, label: 'My PGs', icon: Building2 },
-  { view: 'OWNER_TENANTS' as const, label: 'Tenants', icon: Users },
-  { view: 'OWNER_RENT' as const, label: 'Rent', icon: Wallet },
-  { view: 'OWNER_ROOMS' as const, label: 'Rooms', icon: BedDouble },
-  { view: 'OWNER_COMPLAINTS' as const, label: 'Complaints', icon: AlertTriangle },
-  { view: 'OWNER_QR' as const, label: 'QR Code', icon: QrCode },
-  { view: 'OWNER_PROFILE' as const, label: 'Profile', icon: UserCog },
-  { view: 'OWNER_VENDORS' as const, label: 'Vendors', icon: Wrench },
-  { view: 'OWNER_WORKERS' as const, label: 'Staff', icon: HardHat },
-  { view: 'OWNER_SUPPORT' as const, label: 'Support', icon: MessageSquare },
+/**
+ * Owner nav — professional two-level split.
+ *  - OWNER_MAIN_NAV   : the 4 core destinations, ALWAYS in the bar at every
+ *                       desktop width (measured: fits comfortably from 768px
+ *                       up — no viewport-based tiering, so nothing can ever
+ *                       overflow or get cut off).
+ *  - OWNER_MORE_GROUPS: every other destination, organised in a labelled
+ *                       "More" dropdown (sub-navigation).
+ */
+type OwnerNavItem = { view: AppView; label: string; icon: ComponentType<{ className?: string }> };
+const OWNER_MAIN_NAV: OwnerNavItem[] = [
+  { view: 'OWNER_DASHBOARD', label: 'Dashboard', icon: LayoutDashboard },
+  { view: 'OWNER_PGS', label: 'My PGs', icon: Building2 },
+  { view: 'OWNER_TENANTS', label: 'Tenants', icon: Users },
+  { view: 'OWNER_RENT', label: 'Rent', icon: Wallet },
 ];
+const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
+  {
+    title: 'Operations',
+    items: [
+      { view: 'OWNER_ROOMS', label: 'Rooms & Beds', icon: BedDouble },
+      { view: 'OWNER_COMPLAINTS', label: 'Complaints', icon: AlertTriangle },
+      { view: 'OWNER_WORKERS', label: 'Staff', icon: HardHat },
+      { view: 'OWNER_VENDORS', label: 'Vendors', icon: Wrench },
+    ],
+  },
+  {
+    title: 'Grow & Manage',
+    items: [
+      { view: 'OWNER_QR', label: 'QR Check-in', icon: QrCode },
+      { view: 'OWNER_SUPPORT', label: 'Support', icon: MessageSquare },
+      { view: 'OWNER_PROFILE', label: 'Owner Profile', icon: UserCog },
+    ],
+  },
+];
+const OWNER_MORE_ALL: OwnerNavItem[] = OWNER_MORE_GROUPS.flatMap((g) => g.items);
 const OWNER_MOBILE_NAV = [
   { view: 'OWNER_DASHBOARD' as const, label: 'Dashboard', icon: LayoutDashboard },
   { view: 'OWNER_PGS' as const, label: 'PGs', icon: Building2 },
@@ -222,37 +252,73 @@ function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_M
 
 function TopHeader() {
   const { currentView, setCurrentView, currentUser, isMobileMenuOpen, setMobileMenuOpen, currentRole, isLoggedIn, logout } = useAppStore();
-  const navItems = !isLoggedIn ? PUBLIC_NAV : currentRole === 'OWNER' ? OWNER_NAV : currentRole === 'ADMIN' ? [] : TENANT_NAV;
+  const isOwner = isLoggedIn && currentRole === 'OWNER';
+  const navItems = !isLoggedIn ? PUBLIC_NAV : isOwner ? OWNER_MAIN_NAV : currentRole === 'ADMIN' ? [] : TENANT_NAV;
+  /* Active state for the More dropdown (a sub-page is open). */
+  const moreActive = isOwner && OWNER_MORE_ALL.some((i) => i.view === currentView);
+
   if (HIDE_HEADER_VIEWS.has(currentView)) return null;
 
+  const navBtn = (item: { view: AppView; label: string; icon: ComponentType<{ className?: string }> }) => (
+    <button key={item.view} onClick={() => setCurrentView(item.view)} aria-current={currentView === item.view ? 'page' : undefined}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 rounded-lg text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
+      <item.icon className="size-4" />{item.label}
+    </button>
+  );
+
   return (
-    <header className="sticky top-0 z-40 bg-background border-b border-gold/20">
-      <div className="max-w-7xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
-        <button onClick={() => setCurrentView('LANDING')} className="flex items-center gap-2 group">
+    <header className="sticky top-0 z-40 bg-background/95 backdrop-blur-md border-b border-gold/20 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="h-14 max-w-7xl mx-auto px-4 flex items-center justify-between gap-2 min-w-0">
+        <button onClick={() => setCurrentView('LANDING')} aria-label="StayEg home" className="flex shrink-0 items-center gap-2 group">
           <div className="size-8 bg-gradient-to-br from-brand-deep to-brand-teal rounded-lg flex items-center justify-center shadow-sm">
             <Building2 className="size-4 text-white" />
           </div>
           <span className="font-bold text-lg text-foreground hidden sm:block">Stay<span className="text-brand-teal">Eg</span></span>
         </button>
-        <nav className="hidden md:flex items-center gap-1">
-          {navItems.map((item) => (
-            <button key={item.view} onClick={() => setCurrentView(item.view)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
-              <item.icon className="size-4" />{item.label}
-            </button>
-          ))}
-        </nav>
-        <div className="flex items-center gap-1">
+
+        {isOwner ? (
+          <nav aria-label="Owner navigation" className="hidden md:flex items-center gap-1 min-w-0">
+            {OWNER_MAIN_NAV.map(navBtn)}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button aria-label="More owner pages"
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-3 py-2 rounded-lg text-sm font-medium transition-colors ${moreActive ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}>
+                  More<ChevronDown className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={8} className="w-60 p-1.5 max-h-[70vh] overflow-y-auto">
+                {OWNER_MORE_GROUPS.map((group, gi) => (
+                  <div key={group.title}>
+                    <div className="px-2.5 pt-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">{group.title}</div>
+                    {group.items.map((item) => (
+                      <DropdownMenuItem key={item.view} onClick={() => setCurrentView(item.view)}
+                        className={`gap-2.5 rounded-lg py-2.5 ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : ''}`}>
+                        <item.icon className="size-4 shrink-0" />{item.label}
+                      </DropdownMenuItem>
+                    ))}
+                    {gi < OWNER_MORE_GROUPS.length - 1 && <DropdownMenuSeparator className="my-1.5" />}
+                  </div>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </nav>
+        ) : (
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1 min-w-0 overflow-hidden">
+            {navItems.map(navBtn)}
+          </nav>
+        )}
+
+        <div className="flex shrink-0 items-center gap-1">
           {isLoggedIn ? (
             <>
               <div className="hidden sm:flex"><NotificationsPanel /></div>
-              <button onClick={() => setCurrentView('PROFILE')}>
-                <Avatar className="size-8 cursor-pointer">
-                  <AvatarImage src={currentUser?.avatar} alt={currentUser?.name} />
+              <button onClick={() => setCurrentView('PROFILE')} aria-label="Open profile">
+                <Avatar className="size-8 cursor-pointer ring-2 ring-transparent hover:ring-brand-teal/40 transition-all">
+                  <AvatarImage src={currentUser?.avatar} alt={currentUser?.name || 'Profile avatar'} />
                   <AvatarFallback className="bg-brand-teal/10 text-brand-teal text-xs font-semibold">{currentUser?.name?.charAt(0).toUpperCase() || 'U'}</AvatarFallback>
                 </Avatar>
               </button>
-              <Button variant="ghost" size="icon" className="hidden sm:flex" onClick={logout}><LogOut className="size-4 text-muted-foreground" /></Button>
+              <Button variant="ghost" size="icon" aria-label="Log out" className="hidden sm:flex" onClick={logout}><LogOut className="size-4 text-muted-foreground" /></Button>
             </>
           ) : (
             <>
@@ -265,7 +331,7 @@ function TopHeader() {
             <SheetContent side="right" className="w-72">
               <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
               <div className="mt-6 space-y-2">
-                {isLoggedIn ? (
+                {isLoggedIn && (
                   <>
                     <div className="flex items-center gap-3 mb-6 px-2">
                       <Avatar className="size-10"><AvatarFallback className="bg-brand-teal/10 text-brand-teal font-semibold">{currentUser?.name?.charAt(0).toUpperCase() || 'U'}</AvatarFallback></Avatar>
@@ -277,17 +343,34 @@ function TopHeader() {
                     <button onClick={() => { setCurrentView('PROFILE'); setMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors bg-brand-teal/10 text-brand-teal"><User className="size-5" />My Profile</button>
                     <Separator className="my-2" />
                   </>
-                ) : (
+                )}
+                {!isLoggedIn && (
                   <div className="mb-4 space-y-2">
                     <Button onClick={() => { setCurrentView('LOGIN'); setMobileMenuOpen(false); }} className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white"><LogIn className="size-4 mr-2" />Login / Sign Up</Button>
                     <Separator className="my-2" />
                   </div>
                 )}
-                {navItems.map((item) => (
-                  <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
-                    <item.icon className="size-5" />{item.label}
-                  </button>
-                ))}
+                {isOwner ? (
+                  <>
+                    {OWNER_MAIN_NAV.map((item) => (
+                      <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+                        <item.icon className="size-5" />{item.label}
+                      </button>
+                    ))}
+                    <div className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">More tools</div>
+                    {OWNER_MORE_ALL.map((item) => (
+                      <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+                        <item.icon className="size-5" />{item.label}
+                      </button>
+                    ))}
+                  </>
+                ) : (
+                  navItems.map((item) => (
+                    <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+                      <item.icon className="size-5" />{item.label}
+                    </button>
+                  ))
+                )}
                 {isLoggedIn && (<><Separator className="my-2" /><button onClick={() => { logout(); setMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-destructive hover:bg-destructive/10"><LogOut className="size-5" />Logout</button></>)}
                 <Separator className="my-2" />
                 <div className="px-3 space-y-1">

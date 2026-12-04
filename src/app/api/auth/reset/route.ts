@@ -12,7 +12,7 @@ import { authRateLimit } from '@/lib/api-auth';
  *   { action: 'confirm', email, token, newPassword } — Verify token and set new password
  */
 export async function POST(request: NextRequest) {
-  if (!isSupabaseReady) {
+  if (!isSupabaseReady()) {
     return NextResponse.json({ error: 'Service unavailable' }, { status: 503 });
   }
 

@@ -3,7 +3,7 @@
 # Tests the complete owner-claim pipeline + tenant journey + security regressions
 set -u
 BASE="http://localhost:3000"
-SK="REDACTED_SUPABASE_SECRET"
+SK=$(grep "^SUPABASE_SERVICE_ROLE_KEY=" .env | cut -d= -f2)
 SB="https://rgkbkdxfekslaygvjngm.supabase.co/rest/v1"
 ADMIN_SECRET=$(grep ADMIN_SECRET /home/z/my-project/.env | cut -d= -f2)
 PASS=0; FAIL=0

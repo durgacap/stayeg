@@ -29,8 +29,20 @@ import { whyStayegIsBestPgPlatform } from './posts/why-stayeg-is-best-pg-platfor
 import { howStayegWorksCompleteTour } from './posts/how-stayeg-works-complete-tour';
 import { zeroBrokeragePgSearch } from './posts/zero-brokerage-pg-search';
 import { stayegAiAssistantSmartPgLiving } from './posts/stayeg-ai-assistant-smart-pg-living';
+import { founderLetterWhyStayegExists } from './posts/founder-letter-why-stayeg-exists';
+import { ownerVoicesAgencyTrap } from './posts/owner-voices-agency-trap';
+import { ownerVoicesRentChase } from './posts/owner-voices-rent-chase';
+import { ownerVoicesVendorsSoftware } from './posts/owner-voices-vendors-software';
+import { tenantVoicesBookingNightmare } from './posts/tenant-voices-booking-nightmare';
+import { tenantVoicesMaintenanceCommunity } from './posts/tenant-voices-maintenance-community';
 
 export const ALL_POSTS: BlogPostData[] = [
+  founderLetterWhyStayegExists,
+  ownerVoicesAgencyTrap,
+  ownerVoicesRentChase,
+  ownerVoicesVendorsSoftware,
+  tenantVoicesBookingNightmare,
+  tenantVoicesMaintenanceCommunity,
   whyStayegIsBestPgPlatform,
   pgLivingGuideBangalore2026,
   howStayegWorksCompleteTour,

@@ -1,30 +1,95 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-
-export const isSupabaseReady = !!(supabaseUrl && supabaseAnonKey);
-
 /**
- * Public/anon client.
+ * Resilient Supabase clients (lazy + self-healing).
  *
- * On the server this client is created with the anonymous (publishable) key
- * and is therefore subject to RLS. API routes should generally NOT use it for
- * privileged work — use `supabase` (service-scoped) instead.
+ * WHY LAZY?
+ * The sandbox periodically truncates `.env` (env-guard restores it). A server
+ * process started during a truncation window used to snapshot a NULL client
+ * forever — every API then failed with
+ * "Cannot read properties of null (reading 'from')" (login, OTP, listings…).
  *
- * On the browser this is the only client (the service key is never exposed to
- * the client bundle because it is not a NEXT_PUBLIC variable).
+ * Clients are now built lazily on first use and rebuilt automatically once env
+ * vars appear again, so a restored `.env` heals the running app with NO restart.
  */
-function createAnonClient(): SupabaseClient {
-  return createClient(supabaseUrl, supabaseAnonKey, {
+
+function envConfig() {
+  return {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+}
+
+/** True when Supabase env vars are currently present. */
+export function isSupabaseReady(): boolean {
+  const { url, anonKey } = envConfig();
+  return !!(url && anonKey);
+}
+
+function buildClient(url: string, key: string, opts: { persistSession: boolean }): SupabaseClient {
+  return createClient(url, key, {
     auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
+      autoRefreshToken: opts.persistSession,
+      persistSession: opts.persistSession,
+      detectSessionInUrl: opts.persistSession,
     },
     db: {
       schema: 'public',
+    },
+  });
+}
+
+/* ── Primary client (server: service key, browser: anon key) ── */
+let cachedPrimary: SupabaseClient | null = null;
+let cachedPrimaryId = '';
+
+function getPrimary(): SupabaseClient | null {
+  const { url, anonKey, serviceKey } = envConfig();
+  if (!url || !anonKey) {
+    cachedPrimary = null;
+    cachedPrimaryId = '';
+    return null;
+  }
+  const isServer = typeof window === 'undefined';
+  const key = isServer && serviceKey ? serviceKey : anonKey;
+  const clientId = `${url}|${key}`;
+  if (cachedPrimary && cachedPrimaryId === clientId) return cachedPrimary;
+  cachedPrimary = buildClient(url, key, { persistSession: !isServer });
+  cachedPrimaryId = clientId;
+  return cachedPrimary;
+}
+
+/* ── Explicit admin client (service role, bypasses RLS) ── */
+let cachedAdmin: SupabaseClient | null = null;
+let cachedAdminId = '';
+
+function getAdmin(): SupabaseClient | null {
+  const { url, serviceKey } = envConfig();
+  if (!url || !serviceKey) {
+    cachedAdmin = null;
+    cachedAdminId = '';
+    return null;
+  }
+  const clientId = `${url}|${serviceKey}`;
+  if (cachedAdmin && cachedAdminId === clientId) return cachedAdmin;
+  cachedAdmin = buildClient(url, serviceKey, { persistSession: false });
+  cachedAdminId = clientId;
+  return cachedAdmin;
+}
+
+function lazyClient(getter: () => SupabaseClient | null, label: string): SupabaseClient {
+  return new Proxy({} as SupabaseClient, {
+    get(_target, prop) {
+      const client = getter();
+      if (!client) {
+        throw new Error(
+          `${label}: Supabase env missing (NEXT_PUBLIC_SUPABASE_URL / ANON_KEY / SERVICE_ROLE_KEY). ` +
+          'It will auto-heal once .env is restored — no restart needed.'
+        );
+      }
+      const value = (client as unknown as Record<string | symbol, unknown>)[prop];
+      return typeof value === 'function' ? value.bind(client) : value;
     },
   });
 }
@@ -43,35 +108,9 @@ function createAnonClient(): SupabaseClient {
  * The service key is NOT prefixed with NEXT_PUBLIC, so it can never be inlined
  * into a client bundle; in the browser we always fall back to the anon client.
  */
-function createPrimaryClient(): SupabaseClient {
-  const isServer = typeof window === 'undefined';
-  if (isServer && serviceRoleKey) {
-    return createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-      db: {
-        schema: 'public',
-      },
-    });
-  }
-  return createAnonClient();
-}
-
-export const supabase = isSupabaseReady ? createPrimaryClient() : (null as unknown as ReturnType<typeof createClient>);
+export const supabase = lazyClient(getPrimary, 'supabase');
 
 // Admin client with service role (bypasses RLS) — kept for explicit "admin" call sites
-export const supabaseAdmin = isSupabaseReady && serviceRoleKey
-  ? createClient(supabaseUrl, serviceRoleKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-      db: {
-        schema: 'public',
-      },
-    })
-  : (null as unknown as ReturnType<typeof createClient>);
+export const supabaseAdmin = lazyClient(getAdmin, 'supabaseAdmin');
 
 export default supabase;

@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   }
 
-  if (!isSupabaseReady) {
+  if (!isSupabaseReady()) {
     securityLog.error('Webhook: database not configured', { event });
     return NextResponse.json({ error: 'Database not ready' }, { status: 503 });
   }

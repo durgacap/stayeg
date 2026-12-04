@@ -19,15 +19,22 @@
  * NOTE: This module must only be imported from server code (API routes).
  */
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-
-const AUTH_BASE = `${SUPABASE_URL}/auth/v1`;
+/**
+ * Read env LAZILY on every call — heals automatically if `.env` is restored
+ * after the server started (sandbox truncation), instead of snapshotting
+ * empty strings at module load and failing every request forever.
+ */
+function envNow() {
+  return {
+    url: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+    anon: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+    service: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  };
+}
 
 function assertConfigured(): void {
-  if (!SUPABASE_URL || !ANON_KEY) {
-    throw new Error('Supabase is not configured (missing NEXT_PUBLIC_SUPABASE_URL / ANON_KEY)');
+  if (!envNow().url || !envNow().anon) {
+    throw new Error('Supabase is not configured (missing NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY)');
   }
 }
 
@@ -56,9 +63,9 @@ async function authFetch(
   init: RequestInit & { key?: string; expectOkBody?: boolean } = {}
 ): Promise<{ status: number; body: Record<string, unknown> | null }> {
   assertConfigured();
-  const key = init.key || ANON_KEY;
+  const key = init.key || envNow().anon;
   const { key: _k, ...rest } = init;
-  const res = await fetch(`${AUTH_BASE}${path}`, {
+  const res = await fetch(`${envNow().url}/auth/v1${path}`, {
     ...rest,
     headers: {
       apikey: key,
@@ -166,11 +173,11 @@ export async function verifyRecoveryOTP(
 export async function findAuthUserByEmail(
   email: string
 ): Promise<{ id: string; email: string; email_confirmed: boolean; hasPassword: boolean } | null> {
-  if (!SERVICE_KEY) return null;
+  if (!envNow().service) return null;
   try {
     // Paginate (small projects only — StayEg auth users are few)
     for (let page = 1; page <= 5; page++) {
-      const res = await authFetch(`/admin/users?per_page=200&page=${page}`, { key: SERVICE_KEY });
+      const res = await authFetch(`/admin/users?per_page=200&page=${page}`, { key: envNow().service });
       if (res.status !== 200) return null;
       const users = (res.body?.users as Array<Record<string, unknown>>) || [];
       for (const u of users) {
@@ -208,12 +215,12 @@ export async function setAuthPassword(
   password: string
 ): Promise<AuthResult<{ authUserId: string; created: boolean; verified: boolean }>> {
   try {
-    if (!SERVICE_KEY) return err('NO_SERVICE_KEY', 'Password service unavailable', 500);
+    if (!envNow().service) return err('NO_SERVICE_KEY', 'Password service unavailable', 500);
 
     // 1) Try to create a fresh confirmed auth account
     const createRes = await authFetch('/admin/users', {
       method: 'POST',
-      key: SERVICE_KEY,
+      key: envNow().service,
       body: JSON.stringify({ email, password, email_confirm: true }),
     });
     let authUserId = '';
@@ -234,7 +241,7 @@ export async function setAuthPassword(
       if (existing) {
         const upd = await authFetch(`/admin/users/${existing.id}`, {
           method: 'PUT',
-          key: SERVICE_KEY,
+          key: envNow().service,
           body: JSON.stringify({ password, email_confirm: true }),
         });
         if (upd.status >= 200 && upd.status < 300) {
@@ -264,7 +271,7 @@ export async function setAuthPassword(
     // Verification failed → force-set the password via admin PUT and re-verify
     const retryUpd = await authFetch(`/admin/users/${authUserId}`, {
       method: 'PUT',
-      key: SERVICE_KEY,
+      key: envNow().service,
       body: JSON.stringify({ password, email_confirm: true }),
     });
     if (retryUpd.status >= 200 && retryUpd.status < 300) {
@@ -319,10 +326,10 @@ export async function changeAuthPassword(
   password: string
 ): Promise<AuthResult<{ updated: true }>> {
   try {
-    if (!SERVICE_KEY) return err('NO_SERVICE_KEY', 'Password service unavailable', 500);
+    if (!envNow().service) return err('NO_SERVICE_KEY', 'Password service unavailable', 500);
     const res = await authFetch(`/admin/users/${authUserId}`, {
       method: 'PUT',
-      key: SERVICE_KEY,
+      key: envNow().service,
       body: JSON.stringify({ password }),
     });
     if (res.status >= 200 && res.status < 300) return { ok: true, data: { updated: true } };
@@ -334,11 +341,11 @@ export async function changeAuthPassword(
 
 /** Mark a GoTrue user's email as confirmed (after in-app OTP verification). */
 export async function confirmAuthEmail(authUserId: string): Promise<boolean> {
-  if (!SERVICE_KEY) return false;
+  if (!envNow().service) return false;
   try {
     const res = await authFetch(`/admin/users/${authUserId}`, {
       method: 'PUT',
-      key: SERVICE_KEY,
+      key: envNow().service,
       body: JSON.stringify({ email_confirm: true }),
     });
     return res.status >= 200 && res.status < 300;
@@ -349,11 +356,11 @@ export async function confirmAuthEmail(authUserId: string): Promise<boolean> {
 
 /** Delete a GoTrue user (admin cleanup / re-signup support). */
 export async function deleteAuthUser(authUserId: string): Promise<boolean> {
-  if (!SERVICE_KEY) return false;
+  if (!envNow().service) return false;
   try {
     const res = await authFetch(`/admin/users/${authUserId}`, {
       method: 'DELETE',
-      key: SERVICE_KEY,
+      key: envNow().service,
     });
     return res.status >= 200 && res.status < 300;
   } catch {

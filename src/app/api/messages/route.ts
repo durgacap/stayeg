@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     const auth = await requireSession(request);
     if ('error' in auth) return auth.error;
 
-    if (!isSupabaseReady) {
+    if (!isSupabaseReady()) {
       return NextResponse.json({ success: false, error: 'Database not configured' }, { status: 503 });
     }
 

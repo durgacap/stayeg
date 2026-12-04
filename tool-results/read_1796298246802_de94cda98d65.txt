@@ -1,0 +1,1147 @@
+     1→'use client';
+     2→
+     3→import { useState, useEffect, useRef, useCallback } from 'react';
+     4→import { motion } from 'framer-motion';
+     5→import {
+     6→  Sparkles,
+     7→  User as UserIcon, Mail, Phone, MapPin, Briefcase, ShieldCheck,
+     8→  ShieldX, Clock, Camera, ChevronRight, LogOut, Bell, CreditCard,
+     9→  Star, FileText, Info, KeyRound, Lock,
+    10→  HelpCircle, Share2, BadgeCheck,
+    11→  Loader2, Upload, BadgeCheck as BadgeVerified, AlertCircle, CheckCircle2, X,
+    12→  Heart, BarChart3, MessageSquareHeart, Building2,
+    13→} from 'lucide-react';
+    14→import { Button } from '@/components/ui/button';
+    15→import { Badge } from '@/components/ui/badge';
+    16→import { Card, CardContent } from '@/components/ui/card';
+    17→import { Input } from '@/components/ui/input';
+    18→import { Label } from '@/components/ui/label';
+    19→import { Separator } from '@/components/ui/separator';
+    20→import { Switch } from '@/components/ui/switch';
+    21→import {
+    22→  Avatar, AvatarFallback, AvatarImage,
+    23→} from '@/components/ui/avatar';
+    24→import {
+    25→  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+    26→} from '@/components/ui/dialog';
+    27→import {
+    28→  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    29→  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+    30→} from '@/components/ui/alert-dialog';
+    31→import {
+    32→  InputOTP, InputOTPGroup, InputOTPSlot,
+    33→} from '@/components/ui/input-otp';
+    34→import { Checkbox } from '@/components/ui/checkbox';
+    35→import { Textarea } from '@/components/ui/textarea';
+    36→import { useAppStore } from '@/store/use-app-store';
+    37→import LockedFeatureCard from '@/components/stayease/locked-feature';
+    38→import { locksForSurface } from '@/lib/feature-locks';
+    39→import { authFetch } from '@/lib/api-client';
+    40→import { toast } from '@/lib/toast';
+    41→import { fadeIn } from '@/lib/animations';
+    42→import type { AppView } from '@/lib/types';
+    43→
+    44→// ---------------------------------------------------------------------------
+    45→// Types
+    46→// ---------------------------------------------------------------------------
+    47→interface MyInterestRow {
+    48→  id: string;
+    49→  directoryId: string;
+    50→  type: string;
+    51→  status: string;
+    52→  moveInDate?: string | null;
+    53→  sharing?: string | null;
+    54→  createdAt: string;
+    55→  listing: { id: string; pg_name: string; area: string; directory_status: string } | null;
+    56→}
+    57→
+    58→interface KycInfo {
+    59→  kycStatus: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+    60→  fullName?: string | null;
+    61→  aadhaarNumber?: string | null;
+    62→  panNumber?: string | null;
+    63→  hasDocuments?: boolean;
+    64→  submittedAt?: string | null;
+    65→  rejectionReason?: string | null;
+    66→  verification?: {
+    67→    emailVerified: boolean;
+    68→    phoneVerified: boolean;
+    69→    phoneOnRecord: string | null;
+    70→  };
+    71→}
+    72→
+    73→interface KycFormState {
+    74→  fullName: string;
+    75→  dateOfBirth: string;
+    76→  address: string;
+    77→  city: string;
+    78→  occupation: string;
+    79→  aadhaarNumber: string;
+    80→  panNumber: string;
+    81→  termsAccepted: boolean;
+    82→}
+    83→
+    84→const KYC_FORM_DEFAULT: KycFormState = {
+    85→  fullName: '',
+    86→  dateOfBirth: '',
+    87→  address: '',
+    88→  city: '',
+    89→  occupation: '',
+    90→  aadhaarNumber: '',
+    91→  panNumber: '',
+    92→  termsAccepted: false,
+    93→};
+    94→
+    95→// ---------------------------------------------------------------------------
+    96→// Profile Section Item
+    97→// ---------------------------------------------------------------------------
+    98→function ProfileItem({
+    99→  icon: Icon, label, value, action, iconColor = 'text-brand-teal', trailing,
+   100→}: {
+   101→  icon: typeof UserIcon;
+   102→  label: string;
+   103→  value?: string;
+   104→  action?: () => void;
+   105→  iconColor?: string;
+   106→  trailing?: React.ReactNode;
+   107→}) {
+   108→  return (
+   109→    <button
+   110→      onClick={action}
+   111→      className="w-full flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+   112→    >
+   113→      <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
+   114→        <Icon className={`size-4 ${iconColor}`} />
+   115→      </div>
+   116→      <div className="flex-1 min-w-0 text-left">
+   117→        <p className="text-[11px] text-muted-foreground">{label}</p>
+   118→        <p className="text-xs font-medium text-foreground truncate">{value || '—'}</p>
+   119→      </div>
+   120→      {trailing}
+   121→      {action && !trailing && <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />}
+   122→    </button>
+   123→  );
+   124→}
+   125→
+   126→// ---------------------------------------------------------------------------
+   127→// KYC Document Upload Row
+   128→// ---------------------------------------------------------------------------
+   129→function DocUploadButton({
+   130→  label, value, onClick, onClear,
+   131→}: {
+   132→  label: string;
+   133→  value: string | null;
+   134→  onClick: () => void;
+   135→  onClear: () => void;
+   136→}) {
+   137→  return (
+   138→    <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+   139→      <div className="flex items-center gap-2 min-w-0">
+   140→        <Upload className={`size-4 shrink-0 ${value ? 'text-green-600' : 'text-muted-foreground'}`} />
+   141→        <span className="text-xs font-medium text-foreground truncate">{label}</span>
+   142→      </div>
+   143→      {value ? (
+   144→        <div className="flex items-center gap-1.5 shrink-0">
+   145→          <Badge className="bg-green-100 text-green-700 text-[10px] border-0">Attached</Badge>
+   146→          <button onClick={onClear} aria-label="Remove file" className="text-muted-foreground hover:text-red-500">
+   147→            <X className="size-3.5" />
+   148→          </button>
+   149→        </div>
+   150→      ) : (
+   151→        <Button type="button" variant="outline" size="sm" className="h-7 text-[11px] rounded-lg" onClick={onClick}>
+   152→          Upload
+   153→        </Button>
+   154→      )}
+   155→    </div>
+   156→  );
+   157→}
+   158→
+   159→// ---------------------------------------------------------------------------
+   160→// Component
+   161→// ---------------------------------------------------------------------------
+   162→export default function TenantProfile() {
+   163→  const { currentUser, logout, setCurrentView, setSelectedDirectoryId } = useAppStore();
+   164→  const [myInterests, setMyInterests] = useState<MyInterestRow[] | null>(null);
+   165→  const [editDialogOpen, setEditDialogOpen] = useState(false);
+   166→  const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+   167→  const [notifications, setNotifications] = useState(true);
+   168→  const [emailUpdates, setEmailUpdates] = useState(true);
+   169→
+   170→  // Security: does this account have a password? (OTP-only accounts do not)
+   171→  const [hasPassword, setHasPassword] = useState<boolean | null>(null);
+   172→  const [pwOpen, setPwOpen] = useState(false);
+   173→  const [pwNew, setPwNew] = useState('');
+   174→  const [pwCurrent, setPwCurrent] = useState('');
+   175→  const [pwConfirm, setPwConfirm] = useState('');
+   176→  const [pwSaving, setPwSaving] = useState(false);
+   177→
+   178→  useEffect(() => {
+   179→    const email = currentUser?.email || '';
+   180→    if (!email) return;
+   181→    fetch(`/api/auth/credential?identifier=${encodeURIComponent(email)}`)
+   182→      .then((r) => (r.ok ? r.json() : null))
+   183→      .then((d) => setHasPassword(!!d?.hasPassword))
+   184→      .catch(() => setHasPassword(true));
+   185→  }, [currentUser?.email]);
+   186→
+   187→  const handleSavePassword = useCallback(async () => {
+   188→    const isFirstSetup = hasPassword === false;
+   189→    if (!isFirstSetup && !pwCurrent) { toast.error('Please enter your current password'); return; }
+   190→    if (pwNew.length < 8) { toast.error('Password must be at least 8 characters'); return; }
+   191→    if (pwNew !== pwConfirm) { toast.error('Passwords do not match'); return; }
+   192→    setPwSaving(true);
+   193→    try {
+   194→      const token = localStorage.getItem('stayeg-jwt-token') || '';
+   195→      const res = await fetch('/api/auth/change-password', {
+   196→        method: 'POST',
+   197→        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+   198→        body: JSON.stringify(isFirstSetup ? { newPassword: pwNew } : { currentPassword: pwCurrent, newPassword: pwNew }),
+   199→      });
+   200→      const data = await res.json();
+   201→      if (res.ok && (data.success || data.ok)) {
+   202→        setPwNew(''); setPwCurrent(''); setPwConfirm(''); setPwOpen(false); setHasPassword(true);
+   203→        toast.success(isFirstSetup ? 'Password created! Use it next time you sign in.' : 'Password updated.');
+   204→      } else {
+   205→        toast.error(data.error || 'Could not update password');
+   206→      }
+   207→    } catch {
+   208→      toast.error('Network error — please try again');
+   209→    }
+   210→    setPwSaving(false);
+   211→  }, [hasPassword, pwCurrent, pwNew, pwConfirm]);
+   212→
+   213→  // Load my PG interests (real directory) — async, never setState synchronously
+   214→  useEffect(() => {
+   215→    let cancelled = false;
+   216→    const run = async () => {
+   217→      if (!currentUser?.id) return [];
+   218→      try {
+   219→        const res = await authFetch('/api/pg-directory/interest');
+   220→        if (!res.ok) return [];
+   221→        const d = await res.json();
+   222→        return (d.interests || []) as MyInterestRow[];
+   223→      } catch {
+   224→        return [];
+   225→      }
+   226→    };
+   227→    run().then((rows) => { if (!cancelled) setMyInterests(rows); });
+   228→    return () => { cancelled = true; };
+   229→  }, [currentUser?.id]);
+   230→
+   231→  const openInterestListing = (directoryId: string) => {
+   232→    setSelectedDirectoryId(directoryId);
+   233→    setCurrentView('PG_DIRECTORY_DETAIL');
+   234→  };
+   235→
+   236→  const user = currentUser;
+   237→
+   238→  /* ── KYC state ── */
+   239→  const [kycInfo, setKycInfo] = useState<KycInfo | null>(null);
+   240→  const [kycFetching, setKycFetching] = useState(!!user);
+   241→  const [kycDialogOpen, setKycDialogOpen] = useState(false);
+   242→  const [kycForm, setKycForm] = useState<KycFormState>(KYC_FORM_DEFAULT);
+   243→  const [kycDocs, setKycDocs] = useState<{ aadhaarFront: string | null; aadhaarBack: string | null; panFront: string | null }>({
+   244→    aadhaarFront: null, aadhaarBack: null, panFront: null,
+   245→  });
+   246→  const [kycSubmitting, setKycSubmitting] = useState(false);
+   247→  const [kycError, setKycError] = useState('');
+   248→  const aadhaarFrontRef = useRef<HTMLInputElement>(null);
+   249→  const aadhaarBackRef = useRef<HTMLInputElement>(null);
+   250→  const panFrontRef = useRef<HTMLInputElement>(null);
+   251→
+   252→  /* ── Phone verification state ── */
+   253→  const [phoneDialogOpen, setPhoneDialogOpen] = useState(false);
+   254→  const [phoneInput, setPhoneInput] = useState('');
+   255→  const [phoneOtp, setPhoneOtp] = useState('');
+   256→  const [phoneStage, setPhoneStage] = useState<'input' | 'otp'>('input');
+   257→  // Verification code shown in-app when SMS delivery is busy
+   258→  const [phoneInstantCode, setPhoneInstantCode] = useState('');
+   259→  const [phoneBusy, setPhoneBusy] = useState(false);
+   260→  const [phoneError, setPhoneError] = useState('');
+   261→
+   262→  /* ── Edit profile state ── */
+   263→  const [editName, setEditName] = useState(user?.name || '');
+   264→  const [editPhone, setEditPhone] = useState(user?.phone || '');
+   265→  const [editCity, setEditCity] = useState(user?.city || '');
+   266→  const [editOccupation, setEditOccupation] = useState(user?.occupation || '');
+   267→  const [editSaving, setEditSaving] = useState(false);
+   268→
+   269→  const kycStatus = kycInfo?.kycStatus || 'NOT_STARTED';
+   270→  const phoneVerified = !!kycInfo?.verification?.phoneVerified;
+   271→
+   272→  /* Load KYC info */
+   273→  useEffect(() => {
+   274→    if (!user) return;
+   275→    let cancelled = false;
+   276→    fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
+   277→      .then((r) => (r.ok ? r.json() : null))
+   278→      .then((data) => {
+   279→        if (!cancelled && data) setKycInfo(data as KycInfo);
+   280→      })
+   281→      .catch(() => null)
+   282→      .finally(() => { if (!cancelled) setKycFetching(false); });
+   283→    return () => { cancelled = true; };
+   284→  }, [user?.id]);
+   285→
+   286→  /* Refresh KYC info helper */
+   287→  const refreshKycInfo = () => {
+   288→    if (!user) return;
+   289→    fetch('/api/kyc', { headers: { Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}` } })
+   290→      .then((r) => (r.ok ? r.json() : null))
+   291→      .then((d) => d && setKycInfo(d))
+   292→      .catch(() => null);
+   293→  };
+   294→
+   295→  /* Open edit dialog (fields are populated here, not in an effect) */
+   296→  const openEditDialog = () => {
+   297→    setEditName(user?.name || '');
+   298→    setEditPhone(user?.phone || '');
+   299→    setEditCity(user?.city || '');
+   300→    setEditOccupation(user?.occupation || '');
+   301→    setEditDialogOpen(true);
+   302→  };
+   303→
+   304→  /* ── Save profile (real) ── */
+   305→  const handleSaveProfile = async () => {
+   306→    setEditSaving(true);
+   307→    try {
+   308→      const res = await fetch('/api/profile', {
+   309→        method: 'PUT',
+   310→        headers: {
+   311→          'Content-Type': 'application/json',
+   312→          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+   313→        },
+   314→        body: JSON.stringify({
+   315→          name: editName.trim(),
+   316→          phone: editPhone.trim() || undefined,
+   317→          city: editCity.trim(),
+   318→          occupation: editOccupation.trim(),
+   319→        }),
+   320→      });
+   321→      const data = await res.json();
+   322→      if (res.ok && data.success) {
+   323→        const raw = data.user;
+   324→        const updated = {
+   325→          ...user,
+   326→          name: raw.name,
+   327→          phone: raw.phone || '',
+   328→          city: raw.city || '',
+   329→          occupation: raw.occupation || '',
+   330→        };
+   331→        useAppStore.setState({ currentUser: updated });
+   332→        toast.success('Profile updated successfully!');
+   333→        setEditDialogOpen(false);
+   334→      } else {
+   335→        toast.error(data.error || 'Could not update profile');
+   336→      }
+   337→    } catch {
+   338→      toast.error('Network error — please try again');
+   339→    }
+   340→    setEditSaving(false);
+   341→  };
+   342→
+   343→  /* ── Phone verification ── */
+   344→  const openPhoneDialog = () => {
+   345→    setPhoneInput(user?.phone ? user.phone.replace(/\D/g, '').slice(-10) : '');
+   346→    setPhoneOtp('');
+   347→    setPhoneStage('input');
+   348→    setPhoneInstantCode('');
+   349→    setPhoneError('');
+   350→    setPhoneDialogOpen(true);
+   351→  };
+   352→
+   353→  const handleSendPhoneOTP = async () => {
+   354→    const digits = phoneInput.replace(/\D/g, '');
+   355→    if (digits.length !== 10) {
+   356→      setPhoneError('Enter a valid 10-digit mobile number');
+   357→      return;
+   358→    }
+   359→    setPhoneBusy(true);
+   360→    setPhoneError('');
+   361→    try {
+   362→      const res = await fetch('/api/auth/phone-otp', {
+   363→        method: 'POST',
+   364→        headers: { 'Content-Type': 'application/json' },
+   365→        body: JSON.stringify({ action: 'send', phone: digits }),
+   366→      });
+   367→      const data = await res.json();
+   368→      if (res.ok && data.success) {
+   369→        setPhoneStage('otp');
+   370→        const instant = data.data?.verificationCode;
+   371→        setPhoneInstantCode(instant || '');
+   372→        if (instant) {
+   373→          toast.success('Your verification code: ' + instant);
+   374→        } else {
+   375→          toast.success('OTP sent to your mobile number');
+   376→        }
+   377→      } else {
+   378→        setPhoneError(data.error || 'Could not send OTP');
+   379→      }
+   380→    } catch {
+   381→      setPhoneError('Network error — please try again');
+   382→    }
+   383→    setPhoneBusy(false);
+   384→  };
+   385→
+   386→  const handleVerifyPhoneOTP = async () => {
+   387→    if (phoneOtp.length !== 6) {
+   388→      setPhoneError('Enter the 6-digit code');
+   389→      return;
+   390→    }
+   391→    setPhoneBusy(true);
+   392→    setPhoneError('');
+   393→    try {
+   394→      const res = await fetch('/api/auth/phone-otp', {
+   395→        method: 'POST',
+   396→        headers: {
+   397→          'Content-Type': 'application/json',
+   398→          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+   399→        },
+   400→        body: JSON.stringify({
+   401→          action: 'verify',
+   402→          phone: phoneInput.replace(/\D/g, ''),
+   403→          otp: phoneOtp,
+   404→          attachToSession: true,
+   405→        }),
+   406→      });
+   407→      const data = await res.json();
+   408→      if (res.ok && data.success) {
+   409→        if (data.data?.user) {
+   410→          useAppStore.setState({ currentUser: { ...user, ...data.data.user } });
+   411→        } else {
+   412→          useAppStore.setState({ currentUser: { ...user, phone: `+91${phoneInput.replace(/\D/g, '')}` } });
+   413→        }
+   414→        toast.success('Phone number verified successfully!');
+   415→        setPhoneDialogOpen(false);
+   416→        refreshKycInfo();
+   417→      } else {
+   418→        setPhoneError(data.error || 'Verification failed');
+   419→      }
+   420→    } catch {
+   421→      setPhoneError('Network error — please try again');
+   422→    }
+   423→    setPhoneBusy(false);
+   424→  };
+   425→
+   426→  /* ── KYC document upload ── */
+   427→  const readFileAsDataUrl = (file: File): Promise<string> =>
+   428→    new Promise((resolve, reject) => {
+   429→      const reader = new FileReader();
+   430→      reader.onload = () => resolve(String(reader.result));
+   431→      reader.onerror = reject;
+   432→      reader.readAsDataURL(file);
+   433→    });
+   434→
+   435→  const handleDocSelect = async (
+   436→    e: React.ChangeEvent<HTMLInputElement>,
+   437→    key: 'aadhaarFront' | 'aadhaarBack' | 'panFront'
+   438→  ) => {
+   439→    const file = e.target.files?.[0];
+   440→    if (!file) return;
+   441→    if (file.size > 2 * 1024 * 1024) {
+   442→      toast.error('Image must be under 2MB');
+   443→      return;
+   444→    }
+   445→    try {
+   446→      const dataUrl = await readFileAsDataUrl(file);
+   447→      setKycDocs((prev) => ({ ...prev, [key]: dataUrl }));
+   448→    } catch {
+   449→      toast.error('Could not read the image');
+   450→    }
+   451→  };
+   452→
+   453→  const openKycDialog = () => {
+   454→    setKycForm({
+   455→      ...KYC_FORM_DEFAULT,
+   456→      fullName: kycInfo?.fullName || user?.name || '',
+   457→      city: user?.city || '',
+   458→      occupation: user?.occupation || '',
+   459→    });
+   460→    setKycDocs({ aadhaarFront: null, aadhaarBack: null, panFront: null });
+   461→    setKycError('');
+   462→    setKycDialogOpen(true);
+   463→  };
+   464→
+   465→  const handleKycSubmit = async () => {
+   466→    setKycError('');
+   467→    const docs = [
+   468→      kycDocs.aadhaarFront && { type: 'aadhaar-front', data: kycDocs.aadhaarFront },
+   469→      kycDocs.aadhaarBack && { type: 'aadhaar-back', data: kycDocs.aadhaarBack },
+   470→      kycDocs.panFront && { type: 'pan-front', data: kycDocs.panFront },
+   471→    ].filter(Boolean) as Array<{ type: string; data: string }>;
+   472→
+   473→    setKycSubmitting(true);
+   474→    try {
+   475→      const res = await fetch('/api/kyc', {
+   476→        method: 'POST',
+   477→        headers: {
+   478→          'Content-Type': 'application/json',
+   479→          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+   480→        },
+   481→        body: JSON.stringify({
+   482→          fullName: kycForm.fullName,
+   483→          dateOfBirth: kycForm.dateOfBirth || undefined,
+   484→          address: kycForm.address,
+   485→          city: kycForm.city || undefined,
+   486→          occupation: kycForm.occupation || undefined,
+   487→          aadhaarNumber: kycForm.aadhaarNumber,
+   488→          panNumber: kycForm.panNumber,
+   489→          documents: docs,
+   490→          termsAccepted: kycForm.termsAccepted,
+   491→        }),
+   492→      });
+   493→      const data = await res.json();
+   494→      if (res.ok && data.success) {
+   495→        toast.success('KYC submitted — verification usually completes within 24-48 hours');
+   496→        setKycDialogOpen(false);
+   497→        setKycInfo((prev) => ({ ...(prev || ({} as KycInfo)), kycStatus: 'PENDING', submittedAt: data.submittedAt }));
+   498→        // Mirror into the structured KYC registry (user_kyc_verifications) —
+   499→        // fire-and-forget; the primary /api/kyc write above is the source of truth.
+   500→        try {
+   501→          fetch('/api/kyc/verification', {
+   502→            method: 'POST',
+   503→            headers: {
+   504→              'Content-Type': 'application/json',
+   505→              Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+   506→            },
+   507→            body: JSON.stringify({
+   508→              fullName: kycForm.fullName,
+   509→              currentArea: kycForm.city || undefined,
+   510→              occupation: kycForm.occupation || undefined,
+   511→              permanentAddress: kycForm.address || undefined,
+   512→              documentType: 'Aadhaar Card',
+   513→              idNumber: kycForm.aadhaarNumber || undefined,
+   514→              panNumber: kycForm.panNumber || undefined,
+   515→            }),
+   516→          }).catch(() => {});
+   517→        } catch { /* non-fatal */ }
+   518→      } else {
+   519→        setKycError(data.error || 'Could not submit KYC');
+   520→      }
+   521→    } catch {
+   522→      setKycError('Network error — please try again');
+   523→    }
+   524→    setKycSubmitting(false);
+   525→  };
+   526→
+   527→  const handleLogout = () => {
+   528→    logout();
+   529→  };
+   530→
+   531→  // ---------------------------------------------------------------------------
+   532→  // Render
+   533→  // ---------------------------------------------------------------------------
+   534→  return (
+   535→    <div className="max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-6 pb-24 space-y-4">
+   536→      {/* ---- Profile Header ---- */}
+   537→      <motion.div
+   538→        variants={fadeIn}
+   539→        initial="hidden"
+   540→        animate="visible"
+   541→        className="flex flex-col items-center text-center py-2"
+   542→      >
+   543→        <div className="relative">
+   544→          <Avatar className="size-20 border-3 border-brand-teal/20 shadow-lg">
+   545→            <AvatarImage src={user?.avatar} alt={user?.name} />
+   546→            <AvatarFallback className="bg-gradient-to-br from-brand-teal to-brand-deep text-white text-2xl font-bold">
+   547→              {user?.name?.charAt(0).toUpperCase() || 'U'}
+   548→            </AvatarFallback>
+   549→          </Avatar>
+   550→          <button
+   551→            onClick={openEditDialog}
+   552→            className="absolute bottom-0 right-0 size-7 rounded-full bg-brand-teal text-white flex items-center justify-center shadow-md border-2 border-background"
+   553→            aria-label="Edit profile"
+   554→          >
+   555→            <Camera className="size-3" />
+   556→          </button>
+   557→        </div>
+   558→        <h2 className="mt-3 text-base font-bold text-foreground">{user?.name || 'Guest User'}</h2>
+   559→        <p className="text-xs text-muted-foreground">{user?.email || 'No email'}</p>
+   560→        <div className="flex items-center gap-2 mt-2 flex-wrap justify-center">
+   561→          <Badge className={`${kycStatus === 'VERIFIED' ? 'bg-green-100 text-green-700' : kycStatus === 'PENDING' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'} text-[10px] px-2 py-0.5 border-0 gap-1`}>
+   562→            {kycStatus === 'VERIFIED' ? <BadgeCheck className="size-3" /> : <Clock className="size-3" />}
+   563→            {kycStatus === 'VERIFIED' ? 'KYC Verified' : kycStatus === 'PENDING' ? 'KYC Under Review' : kycStatus === 'REJECTED' ? 'KYC Rejected' : 'KYC Not Started'}
+   564→          </Badge>
+   565→          {phoneVerified && (
+   566→            <Badge className="bg-green-100 text-green-700 text-[10px] px-2 py-0.5 border-0 gap-1">
+   567→              <BadgeVerified className="size-3" /> Phone Verified
+   568→            </Badge>
+   569→          )}
+   570→        </div>
+   571→      </motion.div>
+   572→
+   573→      {/* ---- Personal Information ---- */}
+   574→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
+   575→        <Card className="border-border/50 shadow-sm">
+   576→          <CardContent className="p-4">
+   577→            <div className="flex items-center justify-between mb-1">
+   578→              <h3 className="text-sm font-bold text-foreground">Personal Info</h3>
+   579→              <button
+   580→                onClick={openEditDialog}
+   581→                className="text-[11px] text-brand-teal font-medium"
+   582→              >
+   583→                Edit
+   584→              </button>
+   585→            </div>
+   586→            <Separator className="mb-1" />
+   587→            <ProfileItem icon={UserIcon} label="Full Name" value={user?.name} />
+   588→            <ProfileItem
+   589→              icon={Mail}
+   590→              label="Email (verified at signup)"
+   591→              value={user?.email}
+   592→              trailing={(
+   593→                <Badge className="bg-green-100 text-green-700 text-[9px] px-1.5 py-0.5 border-0 shrink-0">
+   594→                  <ShieldCheck className="size-2.5" /> Verified
+   595→                </Badge>
+   596→              )}
+   597→            />
+   598→            <ProfileItem
+   599→              icon={Phone}
+   600→              label="Phone"
+   601→              value={user?.phone}
+   602→              trailing={phoneVerified ? (
+   603→                <Badge className="bg-green-100 text-green-700 text-[9px] px-1.5 py-0.5 border-0 shrink-0">
+   604→                  <ShieldCheck className="size-2.5" /> Verified
+   605→                </Badge>
+   606→              ) : undefined}
+   607→              action={openPhoneDialog}
+   608→            />
+   609→            {!phoneVerified && (
+   610→              <button
+   611→                onClick={openPhoneDialog}
+   612→                className="w-full mt-1 flex items-center justify-center gap-1.5 h-9 rounded-xl bg-brand-teal/10 text-brand-teal text-xs font-semibold hover:bg-brand-teal/15 transition-colors"
+   613→              >
+   614→                <ShieldCheck className="size-3.5" /> Verify your phone number
+   615→              </button>
+   616→            )}
+   617→            <ProfileItem icon={MapPin} label="City" value={user?.city || 'Bangalore'} />
+   618→            <ProfileItem icon={Briefcase} label="Occupation" value={user?.occupation || 'Working Professional'} />
+   619→          </CardContent>
+   620→        </Card>
+   621→      </motion.div>
+   622→
+   623→      {/* ---- KYC Section ---- */}
+   624→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
+   625→        <Card className="border-border/50 shadow-sm">
+   626→          <CardContent className="p-4">
+   627→            <div className="flex items-center justify-between mb-1">
+   628→              <h3 className="text-sm font-bold text-foreground">KYC Verification</h3>
+   629→              {kycStatus !== 'VERIFIED' && (
+   630→                <button
+   631→                  onClick={openKycDialog}
+   632→                  className="text-[11px] text-brand-teal font-medium hover:text-brand-deep"
+   633→                >
+   634→                  {kycStatus === 'PENDING' ? 'View / Update' : 'Verify Now'}
+   635→                </button>
+   636→              )}
+   637→            </div>
+   638→            <Separator className="mb-1" />
+   639→            <ProfileItem
+   640→              icon={KeyRound}
+   641→              label="Aadhaar Number"
+   642→              value={kycInfo?.aadhaarNumber || 'Not submitted'}
+   643→              iconColor="text-amber-600"
+   644→            />
+   645→            <ProfileItem
+   646→              icon={FileText}
+   647→              label="PAN Number"
+   648→              value={kycInfo?.panNumber || 'Not submitted'}
+   649→              iconColor="text-amber-600"
+   650→            />
+   651→            {kycStatus === 'PENDING' && (
+   652→              <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200/50 flex items-start gap-2">
+   653→                <Clock className="size-4 text-amber-600 shrink-0 mt-0.5" />
+   654→                <div>
+   655→                  <p className="text-[11px] text-amber-800 font-medium">KYC under review</p>
+   656→                  <p className="text-[10px] text-amber-700/80 mt-0.5">
+   657→                    The StayEg team verifies documents within 24–48 hours. You&apos;ll be notified once done.
+   658→                  </p>
+   659→                </div>
+   660→              </div>
+   661→            )}
+   662→            {kycStatus === 'VERIFIED' && (
+   663→              <div className="mt-2 p-2.5 rounded-xl bg-green-50 border border-green-200/30 flex items-center gap-2">
+   664→                <ShieldCheck className="size-4 text-green-600 shrink-0" />
+   665→                <span className="text-[11px] text-green-700 font-medium">All documents verified</span>
+   666→              </div>
+   667→            )}
+   668→            {kycStatus === 'REJECTED' && (
+   669→              <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-200/40 flex items-start gap-2">
+   670→                <ShieldX className="size-4 text-red-600 shrink-0 mt-0.5" />
+   671→                <div>
+   672→                  <p className="text-[11px] text-red-700 font-medium">KYC rejected</p>
+   673→                  {kycInfo?.rejectionReason && (
+   674→                    <p className="text-[10px] text-red-600/80 mt-0.5">{kycInfo.rejectionReason}</p>
+   675→                  )}
+   676→                  <button onClick={openKycDialog} className="text-[11px] font-semibold text-brand-teal mt-1">
+   677→                    Resubmit documents →
+   678→                  </button>
+   679→                </div>
+   680→              </div>
+   681→            )}
+   682→            {kycStatus === 'NOT_STARTED' && (
+   683→              <div className="mt-2 p-2.5 rounded-xl bg-muted/50 border border-border/50 flex items-start gap-2">
+   684→                <Info className="size-4 text-muted-foreground shrink-0 mt-0.5" />
+   685→                <div>
+   686→                  <p className="text-[11px] text-foreground font-medium">Complete your KYC</p>
+   687→                  <p className="text-[10px] text-muted-foreground mt-0.5">
+   688→                    Verified tenants get priority for booking beds in verified PGs.
+   689→                  </p>
+   690→                </div>
+   691→              </div>
+   692→            )}
+   693→          </CardContent>
+   694→        </Card>
+   695→      </motion.div>
+   696→
+   697→      {/* ---- My Interests (directory PGs) ---- */}
+   698→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
+   699→        <Card className="border-border/50 shadow-sm">
+   700→          <CardContent className="p-4">
+   701→            <div className="flex items-center justify-between mb-1">
+   702→              <h3 className="text-sm font-bold text-foreground">My Interests</h3>
+   703→              <button onClick={() => setCurrentView('TENANT_EXPLORE')} className="text-[11px] font-medium text-brand-teal flex items-center gap-0.5">
+   704→                Find more <ChevronRight className="size-3" />
+   705→              </button>
+   706→            </div>
+   707→            <Separator className="mb-3" />
+   708→            {myInterests === null ? (
+   709→              <div className="flex items-center justify-center py-4"><Loader2 className="size-4 animate-spin text-muted-foreground" /></div>
+   710→            ) : myInterests.length === 0 ? (
+   711→              <div className="py-4 text-center">
+   712→                <Heart className="mx-auto size-6 text-muted-foreground/50 mb-1.5" />
+   713→                <p className="text-xs text-muted-foreground">No interests yet. Tap the heart on any PG in Explore to save it here.</p>
+   714→              </div>
+   715→            ) : (
+   716→              <ul className="space-y-2">
+   717→                {myInterests.slice(0, 6).map((i) => (
+   718→                  <li key={i.id}>
+   719→                    <button
+   720→                      onClick={() => i.listing && openInterestListing(i.listing.id)}
+   721→                      className="w-full flex items-center gap-3 rounded-xl border border-border/50 p-3 text-left hover:border-brand-teal/50 transition-colors"
+   722→                    >
+   723→                      <div className="size-9 rounded-lg bg-brand-teal/10 flex items-center justify-center shrink-0">
+   724→                        <Building2 className="size-4 text-brand-teal" />
+   725→                      </div>
+   726→                      <div className="flex-1 min-w-0">
+   727→                        <p className="text-xs font-semibold text-foreground truncate">{i.listing?.pg_name || 'PG listing'}</p>
+   728→                        <p className="text-[10px] text-muted-foreground truncate">{i.listing?.area || ''} · {i.type === 'BOOKING' ? 'Booking request' : i.type === 'VISIT' ? 'Visit requested' : 'Interested'}{i.moveInDate ? ` · Move-in ${new Date(i.moveInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}</p>
+   729→                      </div>
+   730→                      <span className="shrink-0 rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9px] font-semibold text-amber-700">
+   731→                        {i.listing?.directory_status === 'VERIFY_REQUESTED' ? 'Verify pending' : i.listing?.directory_status === 'CLAIMED' || i.listing?.directory_status === 'VERIFIED' ? 'Verified' : 'Awaiting owner'}
+   732→                      </span>
+   733→                    </button>
+   734→                  </li>
+   735→                ))}
+   736→              </ul>
+   737→            )}
+   738→          </CardContent>
+   739→        </Card>
+   740→      </motion.div>
+   741→
+   742→      {/* ---- App Settings ---- */}
+   743→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+   744→        <Card className="border-border/50 shadow-sm">
+   745→          <CardContent className="p-4">
+   746→            <h3 className="text-sm font-bold text-foreground mb-1">Settings</h3>
+   747→            <Separator className="mb-1" />
+   748→            <div className="flex items-center justify-between py-3">
+   749→              <div className="flex items-center gap-3">
+   750→                <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center">
+   751→                  <Bell className="size-4 text-brand-teal" />
+   752→                </div>
+   753→                <div>
+   754→                  <p className="text-xs font-medium text-foreground">Push Notifications</p>
+   755→                  <p className="text-[10px] text-muted-foreground">Rent reminders & updates</p>
+   756→                </div>
+   757→              </div>
+   758→              <Switch checked={notifications} onCheckedChange={setNotifications} />
+   759→            </div>
+   760→            <div className="flex items-center justify-between py-3">
+   761→              <div className="flex items-center gap-3">
+   762→                <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center">
+   763→                  <Mail className="size-4 text-brand-teal" />
+   764→                </div>
+   765→                <div>
+   766→                  <p className="text-xs font-medium text-foreground">Email Updates</p>
+   767→                  <p className="text-[10px] text-muted-foreground">Payment receipts & offers</p>
+   768→                </div>
+   769→              </div>
+   770→              <Switch checked={emailUpdates} onCheckedChange={setEmailUpdates} />
+   771→            </div>
+   772→          </CardContent>
+   773→        </Card>
+   774→      </motion.div>
+   775→
+   776→      {/* ---- Security (password) ---- */}
+   777→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
+   778→        <Card className="border-border/50 shadow-sm">
+   779→          <CardContent className="p-4">
+   780→            <div className="flex items-center justify-between mb-1">
+   781→              <h3 className="text-sm font-bold text-foreground">Security</h3>
+   782→              {hasPassword === false && (
+   783→                <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-300 border-0 text-[10px]">
+   784→                  OTP account — set a password
+   785→                </Badge>
+   786→              )}
+   787→            </div>
+   788→            <Separator className="mb-3" />
+   789→            {pwOpen ? (
+   790→              <div className="space-y-2.5">
+   791→                {hasPassword !== false && (
+   792→                  <div className="space-y-1">
+   793→                    <Label className="text-xs font-medium">Current password</Label>
+   794→                    <Input type="password" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="current-password" />
+   795→                  </div>
+   796→                )}
+   797→                <div className="space-y-1">
+   798→                  <Label className="text-xs font-medium">{hasPassword === false ? 'New password (min 8 chars)' : 'New password'}</Label>
+   799→                  <Input type="password" value={pwNew} onChange={(e) => setPwNew(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="new-password" />
+   800→                </div>
+   801→                <div className="space-y-1">
+   802→                  <Label className="text-xs font-medium">Confirm password</Label>
+   803→                  <Input type="password" value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} className="h-9 text-sm rounded-lg" autoComplete="new-password" />
+   804→                </div>
+   805→                <div className="flex gap-2 pt-1">
+   806→                  <Button variant="outline" onClick={() => { setPwOpen(false); setPwNew(''); setPwCurrent(''); setPwConfirm(''); }} className="flex-1 h-9 text-xs rounded-lg">Cancel</Button>
+   807→                  <Button onClick={handleSavePassword} disabled={pwSaving} className="flex-1 h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg">
+   808→                    {pwSaving ? <Loader2 className="size-3.5 animate-spin" /> : (hasPassword === false ? 'Create Password' : 'Update Password')}
+   809→                  </Button>
+   810→                </div>
+   811→              </div>
+   812→            ) : (
+   813→              <button
+   814→                onClick={() => setPwOpen(true)}
+   815→                className="w-full flex items-center gap-3 py-1"
+   816→                aria-label={hasPassword === false ? 'Create password' : 'Change password'}
+   817→              >
+   818→                <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
+   819→                  <KeyRound className="size-4 text-muted-foreground" />
+   820→                </div>
+   821→                <div className="flex-1 text-left">
+   822→                  <p className="text-xs font-medium text-foreground">{hasPassword === false ? 'Create password' : 'Change password'}</p>
+   823→                  <p className="text-[10px] text-muted-foreground">
+   824→                    {hasPassword === false ? 'Sign in faster with a password instead of OTP' : 'Update your sign-in password'}
+   825→                  </p>
+   826→                </div>
+   827→                <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+   828→              </button>
+   829→            )}
+   830→          </CardContent>
+   831→        </Card>
+   832→      </motion.div>
+   833→
+   834→      {/* ---- Quick Links ---- */}
+   835→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
+   836→        <Card className="border-border/50 shadow-sm">
+   837→          <CardContent className="p-4">
+   838→            <h3 className="text-sm font-bold text-foreground mb-1">More</h3>
+   839→            <Separator className="mb-1" />
+   840→            {[
+   841→              { icon: MessageSquareHeart, label: 'Feedback & Suggestions', view: 'FEEDBACK' as AppView },
+   842→              { icon: BarChart3, label: "What's Next — Feature Polls", view: 'POLLS' as AppView },
+   843→              { icon: HelpCircle, label: 'Help & FAQ', view: 'TENANT_SUPPORT' as AppView },
+   844→              { icon: Star, label: 'Rate the App', view: null },
+   845→              { icon: Share2, label: 'Share with Friends', view: null },
+   846→              { icon: FileText, label: 'Terms of Service', view: 'TERMS' as AppView },
+   847→              { icon: Lock, label: 'Privacy Policy', view: 'PRIVACY' as AppView },
+   848→            ].map((item) => (
+   849→              <button
+   850→                key={item.label}
+   851→                onClick={() => item.view && setCurrentView(item.view)}
+   852→                className="w-full flex items-center gap-3 py-3 first:pt-0 last:pb-0"
+   853→              >
+   854→                <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
+   855→                  <item.icon className="size-4 text-muted-foreground" />
+   856→                </div>
+   857→                <span className="flex-1 text-xs font-medium text-foreground text-left">{item.label}</span>
+   858→                <ChevronRight className="size-3.5 text-muted-foreground shrink-0" />
+   859→              </button>
+   860→            ))}
+   861→          </CardContent>
+   862→        </Card>
+   863→      </motion.div>
+   864→
+   865→      {/* ---- Logout ---- */}
+   866→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+   867→        <Button
+   868→          variant="outline"
+   869→          className="w-full h-11 rounded-xl text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 text-sm font-medium"
+   870→          onClick={() => setLogoutDialogOpen(true)}
+   871→        >
+   872→          <LogOut className="size-4 mr-2" /> Logout
+   873→        </Button>
+   874→      </motion.div>
+   875→
+   876→      {/* ---- Roadmap (locked features) ---- */}
+   877→      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}>
+   878→        <Card className="border-border/50 shadow-sm">
+   879→          <CardContent className="p-4">
+   880→            <div className="flex items-center gap-2 mb-1">
+   881→              <h3 className="text-sm font-bold text-foreground">On the way</h3>
+   882→              <Sparkles className="size-3.5 text-brand-teal" />
+   883→            </div>
+   884→            <p className="text-[10px] text-muted-foreground mb-3">Features we have built and are polishing before they unlock for everyone. Tap one to see the status.</p>
+   885→            <div className="space-y-2">
+   886→              {locksForSurface('tenant').map((f) => (
+   887→                <LockedFeatureCard key={f.key} feature={f} compact />
+   888→              ))}
+   889→            </div>
+   890→          </CardContent>
+   891→        </Card>
+   892→      </motion.div>
+   893→
+   894→      {/* ---- App Version ---- */}
+   895→      <p className="text-center text-[10px] text-muted-foreground/60 pb-2">
+   896→        StayEg v1.2.0 · Made with ❤️ in India
+   897→      </p>
+   898→
+   899→      {/* ---- Edit Profile Dialog ---- */}
+   900→      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+   901→        <DialogContent className="max-w-[90vw] sm:max-w-md">
+   902→          <DialogHeader>
+   903→            <DialogTitle className="text-base">Edit Profile</DialogTitle>
+   904→            <DialogDescription className="text-xs">Update your personal information</DialogDescription>
+   905→          </DialogHeader>
+   906→          <div className="space-y-4 mt-2">
+   907→            <div>
+   908→              <Label className="text-xs font-medium mb-1.5 block">Name</Label>
+   909→              <Input value={editName} onChange={(e) => setEditName(e.target.value)} className="h-9 text-sm rounded-lg" />
+   910→            </div>
+   911→            <div>
+   912→              <Label className="text-xs font-medium mb-1.5 block">Phone</Label>
+   913→              <Input
+   914→                value={editPhone}
+   915→                onChange={(e) => setEditPhone(e.target.value.replace(/\D/g, '').slice(0, 13))}
+   916→                placeholder="+91 98765 43210"
+   917→                className="h-9 text-sm rounded-lg"
+   918→              />
+   919→              {phoneVerified && (
+   920→                <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+   921→                  <ShieldCheck className="size-3 text-green-600" /> This number is verified. Changing it will require re-verification.
+   922→                </p>
+   923→              )}
+   924→            </div>
+   925→            <div>
+   926→              <Label className="text-xs font-medium mb-1.5 block">City</Label>
+   927→              <Input value={editCity} onChange={(e) => setEditCity(e.target.value)} className="h-9 text-sm rounded-lg" />
+   928→            </div>
+   929→            <div>
+   930→              <Label className="text-xs font-medium mb-1.5 block">Occupation</Label>
+   931→              <Input value={editOccupation} onChange={(e) => setEditOccupation(e.target.value)} className="h-9 text-sm rounded-lg" />
+   932→            </div>
+   933→          </div>
+   934→          <DialogFooter className="mt-2">
+   935→            <Button variant="outline" onClick={() => setEditDialogOpen(false)} className="h-9 text-xs rounded-lg">Cancel</Button>
+   936→            <Button onClick={handleSaveProfile} disabled={editSaving} className="h-9 text-xs bg-brand-teal hover:bg-brand-deep text-white rounded-lg">
+   937→              {editSaving ? <Loader2 className="size-3.5 animate-spin" /> : 'Save Changes'}
+   938→            </Button>
+   939→          </DialogFooter>
+   940→        </DialogContent>
+   941→      </Dialog>
+   942→
+   943→      {/* ---- Phone Verification Dialog ---- */}
+   944→      <Dialog open={phoneDialogOpen} onOpenChange={(v) => { if (!phoneBusy) setPhoneDialogOpen(v); }}>
+   945→        <DialogContent className="max-w-[90vw] sm:max-w-sm">
+   946→          <DialogHeader>
+   947→            <DialogTitle className="text-base flex items-center gap-2">
+   948→              <Phone className="size-4 text-brand-teal" /> Verify your phone
+   949→            </DialogTitle>
+   950→            <DialogDescription className="text-xs">
+   951→              {phoneStage === 'input'
+   952→                ? 'We use your number only for stay-related updates and owner contact.'
+   953→                : `Enter the 6-digit code sent to +91 ${phoneInput}.`}
+   954→            </DialogDescription>
+   955→          </DialogHeader>
+   956→
+   957→          {phoneStage === 'input' ? (
+   958→            <div className="space-y-3.5 mt-1">
+   959→              <div className="flex items-center gap-0 rounded-xl border border-border overflow-hidden h-11">
+   960→                <div className="flex items-center justify-center px-3 h-full bg-muted/60 border-r border-border">
+   961→                  <span className="text-sm font-semibold text-muted-foreground">+91</span>
+   962→                </div>
+   963→                <Input
+   964→                  type="tel"
+   965→                  value={phoneInput}
+   966→                  onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, '').slice(0, 10))}
+   967→                  placeholder="98765 43210"
+   968→                  className="border-0 focus:ring-0 h-full rounded-none px-3"
+   969→                />
+   970→              </div>
+   971→              {phoneError && (
+   972→                <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+   973→                  <AlertCircle className="size-3.5 shrink-0" /> {phoneError}
+   974→                </p>
+   975→              )}
+   976→              <Button
+   977→                onClick={handleSendPhoneOTP}
+   978→                disabled={phoneBusy || phoneInput.length !== 10}
+   979→                className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold"
+   980→              >
+   981→                {phoneBusy ? <Loader2 className="size-4 animate-spin" /> : 'Send OTP'}
+   982→              </Button>
+   983→            </div>
+   984→          ) : (
+   985→            <div className="space-y-3.5 mt-1">
+   986→              {phoneInstantCode && (
+   987→                <div className="p-3 bg-gradient-to-br from-brand-teal/15 to-brand-deep/10 border-2 border-brand-teal/30 rounded-2xl text-center">
+   988→                  <p className="text-[10px] font-semibold text-brand-teal uppercase tracking-wider mb-1">Your verification code</p>
+   989→                  <p className="text-3xl font-bold text-brand-teal tracking-[0.35em] font-mono">{phoneInstantCode}</p>
+   990→                </div>
+   991→              )}
+   992→              <div className="flex justify-center">
+   993→                <InputOTP maxLength={6} value={phoneOtp} onChange={setPhoneOtp}>
+   994→                  <InputOTPGroup>
+   995→                    <InputOTPSlot index={0} className="rounded-lg" />
+   996→                    <InputOTPSlot index={1} className="rounded-lg" />
+   997→                    <InputOTPSlot index={2} className="rounded-lg" />
+   998→                    <InputOTPSlot index={3} className="rounded-lg" />
+   999→                    <InputOTPSlot index={4} className="rounded-lg" />
+  1000→                    <InputOTPSlot index={5} className="rounded-lg" />
+  1001→                  </InputOTPGroup>
+  1002→                </InputOTP>
+  1003→              </div>
+  1004→              {phoneError && (
+  1005→                <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+  1006→                  <AlertCircle className="size-3.5 shrink-0" /> {phoneError}
+  1007→                </p>
+  1008→              )}
+  1009→              <div className="flex gap-2">
+  1010→                <Button variant="outline" onClick={() => { setPhoneStage('input'); setPhoneOtp(''); setPhoneError(''); }} disabled={phoneBusy} className="flex-1 h-11 rounded-xl text-xs">
+  1011→                  Change number
+  1012→                </Button>
+  1013→                <Button
+  1014→                  onClick={handleVerifyPhoneOTP}
+  1015→                  disabled={phoneBusy || phoneOtp.length !== 6}
+  1016→                  className="flex-1 h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal text-white font-semibold"
+  1017→                >
+  1018→                  {phoneBusy ? <Loader2 className="size-4 animate-spin" /> : 'Verify'}
+  1019→                </Button>
+  1020→              </div>
+  1021→            </div>
+  1022→          )}
+  1023→        </DialogContent>
+  1024→      </Dialog>
+  1025→
+  1026→      {/* ---- KYC Dialog ---- */}
+  1027→      <Dialog open={kycDialogOpen} onOpenChange={(v) => { if (!kycSubmitting) setKycDialogOpen(v); }}>
+  1028→        <DialogContent className="max-w-[92vw] sm:max-w-md max-h-[88vh] overflow-y-auto">
+  1029→          <DialogHeader>
+  1030→            <DialogTitle className="text-base flex items-center gap-2">
+  1031→              <CreditCard className="size-4 text-brand-teal" /> KYC verification
+  1032→            </DialogTitle>
+  1033→            <DialogDescription className="text-xs">
+  1034→              Your details are stored securely in Supabase and used only for identity verification.
+  1035→            </DialogDescription>
+  1036→          </DialogHeader>
+  1037→
+  1038→          <div className="space-y-3.5 mt-1">
+  1039→            <div className="space-y-1.5">
+  1040→              <Label className="text-xs font-medium">Full name (as per Aadhaar) *</Label>
+  1041→              <Input value={kycForm.fullName} onChange={(e) => setKycForm((f) => ({ ...f, fullName: e.target.value }))} className="h-10 rounded-xl" placeholder="Your full legal name" />
+  1042→            </div>
+  1043→            <div className="grid grid-cols-2 gap-3">
+  1044→              <div className="space-y-1.5">
+  1045→                <Label className="text-xs font-medium">Date of birth *</Label>
+  1046→                <Input type="date" value={kycForm.dateOfBirth} onChange={(e) => setKycForm((f) => ({ ...f, dateOfBirth: e.target.value }))} className="h-10 rounded-xl" />
+  1047→              </div>
+  1048→              <div className="space-y-1.5">
+  1049→                <Label className="text-xs font-medium">City</Label>
+  1050→                <Input value={kycForm.city} onChange={(e) => setKycForm((f) => ({ ...f, city: e.target.value }))} className="h-10 rounded-xl" placeholder="Bangalore" />
+  1051→              </div>
+  1052→            </div>
+  1053→            <div className="space-y-1.5">
+  1054→              <Label className="text-xs font-medium">Current address *</Label>
+  1055→              <Textarea value={kycForm.address} onChange={(e) => setKycForm((f) => ({ ...f, address: e.target.value }))} className="min-h-[64px] rounded-xl resize-none" placeholder="House / street / area / pincode" rows={2} />
+  1056→            </div>
+  1057→            <div className="space-y-1.5">
+  1058→              <Label className="text-xs font-medium">Occupation</Label>
+  1059→              <Input value={kycForm.occupation} onChange={(e) => setKycForm((f) => ({ ...f, occupation: e.target.value }))} className="h-10 rounded-xl" placeholder="Student / Software Engineer..." />
+  1060→            </div>
+  1061→            <div className="grid grid-cols-2 gap-3">
+  1062→              <div className="space-y-1.5">
+  1063→                <Label className="text-xs font-medium">Aadhaar number *</Label>
+  1064→                <Input
+  1065→                  value={kycForm.aadhaarNumber}
+  1066→                  onChange={(e) => setKycForm((f) => ({ ...f, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) }))}
+  1067→                  className="h-10 rounded-xl tracking-wider"
+  1068→                  placeholder="12 digits"
+  1069→                  inputMode="numeric"
+  1070→                />
+  1071→              </div>
+  1072→              <div className="space-y-1.5">
+  1073→                <Label className="text-xs font-medium">PAN number *</Label>
+  1074→                <Input
+  1075→                  value={kycForm.panNumber}
+  1076→                  onChange={(e) => setKycForm((f) => ({ ...f, panNumber: e.target.value.toUpperCase().slice(0, 10) }))}
+  1077→                  className="h-10 rounded-xl tracking-wider"
+  1078→                  placeholder="ABCDE1234F"
+  1079→                />
+  1080→              </div>
+  1081→            </div>
+  1082→
+  1083→            <div className="space-y-2">
+  1084→              <Label className="text-xs font-medium">Documents (at least one required)</Label>
+  1085→              <DocUploadButton label="Aadhaar front" value={kycDocs.aadhaarFront} onClick={() => aadhaarFrontRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, aadhaarFront: null }))} />
+  1086→              <DocUploadButton label="Aadhaar back" value={kycDocs.aadhaarBack} onClick={() => aadhaarBackRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, aadhaarBack: null }))} />
+  1087→              <DocUploadButton label="PAN card" value={kycDocs.panFront} onClick={() => panFrontRef.current?.click()} onClear={() => setKycDocs((d) => ({ ...d, panFront: null }))} />
+  1088→              <input ref={aadhaarFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarFront')} />
+  1089→              <input ref={aadhaarBackRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarBack')} />
+  1090→              <input ref={panFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'panFront')} />
+  1091→              <p className="text-[10px] text-muted-foreground">JPG/PNG up to 2MB each. Documents are reviewed by the StayEg team, never shared with PG owners.</p>
+  1092→            </div>
+  1093→
+  1094→            <div className="flex items-start gap-2.5 bg-muted/50 rounded-xl p-3">
+  1095→              <Checkbox
+  1096→                id="kyc-terms"
+  1097→                checked={kycForm.termsAccepted}
+  1098→                onCheckedChange={(checked) => setKycForm((f) => ({ ...f, termsAccepted: !!checked }))}
+  1099→                className="mt-0.5"
+  1100→              />
+  1101→              <label htmlFor="kyc-terms" className="text-[11px] text-muted-foreground leading-relaxed cursor-pointer">
+  1102→                I confirm the information provided is accurate and consent to StayEg verifying it for PG booking purposes.
+  1103→              </label>
+  1104→            </div>
+  1105→
+  1106→            {kycError && (
+  1107→              <p className="text-xs text-red-500 bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex items-center gap-1.5">
+  1108→                <AlertCircle className="size-3.5 shrink-0" /> {kycError}
+  1109→              </p>
+  1110→            )}
+  1111→
+  1112→            <Button
+  1113→              onClick={handleKycSubmit}
+  1114→              disabled={kycSubmitting}
+  1115→              className="w-full h-11 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold"
+  1116→            >
+  1117→              {kycSubmitting ? (
+  1118→                <><Loader2 className="size-4 animate-spin mr-1.5" /> Submitting...</>
+  1119→              ) : (
+  1120→                <><CheckCircle2 className="size-4 mr-1.5" /> Submit KYC</>
+  1121→              )}
+  1122→            </Button>
+  1123→          </div>
+  1124→        </DialogContent>
+  1125→      </Dialog>
+  1126→
+  1127→      {/* ---- Logout Confirmation ---- */}
+  1128→      <AlertDialog open={logoutDialogOpen} onOpenChange={setLogoutDialogOpen}>
+  1129→        <AlertDialogContent>
+  1130→          <AlertDialogHeader>
+  1131→            <AlertDialogTitle className="text-base">Logout?</AlertDialogTitle>
+  1132→            <AlertDialogDescription className="text-xs">
+  1133→              You&apos;ll be signed out of your account. Your saved listings will be cleared.
+  1134→            </AlertDialogDescription>
+  1135→          </AlertDialogHeader>
+  1136→          <AlertDialogFooter>
+  1137→            <AlertDialogCancel className="h-9 text-xs rounded-lg">Cancel</AlertDialogCancel>
+  1138→            <AlertDialogAction onClick={handleLogout} className="h-9 text-xs bg-red-600 hover:bg-red-700 text-white rounded-lg">
+  1139→              Logout
+  1140→            </AlertDialogAction>
+  1141→          </AlertDialogFooter>
+  1142→        </AlertDialogContent>
+  1143→      </AlertDialog>
+  1144→    </div>
+  1145→  );
+  1146→}
+  1147→
