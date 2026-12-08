@@ -89,24 +89,31 @@ export default function TenantManagement() {
     queryKey: ['owner-pgs-tenants', ownerId],
     queryFn: async () => {
       const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
+      if (!res.ok) throw new Error('Failed to load PGs');
       return res.json();
     },
     enabled: !!ownerId,
+    retry: 2,
   });
-  const pgList: PGData[] = pgs || [];
+  // Array guard: a non-array payload (e.g. an error object) previously leaked
+  // into .find()/.filter() and hard-crashed the whole Tenants view.
+  const pgList: PGData[] = Array.isArray(pgs) ? pgs : [];
 
-  const { data: tenants, isLoading } = useQuery({
+  const { data: tenants, isLoading, isError, refetch } = useQuery({
     queryKey: ['owner-tenants', ownerId, filterPG, filterStatus],
     queryFn: async () => {
       const params = new URLSearchParams({ ownerId: ownerId! });
       if (filterPG !== 'all') params.set('pgId', filterPG);
       if (filterStatus !== 'all') params.set('status', filterStatus);
       const res = await authFetch(`/api/tenants?${params}`);
+      if (!res.ok) throw new Error('Failed to load tenants');
       return res.json();
     },
     enabled: !!ownerId,
+    retry: 2,
+    staleTime: 30_000,
   });
-  const tenantList: TenantRecord[] = tenants || [];
+  const tenantList: TenantRecord[] = Array.isArray(tenants) ? tenants : [];
 
   const filteredTenants = useMemo(() => {
     if (!searchQuery) return tenantList;
@@ -329,6 +336,14 @@ export default function TenantManagement() {
 
       {isLoading ? (
         <div className="space-y-3">{[...Array(5)].map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}</div>
+      ) : isError ? (
+        /* Visible failure state — the page must never blank out silently */
+        <Card className="border-dashed border-destructive/40"><CardContent className="p-12 text-center">
+          <Users className="size-12 text-destructive/60 mx-auto mb-4" />
+          <h3 className="text-lg font-semibold text-foreground">Couldn&apos;t load tenants</h3>
+          <p className="text-sm text-muted-foreground mt-1 mb-4">A temporary network or server issue interrupted this page.</p>
+          <Button onClick={() => refetch()} className="bg-gradient-to-r from-brand-deep to-brand-teal text-white">Try Again</Button>
+        </CardContent></Card>
       ) : filteredTenants.length === 0 ? (
         <Card className="border-dashed"><CardContent className="p-12 text-center">
           <Users className="size-12 text-muted-foreground mx-auto mb-4" />

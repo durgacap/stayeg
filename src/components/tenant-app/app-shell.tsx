@@ -90,8 +90,14 @@ export default function AppShell({ children, viewKey }: AppShellProps) {
               </div>
             </div>
 
-            {/* ── Page Content with Transition ── */}
-            <main className="flex-1 overflow-y-auto overflow-x-clip overscroll-y-contain">
+            {/* ── Page Content with Transition ──
+                NOTE: deliberately NOT a scroll container. An overflow-y-auto +
+                overscroll-y-contain element that never overflows (this main
+                grows with its content) blocks touch scroll-chaining to the
+                document on mobile browsers — the whole tenant app became
+                unscrollable after login. Plain flow + body scroll is the
+                same proven architecture the owner/public layout uses. */}
+            <main className="flex-1 min-w-0">
               {viewKey ? (
                 <PageTransition viewKey={viewKey}>
                   <div className="min-h-full">
