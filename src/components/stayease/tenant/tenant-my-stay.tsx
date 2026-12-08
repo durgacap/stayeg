@@ -62,6 +62,15 @@ interface StayPayment {
   method?: string;
 }
 
+interface MenuEntry { dayOfWeek: number; mealType: string; items: string }
+interface ResidentOps {
+  wifiName?: string; wifiPassword?: string; wifiNotes?: string; houseRules?: string;
+  noticePeriodDays?: number; checkInTime?: string; checkOutTime?: string; rentDueDay?: number;
+}
+
+const MEAL_LABELS: Record<string, string> = { BREAKFAST: 'Breakfast', LUNCH: 'Lunch', SNACKS: 'Snacks', DINNER: 'Dinner' };
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 // ---------------------------------------------------------------------------
 // Status presentation helpers
 // ---------------------------------------------------------------------------
@@ -100,6 +109,11 @@ export default function TenantMyStay() {
   const [payMethod, setPayMethod] = useState<'UPI' | 'CASH' | 'BANK_TRANSFER' | 'CARD'>('UPI');
   const [paySubmitting, setPaySubmitting] = useState(false);
 
+  // ── Resident extras: weekly menu + WiFi / house rules from the PG owner ──
+  const [menuEntries, setMenuEntries] = useState<MenuEntry[]>([]);
+  const [residentOps, setResidentOps] = useState<ResidentOps | null>(null);
+  const [showWifi, setShowWifi] = useState(false);
+
   // Load the tenant's bookings (all statuses) + payments for the current stay
   const load = useCallback(async () => {
     if (!currentUser?.id) {
@@ -119,6 +133,25 @@ export default function TenantMyStay() {
         setPayments(Array.isArray(allPayments) ? allPayments : []);
       } else {
         setPayments([]);
+      }
+
+      // Resident extras (menu + property info) — non-fatal if unavailable
+      if (active && ['ACTIVE', 'CONFIRMED'].includes(active.status)) {
+        try {
+          const mres = await authFetch('/api/owner/menu?tenantView=1');
+          if (mres.ok) {
+            const mdata = await mres.json();
+            setMenuEntries(Array.isArray(mdata?.entries) ? mdata.entries : []);
+          }
+          const ores = await authFetch('/api/owner/ops-settings?tenantView=1');
+          if (ores.ok) {
+            const odata = await ores.json();
+            setResidentOps(odata?.settings || null);
+          }
+        } catch { /* extras are optional */ }
+      } else {
+        setMenuEntries([]);
+        setResidentOps(null);
       }
     } catch {
       setBookings([]);
@@ -443,6 +476,87 @@ export default function TenantMyStay() {
               </CardContent>
             </Card>
           </motion.div>
+
+          {/* ---- WiFi & Property Info ---- */}
+          {residentOps && (residentOps.wifiName || residentOps.checkInTime) && (
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }}>
+              <Card className="border-border/50 shadow-sm">
+                <CardContent className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                      <Wifi className="size-4 text-brand-teal" /> Property Info
+                    </h3>
+                    {residentOps.wifiName && (
+                      <button
+                        onClick={() => setShowWifi((v) => !v)}
+                        className="text-[11px] font-medium text-brand-teal hover:underline"
+                      >
+                        {showWifi ? 'Hide WiFi password' : 'Show WiFi password'}
+                      </button>
+                    )}
+                  </div>
+                  {residentOps.wifiName && (
+                    <div className="p-3 rounded-xl bg-muted/50 space-y-1">
+                      <p className="text-xs"><span className="text-muted-foreground">Network:</span> <span className="font-semibold">{residentOps.wifiName}</span></p>
+                      {showWifi && residentOps.wifiPassword && (
+                        <p className="text-xs"><span className="text-muted-foreground">Password:</span> <span className="font-mono font-semibold">{residentOps.wifiPassword}</span></p>
+                      )}
+                      {residentOps.wifiNotes && <p className="text-[11px] text-muted-foreground">{residentOps.wifiNotes}</p>}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-muted-foreground"><Clock className="size-3.5" /> Check-in: <span className="font-medium text-foreground">{residentOps.checkInTime || '—'}</span></div>
+                    <div className="flex items-center gap-1.5 text-muted-foreground"><DoorOpen className="size-3.5" /> Check-out: <span className="font-medium text-foreground">{residentOps.checkOutTime || '—'}</span></div>
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          )}
+
+          {/* ---- Weekly Menu ---- */}
+          {menuEntries.length > 0 && (
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
+              <Card className="border-border/50 shadow-sm">
+                <CardContent className="p-4">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5 mb-2.5">
+                    <UtensilsCrossed className="size-4 text-brand-teal" /> Today&apos;s Menu
+                    <span className="text-[10px] font-medium text-muted-foreground">({DAY_LABELS[new Date().getDay()]})</span>
+                  </h3>
+                  <div className="space-y-2">
+                    {(['BREAKFAST', 'LUNCH', 'SNACKS', 'DINNER'] as const).map((meal) => {
+                      const today = menuEntries.find((e) => e.dayOfWeek === new Date().getDay() && e.mealType === meal);
+                      return (
+                        <div key={meal} className="flex items-start gap-2 p-2 rounded-lg bg-muted/40">
+                          <span className="text-[10px] font-bold text-brand-teal uppercase tracking-wide w-16 shrink-0 pt-0.5">{MEAL_LABELS[meal]}</span>
+                          <span className="text-xs text-foreground">{today?.items || 'Not planned'}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <Accordion type="single" collapsible className="mt-2">
+                    <AccordionItem value="full-week" className="border-0">
+                      <AccordionTrigger className="text-xs font-medium text-brand-teal py-2 hover:no-underline">
+                        Full week menu
+                      </AccordionTrigger>
+                      <AccordionContent className="space-y-1.5">
+                        {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+                          <div key={day} className="p-2 rounded-lg border border-border/40">
+                            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">{DAY_LABELS[day]}</p>
+                            <p className="text-[11px] text-foreground leading-relaxed">
+                              {(['BREAKFAST', 'LUNCH', 'SNACKS', 'DINNER'] as const).map((meal) => {
+                                const entry = menuEntries.find((e) => e.dayOfWeek === day && e.mealType === meal);
+                                return entry?.items ? `${MEAL_LABELS[meal]}: ${entry.items}` : null;
+                              }).filter(Boolean).join(' · ') || 'Menu not planned'}
+                            </p>
+                          </div>
+                        ))}
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                </CardContent>
+              </Card>
+            </motion.div>
+          )}
         </>
       ) : (
         /* All bookings are past — no active stay */
@@ -509,12 +623,27 @@ export default function TenantMyStay() {
                     </div>
                   </AccordionTrigger>
                   <AccordionContent className="pt-2 space-y-2.5">
+                    {/* Owner-configured house rules (PG Settings) come first */}
+                    {residentOps?.houseRules?.trim()
+                      ? residentOps.houseRules.split('\n').filter((l) => l.trim()).map((rule, i) => (
+                          <div key={`owner-${i}`} className="pl-6 flex items-start gap-2">
+                            <span className="size-1.5 rounded-full bg-brand-teal mt-1.5 shrink-0" />
+                            <p className="text-xs text-foreground leading-relaxed">{rule.trim()}</p>
+                          </div>
+                        ))
+                      : null}
                     {HOUSE_RULES.map((rule, i) => (
                       <div key={i} className="pl-6">
                         <p className="text-xs font-semibold text-foreground">{rule.title}</p>
                         <p className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{rule.detail}</p>
                       </div>
                     ))}
+                    {residentOps?.noticePeriodDays ? (
+                      <div className="pl-6">
+                        <p className="text-xs font-semibold text-foreground">Notice Period</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{residentOps.noticePeriodDays} days advance notice for check-out at this PG.</p>
+                      </div>
+                    ) : null}
                   </AccordionContent>
                 </AccordionItem>
               </Accordion>

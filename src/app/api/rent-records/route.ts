@@ -1,8 +1,11 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
+import { rentMonthOf } from '@/lib/rent';
 
 // GET /api/rent-records?tenantId=...&pgId=...&ownerId=...&month=...&status=...
+// Enriched contract: month (derived from due/paid/created), tenant {id,name,phone},
+// pg {id,name}, room {roomCode}, bed {bedNumber} — everything the Rent UI renders.
 export async function GET(request: NextRequest) {
   try {
     const authResult = await requireSession(request);
@@ -12,7 +15,7 @@ export async function GET(request: NextRequest) {
     let tenantId = searchParams.get('tenantId');
     const pgId = searchParams.get('pgId');
     const ownerId = searchParams.get('ownerId');
-    const month = searchParams.get('month');
+    const month = /^\d{4}-\d{2}$/.test(String(searchParams.get('month'))) ? String(searchParams.get('month')) : null;
     const status = searchParams.get('status');
 
     // TENANT can only view their own rent records
@@ -20,8 +23,23 @@ export async function GET(request: NextRequest) {
       tenantId = authResult.user.id;
     }
 
+    // OWNER can only view records in their own PGs
+    if (authResult.user.role === 'OWNER' && ownerId && ownerId !== authResult.user.id) {
+      return NextResponse.json({ error: 'Forbidden: can only view rent records for your own PGs' }, { status: 403 });
+    }
+
     if (!tenantId && !pgId && !ownerId) {
       return NextResponse.json({ error: 'tenantId, pgId, or ownerId required' }, { status: 400 });
+    }
+
+    // Resolve PG scope
+    let pgIds: string[] | null = null;
+    if (pgId) {
+      pgIds = [pgId];
+    } else if (ownerId && !tenantId) {
+      const { data: pgs } = await supabase.from('pgs').select('id').eq('owner_id', ownerId);
+      pgIds = (pgs ?? []).map((p: { id: string }) => p.id);
+      if (!pgIds || pgIds.length === 0) return NextResponse.json([]);
     }
 
     // Rent records are tracked via the payments table (type='RENT')
@@ -29,34 +47,12 @@ export async function GET(request: NextRequest) {
       .from('payments')
       .select('*, user:users(id,name,phone), pg:pgs(id,name)')
       .eq('type', 'RENT')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(500);
 
     if (tenantId) query = query.eq('user_id', tenantId);
-    if (pgId) query = query.eq('pg_id', pgId);
+    if (pgIds && pgIds.length > 0) query = query.in('pg_id', pgIds);
     if (status) query = query.eq('status', status);
-
-    // If ownerId, filter by PGs owned by this owner
-    if (ownerId && !tenantId && !pgId) {
-      const { data: pgs } = await supabase
-        .from('pgs')
-        .select('id')
-        .eq('owner_id', ownerId);
-      const pgIds = (pgs ?? []).map((p: { id: string }) => p.id);
-      if (pgIds.length > 0) {
-        query = query.in('pg_id', pgIds);
-      } else {
-        return NextResponse.json([]);
-      }
-    }
-
-    // Month filter: filter by created_at prefix (YYYY-MM)
-    // Since payments don't have a month column, use created_at
-    if (month) {
-      const [year, mon] = month.split('-').map(Number);
-      const nextMonth = mon === 12 ? new Date(year + 1, 0, 1) : new Date(year, mon, 1);
-      query = query.gte('created_at', `${month}-01T00:00:00.000Z`)
-               .lt('created_at', nextMonth.toISOString());
-    }
 
     const { data: records, error } = await query;
     if (error) {
@@ -64,7 +60,63 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch rent records' }, { status: 500 });
     }
 
-    return NextResponse.json(records || []);
+    let rows = (records ?? []) as Record<string, any>[];
+
+    // Month is derived (due_date → paid_date → created_at); filter in JS
+    if (month) rows = rows.filter((r) => rentMonthOf(r) === month);
+
+    // Enrich with room/bed via the tenant's booking in that PG
+    const userIds = Array.from(new Set(rows.map((r) => r.user_id).filter(Boolean)));
+    const rowPgIds = Array.from(new Set(rows.map((r) => r.pg_id).filter(Boolean)));
+    const bookingByKey = new Map<string, Record<string, unknown>>();
+    if (userIds.length > 0 && rowPgIds.length > 0) {
+      const { data: bookings } = await supabase
+        .from('bookings')
+        .select(`
+          id, user_id, pg_id, bed_id,
+          bed:beds(id, bed_number, room_id, room:rooms(id, room_code))
+        `)
+        .in('user_id', userIds)
+        .in('pg_id', rowPgIds)
+        .in('status', ['ACTIVE', 'CONFIRMED'])
+        .order('created_at', { ascending: false });
+      for (const b of (bookings ?? []) as Record<string, any>[]) {
+        const key = `${b.user_id}|${b.pg_id}`;
+        if (!bookingByKey.has(key)) bookingByKey.set(key, b); // most recent booking wins
+      }
+    }
+
+    const enriched = rows.map((r) => {
+      const b = bookingByKey.get(`${r.user_id}|${r.pg_id}`);
+      const bed = (b?.bed as Record<string, unknown> | null) || null;
+      const room = (bed?.room as Record<string, unknown> | null) || null;
+      const user = (r.user as Record<string, unknown> | null) || {};
+      const pg = (r.pg as Record<string, unknown> | null) || {};
+      const normalizedStatus = r.status === 'COMPLETED' ? 'PAID' : r.status;
+      return {
+        id: r.id,
+        userId: r.user_id,
+        pgId: r.pg_id,
+        amount: Number(r.amount) || 0,
+        status: normalizedStatus,
+        method: r.method,
+        notes: r.notes,
+        month: rentMonthOf(r),
+        dueDate: r.due_date,
+        paidDate: r.paid_date,
+        createdAt: r.created_at,
+        tenant: {
+          id: r.user_id,
+          name: user.name || 'Unknown',
+          phone: user.phone || '',
+          pg: { id: pg.id || r.pg_id, name: pg.name || '' },
+          room: room ? { roomCode: room.room_code } : null,
+          bed: bed ? { bedNumber: bed.bed_number } : null,
+        },
+      };
+    });
+
+    return NextResponse.json(enriched);
   } catch (error) {
     console.error('GET /api/rent-records error:', error);
     return NextResponse.json({ error: 'Failed to fetch rent records' }, { status: 500 });
@@ -78,7 +130,7 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { userId, pgId, month, amount, status, method, notes } = body;
+    const { userId, pgId, month, amount, status, method, notes, dueDay } = body;
 
     // TENANT can only create rent records for themselves
     const recordUserId = authResult.user.role === 'TENANT' ? authResult.user.id : userId;
@@ -89,16 +141,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'userId, pgId, and amount required' }, { status: 400 });
     }
 
+    // Ownership guard for owners creating records in their PGs
+    if (authResult.user.role === 'OWNER') {
+      const { data: pg } = await supabase.from('pgs').select('owner_id').eq('id', pgId).single();
+      if (!pg || (pg as { owner_id?: string }).owner_id !== authResult.user.id) {
+        return NextResponse.json({ error: 'Forbidden: PG does not belong to you' }, { status: 403 });
+      }
+    }
+
+    // due_date carries the month: <month>-<dueDay>
+    let dueDateIso: string | null = null;
+    const targetMonth = /^\d{4}-\d{2}$/.test(String(month)) ? String(month) : new Date().toISOString().slice(0, 7);
+    const day = Number(dueDay) > 0 && Number(dueDay) <= 28 ? Number(dueDay) : 5;
+    const [year, mon] = targetMonth.split('-').map(Number);
+    dueDateIso = new Date(Date.UTC(year, mon - 1, day)).toISOString();
+
     const { data: record, error } = await supabase
       .from('payments')
       .insert({
         user_id: recordUserId,
         pg_id: pgId,
-        amount,
+        amount: Math.max(0, Number(amount) || 0),
         type: 'RENT',
         status: recordStatus,
         method: method || null,
         notes: notes || null,
+        due_date: dueDateIso,
         paid_date: recordStatus === 'PAID' || recordStatus === 'COMPLETED' ? new Date().toISOString() : null,
       })
       .select()
@@ -157,6 +225,23 @@ export async function PUT(request: NextRequest) {
       }
 
       return NextResponse.json(record);
+    }
+
+    // Owners must own the PG the record belongs to
+    if (authResult.user.role === 'OWNER') {
+      const { data: existing } = await supabase
+        .from('payments')
+        .select('pg_id, pg:pgs(owner_id)')
+        .eq('id', id)
+        .single();
+      const recPgOwner = ((existing as unknown as { pg?: { owner_id?: string } } | null)?.pg?.owner_id) ||
+        ((existing as unknown as { pg_id?: string } | null)?.pg_id ?? null);
+      let ownerOk = recPgOwner === authResult.user.id;
+      if (!ownerOk && recPgOwner) {
+        const { data: pg } = await supabase.from('pgs').select('owner_id').eq('id', recPgOwner).single();
+        ownerOk = Boolean(pg && (pg as { owner_id?: string }).owner_id === authResult.user.id);
+      }
+      if (!ownerOk) return NextResponse.json({ error: 'Forbidden: record is not in your PG' }, { status: 403 });
     }
 
     const updateData: Record<string, unknown> = {};

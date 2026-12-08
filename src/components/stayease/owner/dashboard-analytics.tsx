@@ -702,7 +702,7 @@ export default function OwnerDashboard() {
                       <div className="text-right shrink-0">
                         <p className="text-sm font-bold text-foreground">{formatCurrency(r.amount)}</p>
                         <Badge className={`${r.status === 'OVERDUE' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'} text-[10px] px-1.5 py-0`}>
-                          {r.status === 'OVERDUE' ? 'Overdue' : 'Due Today'}
+                          {r.status === 'OVERDUE' ? 'Overdue' : 'Due Soon'}
                         </Badge>
                       </div>
                       {r.phone && (

@@ -432,6 +432,38 @@ export default function TenantProfile() {
       reader.readAsDataURL(file);
     });
 
+  // AI auto-read: extracting details from the uploaded document photo
+  const [ocrReading, setOcrReading] = useState<'AADHAAR' | 'PAN' | null>(null);
+
+  const autoReadDoc = async (dataUrl: string, docType: 'AADHAAR' | 'PAN') => {
+    setOcrReading(docType);
+    try {
+      const res = await fetch('/api/kyc/ocr', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('stayeg-jwt-token') || ''}`,
+        },
+        body: JSON.stringify({ imageDataUrl: dataUrl, docType }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && data.fields) {
+        const f = data.fields;
+        setKycForm((prev) => ({
+          ...prev,
+          fullName: prev.fullName || f.fullName || prev.fullName,
+          dateOfBirth: prev.dateOfBirth || f.dateOfBirth || prev.dateOfBirth,
+          address: prev.address || f.address || prev.address,
+          aadhaarNumber: docType === 'AADHAAR' && f.idNumber ? String(f.idNumber).replace(/\D/g, '').slice(0, 12) || prev.aadhaarNumber : prev.aadhaarNumber,
+          panNumber: docType === 'PAN' && f.panNumber ? String(f.panNumber).toUpperCase().slice(0, 10) || prev.panNumber : prev.panNumber,
+        }));
+        toast.success('Details auto-filled from your document — please review and correct if needed');
+      }
+      // Failures are silent — manual entry still works
+    } catch { /* non-fatal */ }
+    setOcrReading(null);
+  };
+
   const handleDocSelect = async (
     e: React.ChangeEvent<HTMLInputElement>,
     key: 'aadhaarFront' | 'aadhaarBack' | 'panFront'
@@ -445,6 +477,9 @@ export default function TenantProfile() {
     try {
       const dataUrl = await readFileAsDataUrl(file);
       setKycDocs((prev) => ({ ...prev, [key]: dataUrl }));
+      // AI auto-read the primary document faces
+      if (key === 'aadhaarFront') await autoReadDoc(dataUrl, 'AADHAAR');
+      else if (key === 'panFront') await autoReadDoc(dataUrl, 'PAN');
     } catch {
       toast.error('Could not read the image');
     }
@@ -1089,7 +1124,13 @@ export default function TenantProfile() {
               <input ref={aadhaarFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarFront')} />
               <input ref={aadhaarBackRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'aadhaarBack')} />
               <input ref={panFrontRef} type="file" accept="image/*" hidden onChange={(e) => handleDocSelect(e, 'panFront')} />
-              <p className="text-[10px] text-muted-foreground">JPG/PNG up to 2MB each. Documents are reviewed by the StayEg team, never shared with PG owners.</p>
+              {ocrReading && (
+                <p className="text-[11px] font-medium text-brand-teal bg-brand-teal/5 border border-brand-teal/20 rounded-lg px-3 py-2 flex items-center gap-2">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  AI is reading your {ocrReading === 'AADHAAR' ? 'Aadhaar' : 'PAN'} photo and filling the details...
+                </p>
+              )}
+              <p className="text-[10px] text-muted-foreground">JPG/PNG up to 2MB each. Upload the Aadhaar front or PAN photo and StayEg AI auto-fills name, ID numbers and address. Documents are reviewed by the StayEg team, never shared with PG owners.</p>
             </div>
 
             <div className="flex items-start gap-2.5 bg-muted/50 rounded-xl p-3">

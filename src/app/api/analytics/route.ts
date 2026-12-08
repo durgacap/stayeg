@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSessionWithRole } from '@/lib/api-auth';
+import { opsList, getPgOpsSettings } from '@/lib/pg-ops';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -206,11 +207,29 @@ export async function GET(request: NextRequest) {
     }[] = [];
 
     if (pgIds.length > 0) {
-      const DUE_DAY = 5;
       const today = now.getDate();
 
-      // Only include when rent is approaching or past due
-      if (today >= DUE_DAY - 3) {
+      // Per-PG default due day (owner-configurable) + per-tenant overrides
+      const opsByPg = new Map<string, number>();
+      const rentConfigs = await opsList('TENANT_RENT_CONFIG', { ownerId: effectiveOwnerId, limit: 1000 });
+      const overrideByBooking = new Map(rentConfigs.map((o) => [o.entity_id, o.details]));
+      const dueDayForPg = async (pgId: string): Promise<number> => {
+        if (!opsByPg.has(pgId)) {
+          const s = await getPgOpsSettings(pgId);
+          opsByPg.set(pgId, s.rentDueDay);
+        }
+        return opsByPg.get(pgId)!;
+      };
+
+      // Only include when rent is approaching or past due (min due day across PGs)
+      const minDueDayForWindow = async () => {
+        let min = 31;
+        for (const pid of pgIds) min = Math.min(min, await dueDayForPg(pid));
+        return min;
+      };
+      const windowDay = await minDueDayForWindow();
+
+      if (today >= windowDay - 3) {
         // Fetch active bookings with user, bed (room), and pg info via Supabase joins
         const activeBookingsRes = await supabase
           .from('bookings')
@@ -244,9 +263,6 @@ export async function GET(request: NextRequest) {
               )
           );
 
-          const dueDate = new Date(now.getFullYear(), now.getMonth(), DUE_DAY);
-          const dueDateStr = dueDate.toISOString();
-
           for (const booking of activeBookings) {
             // Skip if already paid this month
             const bookingKey = booking.id || `${booking.user_id}:${booking.pg_id}`;
@@ -259,12 +275,19 @@ export async function GET(request: NextRequest) {
             const pg = (booking.pgs as any) || {};
             const room = bed.rooms || {};
 
+            // Per-tenant due day: booking override → PG default
+            const cfg = overrideByBooking.get(booking.id) || {};
+            const dueDay = Number(cfg.rentDueDay) > 0 ? Number(cfg.rentDueDay) : await dueDayForPg(booking.pg_id);
+
             let status: string;
-            if (today > DUE_DAY) {
+            if (today > dueDay) {
               status = 'OVERDUE';
             } else {
               status = 'DUE_SOON';
             }
+
+            const dueDate = new Date(now.getFullYear(), now.getMonth(), dueDay);
+            const dueDateStr = dueDate.toISOString();
 
             rentDue.push({
               tenantName: user.name || 'Unknown',
@@ -274,7 +297,7 @@ export async function GET(request: NextRequest) {
               bedLabel: `Bed ${bed.bed_number || ''}`,
               amount: bed.price || 0,
               dueDate: dueDateStr,
-              dueDay: DUE_DAY,
+              dueDay,
               status,
             });
           }

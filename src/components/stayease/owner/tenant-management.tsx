@@ -6,9 +6,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, Users, Phone, BedDouble, Plus, Trash2, X, Check,
   Loader2, MessageSquare, ArrowRightLeft, StickyNote, Filter, UserPlus,
-  ChevronDown, ChevronUp, Mail, CalendarDays,
+  ChevronDown, ChevronUp, Mail, CalendarDays, ShieldCheck, ShieldAlert,
+  ShieldQuestion, IndianRupee, BadgeCheck, Clock,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -38,30 +39,60 @@ const formatCurrency = (amount: number) =>
 const formatDate = (date: string) =>
   new Date(date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
+// Flat contract returned by GET /api/tenants
 interface TenantRecord {
   id: string;
-  ownerId: string;
+  bookingId: string;
+  booking_id: string;
   pgId: string;
-  roomId: string;
-  bedId: string;
-  name: string;
-  phone: string;
-  email?: string;
-  aadhaar?: string;
-  gender?: string;
+  pgName?: string;
+  roomId?: string;
+  roomCode?: string;
+  roomType?: string;
+  floor?: number;
+  bedId?: string;
+  bedNumber?: number;
   rentAmount?: number;
+  rentOverridden?: boolean;
   rentDueDay: number;
+  name?: string;
+  email?: string;
+  phone?: string;
+  avatar?: string;
+  gender?: string;
+  checkInDate?: string;
+  joinedAt?: string;
   status: string;
+  advancePaid?: number;
+  kycStatus: string;
+  hasAadhaar?: boolean;
   notes?: string;
-  joinedAt: string;
-  createdAt: string;
-  pg?: { id: string; name: string };
-  room?: { id: string; roomCode: string; roomType: string; floor: number };
-  bed?: { id: string; bedNumber: number; status: string };
+  currentMonthRentStatus?: string;
   rentRecords?: { id: string; month: string; amount: number; status: string; paidDate?: string; method?: string }[];
 }
 
 interface PGData { id: string; name: string; rooms?: { id: string; roomCode: string; roomType: string; floor?: number; beds?: { id: string; bedNumber: number; status: string }[] }[] }
+
+interface KycDetail {
+  userId: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+  status: string;
+  idNumberMasked?: string | null;
+  panMasked?: string | null;
+  documentType?: string | null;
+  occupation?: string | null;
+  permanentAddress?: string | null;
+  guardianName?: string | null;
+  documents?: { aadhaarFront?: boolean; aadhaarBack?: boolean; selfie?: boolean };
+  updatedAt?: string | null;
+}
+
+const emptyForm = {
+  name: '', phone: '', email: '', gender: '', aadhaar: '',
+  rentAmount: '', rentDueDay: '5', pgId: '', roomId: '', bedId: '', notes: '',
+};
 
 export default function TenantManagement() {
   const { showToast, currentUser } = useAppStore();
@@ -75,12 +106,14 @@ export default function TenantManagement() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [rentOpen, setRentOpen] = useState(false);
+  const [kycOpen, setKycOpen] = useState(false);
   const [tenantNote, setTenantNote] = useState('');
+  const [rentForm, setRentForm] = useState({ rentAmount: '', rentDueDay: '5' });
+  const [kycDetail, setKycDetail] = useState<KycDetail | null>(null);
+  const [kycLoading, setKycLoading] = useState(false);
 
-  const [form, setForm] = useState({
-    name: '', phone: '', email: '', gender: '', aadhaar: '',
-    rentAmount: '', rentDueDay: '5', pgId: '', roomId: '', bedId: '', notes: '',
-  });
+  const [form, setForm] = useState(emptyForm);
   const [moveTarget, setMoveTarget] = useState({ roomId: '', bedId: '' });
 
   const ownerId = currentUser?.id;
@@ -104,7 +137,10 @@ export default function TenantManagement() {
     queryFn: async () => {
       const params = new URLSearchParams({ ownerId: ownerId! });
       if (filterPG !== 'all') params.set('pgId', filterPG);
-      if (filterStatus !== 'all') params.set('status', filterStatus);
+      // 'ALL' returns ACTIVE + CONFIRMED + PENDING; KYC filter is client-side
+      if (filterStatus === 'active') params.set('status', 'ACTIVE');
+      else if (filterStatus === 'approvals') params.set('status', 'PENDING');
+      else params.set('status', 'ALL');
       const res = await authFetch(`/api/tenants?${params}`);
       if (!res.ok) throw new Error('Failed to load tenants');
       return res.json();
@@ -116,17 +152,27 @@ export default function TenantManagement() {
   const tenantList: TenantRecord[] = Array.isArray(tenants) ? tenants : [];
 
   const filteredTenants = useMemo(() => {
-    if (!searchQuery) return tenantList;
+    let list = tenantList;
+    if (filterStatus === 'kyc') list = list.filter(t => t.kycStatus !== 'VERIFIED');
+    if (!searchQuery) return list;
     const q = searchQuery.toLowerCase();
-    return tenantList.filter((t: TenantRecord) =>
-      t.name.toLowerCase().includes(q) || t.phone.includes(q) || (t.email || '').toLowerCase().includes(q)
+    return list.filter((t: TenantRecord) =>
+      (t.name || '').toLowerCase().includes(q) || (t.phone || '').includes(q) || (t.email || '').toLowerCase().includes(q)
     );
-  }, [tenantList, searchQuery]);
+  }, [tenantList, searchQuery, filterStatus]);
+
+  const pendingCount = useMemo(() => tenantList.filter(t => t.status === 'PENDING').length, [tenantList]);
+  const kycPendingCount = useMemo(() => tenantList.filter(t => t.kycStatus !== 'VERIFIED').length, [tenantList]);
 
   const selectedPG = pgList.find(p => p.id === form.pgId);
   const roomsInPG = selectedPG?.rooms || [];
   const selectedRoom = roomsInPG.find(r => r.id === form.roomId);
   const bedsInRoom = selectedRoom?.beds?.filter(b => b.status === 'AVAILABLE') || [];
+
+  const invalidateTenants = () => {
+    queryClient.invalidateQueries({ queryKey: ['owner-tenants'] });
+    queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
+  };
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof form) => {
@@ -172,33 +218,55 @@ export default function TenantManagement() {
 
       if (!userId) throw new Error('Could not determine tenant user. Please provide a name and phone.');
 
-      // Step 3: Create the booking with the real userId
-      const body: Record<string, unknown> = {
-        userId,
-        pgId: data.pgId,
-        bedId: data.bedId,
-        checkInDate: new Date().toISOString(),
-        advancePaid: 0,
-        ownerId,
-      };
-      if (data.notes?.trim()) body.notes = data.notes.trim();
-
-      const res = await authFetch('/api/tenants', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      // Step 3: Create the booking with rent config + notes + Aadhaar
+      const res = await authFetch('/api/tenants', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          pgId: data.pgId,
+          bedId: data.bedId,
+          checkInDate: new Date().toISOString(),
+          advancePaid: 0,
+          rentAmount: data.rentAmount ? Number(data.rentAmount) : undefined,
+          rentDueDay: data.rentDueDay ? Number(data.rentDueDay) : undefined,
+          aadhaar: data.aadhaar?.trim() || undefined,
+          notes: data.notes?.trim() || undefined,
+        }),
+      });
       if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'Failed to add tenant'); }
       return res.json();
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['owner-tenants'] }); queryClient.invalidateQueries({ queryKey: ['owner-analytics'] }); toast.success('Tenant added successfully!'); setAddOpen(false); resetForm(); },
+    onSuccess: () => { invalidateTenants(); toast.success('Tenant added successfully!'); setAddOpen(false); resetForm(); },
     onError: (e) => toast.error(e.message),
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const res = await authFetch(`/api/tenants?bookingId=${id}`, { method: 'DELETE' });
+    mutationFn: async (bookingId: string) => {
+      const res = await authFetch(`/api/tenants?bookingId=${bookingId}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to remove tenant');
       return res.json();
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['owner-tenants'] }); queryClient.invalidateQueries({ queryKey: ['owner-analytics'] }); toast.success('Tenant removed'); setDeleteOpen(false); setSelectedTenant(null); },
+    onSuccess: () => { invalidateTenants(); toast.success('Tenant removed'); setDeleteOpen(false); setSelectedTenant(null); },
     onError: () => toast.error('Failed to remove tenant'),
+  });
+
+  // Approve / reject onboarding requests
+  const approvalMutation = useMutation({
+    mutationFn: async ({ bookingId, approve }: { bookingId: string; approve: boolean }) => {
+      const res = await authFetch('/api/tenants', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId, status: approve ? 'ACTIVE' : 'CANCELLED' }),
+      });
+      if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'Failed to update'); }
+      return res.json();
+    },
+    onSuccess: (_d, vars) => {
+      invalidateTenants();
+      toast.success(vars.approve ? 'Tenant approved — they can now use all tenant features' : 'Request declined and bed released');
+    },
+    onError: (e) => toast.error(e.message),
   });
 
   const moveMutation = useMutation({
@@ -207,7 +275,7 @@ export default function TenantManagement() {
       if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'Failed to move'); }
       return res.json();
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['owner-tenants'] }); toast.success('Tenant moved!'); setMoveOpen(false); setSelectedTenant(null); },
+    onSuccess: () => { invalidateTenants(); toast.success('Tenant moved!'); setMoveOpen(false); setSelectedTenant(null); },
     onError: (e) => toast.error(e.message),
   });
 
@@ -217,33 +285,63 @@ export default function TenantManagement() {
       if (!res.ok) throw new Error('Failed to update notes');
       return res.json();
     },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['owner-tenants'] }); toast.success('Notes saved!'); setNoteOpen(false); },
+    onSuccess: () => { invalidateTenants(); toast.success('Notes saved!'); setNoteOpen(false); },
     onError: () => toast.error('Failed to save notes'),
   });
 
-  const resetForm = () => setForm({ name: '', phone: '', email: '', gender: '', aadhaar: '', rentAmount: '', rentDueDay: '5', pgId: '', roomId: '', bedId: '', notes: '' });
+  const rentMutation = useMutation({
+    mutationFn: async ({ bookingId, rentAmount, rentDueDay }: { bookingId: string; rentAmount: number; rentDueDay: number }) => {
+      const res = await authFetch('/api/tenants', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingId, rentAmount, rentDueDay }) });
+      if (!res.ok) throw new Error('Failed to update rent');
+      return res.json();
+    },
+    onSuccess: () => { invalidateTenants(); toast.success('Rent details saved!'); setRentOpen(false); setSelectedTenant(null); },
+    onError: () => toast.error('Failed to save rent details'),
+  });
+
+  const resetForm = () => setForm(emptyForm);
   const openMoveDialog = (t: TenantRecord) => { setSelectedTenant(t); setMoveTarget({ roomId: '', bedId: '' }); setMoveOpen(true); };
   const openNoteDialog = (t: TenantRecord) => { setSelectedTenant(t); setTenantNote(t.notes || ''); setNoteOpen(true); };
+  const openRentDialog = (t: TenantRecord) => { setSelectedTenant(t); setRentForm({ rentAmount: t.rentAmount != null ? String(t.rentAmount) : '', rentDueDay: String(t.rentDueDay || 5) }); setRentOpen(true); };
+
+  const openKycDialog = async (t: TenantRecord) => {
+    setKycOpen(true); setKycLoading(true); setKycDetail(null);
+    try {
+      const res = await authFetch(`/api/owner/tenant-kyc?userId=${t.id}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load KYC');
+      setKycDetail(data.kyc);
+    } catch {
+      toast.error('Could not load KYC details');
+      setKycOpen(false);
+    } finally {
+      setKycLoading(false);
+    }
+  };
 
   const movePG = pgList.find(p => p.id === selectedTenant?.pgId);
   const moveRooms = movePG?.rooms || [];
   const moveSelectedRoom = moveRooms.find(r => r.id === moveTarget.roomId);
   const moveBeds = moveSelectedRoom?.beds?.filter(b => b.status === 'AVAILABLE' || b.id === selectedTenant?.bedId) || [];
 
-  const getRentStatus = (tenant: TenantRecord) => {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    const record = tenant.rentRecords?.find(r => r.month === currentMonth);
-    if (!record) return 'NO_RECORD';
-    return record.status;
-  };
-
   const statusBadge = (status: string) => {
-    switch (status) { case 'ACTIVE': return BADGE.green; case 'INACTIVE': return BADGE.yellow; case 'EVICTED': return BADGE.red; default: return 'bg-gray-100 text-gray-700'; }
+    switch (status) { case 'ACTIVE': return BADGE.green; case 'PENDING': return BADGE.yellow; case 'CONFIRMED': return BADGE.yellow; case 'COMPLETED': return 'bg-teal-100 text-teal-700'; case 'CANCELLED': return 'bg-gray-100 text-gray-600'; case 'EVICTED': return BADGE.red; default: return 'bg-gray-100 text-gray-700'; }
   };
 
   const rentStatusBadge = (status: string) => {
     switch (status) { case 'PAID': return BADGE.green; case 'PENDING': return BADGE.yellow; case 'OVERDUE': return BADGE.red; default: return 'bg-gray-100 text-gray-700'; }
   };
+
+  const kycBadge = (status: string) => {
+    switch (status) {
+      case 'VERIFIED': return <Badge className={`${BADGE.green} gap-1`}><ShieldCheck className="size-3" />KYC Verified</Badge>;
+      case 'PENDING': return <Badge className={`${BADGE.yellow} gap-1`}><ShieldQuestion className="size-3" />KYC Pending</Badge>;
+      case 'REJECTED': return <Badge className={`${BADGE.red} gap-1`}><ShieldAlert className="size-3" />KYC Rejected</Badge>;
+      default: return <Badge className="bg-gray-100 text-gray-600 gap-1"><ShieldAlert className="size-3" />KYC Not Submitted</Badge>;
+    }
+  };
+
+  const rentStatusLabel = (s?: string) => s === 'PAID' ? 'Rent Paid' : s === 'PENDING' ? 'Pending' : s === 'OVERDUE' ? 'Overdue' : s === 'FAILED' ? 'Failed' : 'No Record';
 
   return (
     <div className="p-4 md:p-6 space-y-6">
@@ -251,7 +349,7 @@ export default function TenantManagement() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Tenant Management</h1>
-          <p className="text-muted-foreground mt-1">Add, manage, and communicate with tenants</p>
+          <p className="text-muted-foreground mt-1">Onboarding approvals, KYC, rooms, rent &amp; daily coordination</p>
         </div>
         <Dialog open={addOpen} onOpenChange={(v) => { setAddOpen(v); if (!v) resetForm(); }}>
           <DialogTrigger asChild>
@@ -276,14 +374,19 @@ export default function TenantManagement() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Monthly Rent (&#8377;) *</Label><Input type="number" placeholder="8000" value={form.rentAmount} onChange={e => setForm(p => ({ ...p, rentAmount: e.target.value }))} /></div>
+                <div className="space-y-2"><Label>Monthly Rent (&#8377;)</Label><Input type="number" placeholder="8000 (default: bed price)" value={form.rentAmount} onChange={e => setForm(p => ({ ...p, rentAmount: e.target.value }))} /></div>
                 <div className="space-y-2"><Label>Rent Due Day</Label>
                   <Select value={form.rentDueDay} onValueChange={v => setForm(p => ({ ...p, rentDueDay: v }))}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>{[1,5,10,15,20,25].map(d => <SelectItem key={d} value={String(d)}>{d}th of month</SelectItem>)}</SelectContent>
+                    <SelectContent>{[1,5,7,10,15,20,25].map(d => <SelectItem key={d} value={String(d)}>{d}th of month</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
               </div>
+              <div className="space-y-2"><Label>Aadhaar Number (optional)</Label>
+                <Input placeholder="12-digit Aadhaar — seeds tenant KYC" inputMode="numeric" value={form.aadhaar} onChange={e => setForm(p => ({ ...p, aadhaar: e.target.value.replace(/[^\d]/g, '').slice(0, 12) }))} />
+                <p className="text-xs text-muted-foreground">Tenant can complete full KYC from their profile later.</p>
+              </div>
+              <div className="space-y-2"><Label>Notes</Label><Textarea placeholder="Anything worth remembering about this tenant" value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} /></div>
               <Separator />
               <p className="text-sm font-semibold text-foreground">Assign to Bed *</p>
               <div className="space-y-3">
@@ -325,10 +428,27 @@ export default function TenantManagement() {
           <SelectContent><SelectItem value="all">All PGs</SelectItem>{pgList.map(pg => <SelectItem key={pg.id} value={pg.id}>{pg.name}</SelectItem>)}</SelectContent>
         </Select>
         <Select value={filterStatus} onValueChange={setFilterStatus}>
-          <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="All Status" /></SelectTrigger>
-          <SelectContent><SelectItem value="all">All</SelectItem><SelectItem value="ACTIVE">Active</SelectItem><SelectItem value="INACTIVE">Inactive</SelectItem></SelectContent>
+          <SelectTrigger className="w-full sm:w-44"><SelectValue placeholder="All Status" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All tenants</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="approvals">Awaiting approval {pendingCount > 0 ? `(${pendingCount})` : ''}</SelectItem>
+            <SelectItem value="kyc">KYC incomplete {kycPendingCount > 0 ? `(${kycPendingCount})` : ''}</SelectItem>
+            <SelectItem value="completed">Completed</SelectItem>
+          </SelectContent>
         </Select>
       </div>
+
+      {pendingCount > 0 && (
+        <button
+          onClick={() => setFilterStatus('approvals')}
+          className="w-full flex items-center gap-3 p-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors text-left"
+        >
+          <Clock className="size-5 shrink-0" />
+          <span className="text-sm font-medium flex-1">{pendingCount} onboarding request{pendingCount !== 1 ? 's' : ''} waiting for your approval</span>
+          <Badge className={BADGE.yellow}>Review</Badge>
+        </button>
+      )}
 
       <Badge variant="outline" className="text-brand-teal border-brand-teal/20 bg-brand-teal/10 px-3 py-1.5 w-fit">
         <Users className="size-3.5 mr-1.5" />{filteredTenants.length} Tenant{filteredTenants.length !== 1 ? 's' : ''}
@@ -353,39 +473,51 @@ export default function TenantManagement() {
       ) : (
         <div className="space-y-3">
           {filteredTenants.map((tenant: TenantRecord, index: number) => {
-            const rentStatus = getRentStatus(tenant);
-            const isExpanded = expandedTenant === tenant.id;
+            const isPending = tenant.status === 'PENDING';
+            const rentStatus = tenant.currentMonthRentStatus || 'NO_RECORD';
+            const isExpanded = expandedTenant === tenant.bookingId;
+            const bookingKey = tenant.bookingId || tenant.booking_id;
             return (
-              <motion.div key={tenant.id} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.03 }}>
-                <Card className="hover:shadow-md transition-all">
+              <motion.div key={bookingKey} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.03 }}>
+                <Card className={`hover:shadow-md transition-all ${isPending ? 'border-amber-300 bg-amber-50/40' : ''}`}>
                   <CardContent className="p-4">
                     <div className="flex items-center gap-3">
                       <Avatar className="size-11 shrink-0">
-                        <AvatarFallback className="bg-brand-teal/15 text-brand-teal font-semibold text-sm">{tenant.name.charAt(0).toUpperCase()}</AvatarFallback>
+                        <AvatarFallback className="bg-brand-teal/15 text-brand-teal font-semibold text-sm">{(tenant.name || '?').charAt(0).toUpperCase()}</AvatarFallback>
                       </Avatar>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-semibold text-foreground">{tenant.name}</h3>
-                          <Badge className={statusBadge(tenant.status)}>{tenant.status}</Badge>
-                          <Badge className={rentStatusBadge(rentStatus)}>
-                            {rentStatus === 'PAID' ? 'Rent Paid' : rentStatus === 'PENDING' ? 'Pending' : rentStatus === 'OVERDUE' ? 'Overdue' : 'No Record'}
-                          </Badge>
+                          <h3 className="font-semibold text-foreground">{tenant.name || 'Unknown'}</h3>
+                          <Badge className={statusBadge(tenant.status)}>{tenant.status === 'PENDING' ? 'AWAITING APPROVAL' : tenant.status}</Badge>
+                          {!isPending && <Badge className={rentStatusBadge(rentStatus)}>{rentStatusLabel(rentStatus)}</Badge>}
+                          {kycBadge(tenant.kycStatus)}
                         </div>
                         <div className="flex items-center gap-3 mt-1 text-sm text-muted-foreground flex-wrap">
-                          <span className="flex items-center gap-1"><Phone className="size-3" />{tenant.phone}</span>
-                          {tenant.pg && <span>{tenant.pg.name}</span>}
-                          {tenant.room && tenant.bed && <span className="flex items-center gap-1"><BedDouble className="size-3" />{tenant.room.roomCode}-#{tenant.bed.bedNumber}</span>}
-                          <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? `${formatCurrency(tenant.rentAmount)}/mo` : 'Rent not set'}</span>
+                          {tenant.phone && <span className="flex items-center gap-1"><Phone className="size-3" />{tenant.phone}</span>}
+                          {tenant.pgName && <span>{tenant.pgName}</span>}
+                          {tenant.roomCode && <span className="flex items-center gap-1"><BedDouble className="size-3" />Room {tenant.roomCode}-{tenant.bedNumber != null ? `#${tenant.bedNumber}` : '?'}{tenant.floor != null ? ` · F${tenant.floor}` : ''}</span>}
+                          {!isPending && <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? `${formatCurrency(tenant.rentAmount)}/mo` : 'Rent not set'}</span>}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        {tenant.phone && (
-                          <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                        {isPending ? (
+                          <>
+                            <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: true })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors disabled:opacity-50" title="Approve onboarding"><Check className="size-3.5" /></button>
+                            <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: false })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors disabled:opacity-50" title="Decline request"><X className="size-3.5" /></button>
+                          </>
+                        ) : (
+                          <>
+                            {tenant.phone && (
+                              <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                            )}
+                            <button onClick={() => openKycDialog(tenant)} className="p-2 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors" title="KYC details"><ShieldCheck className="size-3.5" /></button>
+                            <button onClick={() => openRentDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
+                            <button onClick={() => openNoteDialog(tenant)} className="p-2 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors" title="Notes"><StickyNote className="size-3.5" /></button>
+                            <button onClick={() => openMoveDialog(tenant)} className="p-2 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition-colors" title="Move bed"><ArrowRightLeft className="size-3.5" /></button>
+                            <button onClick={() => { setSelectedTenant(tenant); setDeleteOpen(true); }} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Remove"><Trash2 className="size-3.5" /></button>
+                          </>
                         )}
-                        <button onClick={() => openNoteDialog(tenant)} className="p-2 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors" title="Notes"><StickyNote className="size-3.5" /></button>
-                        <button onClick={() => openMoveDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Move bed"><ArrowRightLeft className="size-3.5" /></button>
-                        <button onClick={() => { setSelectedTenant(tenant); setDeleteOpen(true); }} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Remove"><Trash2 className="size-3.5" /></button>
-                        <button onClick={() => setExpandedTenant(isExpanded ? null : tenant.id)} className="p-2 rounded-lg hover:bg-muted transition-colors">{isExpanded ? <ChevronUp className="size-3.5 text-muted-foreground" /> : <ChevronDown className="size-3.5 text-muted-foreground" />}</button>
+                        <button onClick={() => setExpandedTenant(isExpanded ? null : bookingKey)} className="p-2 rounded-lg hover:bg-muted transition-colors">{isExpanded ? <ChevronUp className="size-3.5 text-muted-foreground" /> : <ChevronDown className="size-3.5 text-muted-foreground" />}</button>
                       </div>
                     </div>
                     {/* Expanded details */}
@@ -395,11 +527,13 @@ export default function TenantManagement() {
                           <Separator className="my-3" />
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                             <div><span className="text-muted-foreground">Email</span><p className="font-medium truncate">{tenant.email || 'N/A'}</p></div>
-                            <div><span className="text-muted-foreground">PG</span><p className="font-medium">{tenant.pg?.name || 'N/A'}</p></div>
-                            <div><span className="text-muted-foreground">Room / Bed</span><p className="font-medium">{tenant.room?.roomCode} - #{tenant.bed?.bedNumber}</p></div>
+                            <div><span className="text-muted-foreground">PG</span><p className="font-medium">{tenant.pgName || 'N/A'}</p></div>
+                            <div><span className="text-muted-foreground">Room / Bed</span><p className="font-medium">{tenant.roomCode ? `${tenant.roomCode} - #${tenant.bedNumber ?? '?'}` : 'N/A'}{tenant.floor != null ? ` · Floor ${tenant.floor}` : ''}</p></div>
                             <div><span className="text-muted-foreground">Due Day</span><p className="font-medium">{tenant.rentDueDay}th of month</p></div>
-                            <div><span className="text-muted-foreground">Joined</span><p className="font-medium">{formatDate(tenant.joinedAt)}</p></div>
+                            <div><span className="text-muted-foreground">Joined</span><p className="font-medium">{tenant.joinedAt ? formatDate(tenant.joinedAt) : tenant.checkInDate ? formatDate(tenant.checkInDate) : 'N/A'}</p></div>
                             <div><span className="text-muted-foreground">Notes</span><p className="font-medium truncate">{tenant.notes || 'None'}</p></div>
+                            <div><span className="text-muted-foreground">Aadhaar</span><p className="font-medium">{tenant.hasAadhaar ? 'On record' : 'Not provided'}</p></div>
+                            <div><span className="text-muted-foreground">Rent override</span><p className="font-medium">{tenant.rentOverridden ? 'Custom per tenant' : 'Bed default'}</p></div>
                           </div>
                           {tenant.rentRecords && tenant.rentRecords.length > 0 && (
                             <div className="mt-4">
@@ -427,59 +561,113 @@ export default function TenantManagement() {
         </div>
       )}
 
-      {/* Delete Confirmation */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader><AlertDialogTitle>Remove Tenant</AlertDialogTitle><AlertDialogDescription>Are you sure you want to remove <strong>{selectedTenant?.name}</strong>? Their bed will be marked as available.</AlertDialogDescription></AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (selectedTenant) deleteMutation.mutate((selectedTenant as any).booking_id || selectedTenant.id); }} disabled={deleteMutation.isPending}>{deleteMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : null}Remove</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Move Tenant Dialog */}
+      {/* Move bed dialog */}
       <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Move Tenant to Another Bed</DialogTitle></DialogHeader>
-          {selectedTenant && (
-            <div className="space-y-4 pt-2">
-              <p className="text-sm text-muted-foreground">Moving <strong>{selectedTenant.name}</strong> from {selectedTenant.room?.roomCode} - #{selectedTenant.bed?.bedNumber}</p>
-              <div className="space-y-2"><Label>Target Room</Label>
-                <Select value={moveTarget.roomId} onValueChange={v => setMoveTarget({ roomId: v, bedId: '' })}>
-                  <SelectTrigger><SelectValue placeholder="Select Room" /></SelectTrigger>
-                  <SelectContent>{moveRooms.map(room => <SelectItem key={room.id} value={room.id}>{room.roomCode} - {room.roomType}</SelectItem>)}</SelectContent>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-2"><Label>Room</Label>
+              <Select value={moveTarget.roomId} onValueChange={v => setMoveTarget(p => ({ ...p, roomId: v, bedId: '' }))}>
+                <SelectTrigger><SelectValue placeholder="Select Room" /></SelectTrigger>
+                <SelectContent>{moveRooms.map(room => <SelectItem key={room.id} value={room.id}>{room.roomCode} - {room.roomType}{room.floor != null ? ` (F${room.floor})` : ''}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            {moveTarget.roomId && (
+              <div className="space-y-2"><Label>Bed</Label>
+                <Select value={moveTarget.bedId} onValueChange={v => setMoveTarget(p => ({ ...p, bedId: v }))}>
+                  <SelectTrigger><SelectValue placeholder="Select Bed" /></SelectTrigger>
+                  <SelectContent>{moveBeds.map(bed => <SelectItem key={bed.id} value={bed.id}>Bed #{bed.bedNumber}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              {moveTarget.roomId && <div className="space-y-2"><Label>Available Bed</Label>
-                {moveBeds.length > 0 ? <Select value={moveTarget.bedId} onValueChange={v => setMoveTarget(p => ({ ...p, bedId: v }))}>
-                  <SelectTrigger><SelectValue placeholder="Select Bed" /></SelectTrigger>
-                  <SelectContent>{moveBeds.map(bed => <SelectItem key={bed.id} value={bed.id}>Bed #{bed.bedNumber} {bed.id === selectedTenant.bedId ? '(current)' : ''}</SelectItem>)}</SelectContent>
-                </Select> : <p className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg">No available beds</p>}
-              </div>}
-              <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep hover:to-brand-teal text-white" onClick={() => moveMutation.mutate({ bookingId: (selectedTenant as any).booking_id || selectedTenant.id, newBedId: moveTarget.bedId })} disabled={moveMutation.isPending || !moveTarget.bedId || moveTarget.bedId === selectedTenant.bedId}>
-                {moveMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ArrowRightLeft className="size-4 mr-2" />}Move Tenant
-              </Button>
-            </div>
-          )}
+            )}
+            <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white" disabled={!moveTarget.bedId || moveMutation.isPending} onClick={() => selectedTenant && moveMutation.mutate({ bookingId: selectedTenant.bookingId || selectedTenant.booking_id, newBedId: moveTarget.bedId })}>
+              {moveMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <ArrowRightLeft className="size-4 mr-2" />}Move Tenant
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
-      {/* Notes Dialog */}
+      {/* Notes dialog */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Owner Notes</DialogTitle></DialogHeader>
-          {selectedTenant && (
-            <div className="space-y-4 pt-2">
-              <p className="text-sm text-muted-foreground">Notes for <strong>{selectedTenant.name}</strong></p>
-              <Textarea placeholder="Add notes about this tenant..." rows={5} value={tenantNote} onChange={e => setTenantNote(e.target.value)} />
-              <Button className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white" onClick={() => notesMutation.mutate({ bookingId: (selectedTenant as any).booking_id || selectedTenant.id, notes: tenantNote })} disabled={notesMutation.isPending}>
-                {notesMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <StickyNote className="size-4 mr-2" />}Save Notes
-              </Button>
-            </div>
-          )}
+          <DialogHeader><DialogTitle>Tenant Notes</DialogTitle></DialogHeader>
+          <div className="space-y-4 pt-2">
+            <Textarea rows={4} placeholder="Preferences, payment behaviour, background..." value={tenantNote} onChange={e => setTenantNote(e.target.value)} />
+            <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white" disabled={notesMutation.isPending} onClick={() => selectedTenant && notesMutation.mutate({ bookingId: selectedTenant.bookingId || selectedTenant.booking_id, notes: tenantNote })}>
+              {notesMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <StickyNote className="size-4 mr-2" />}Save Notes
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
+
+      {/* Rent details dialog */}
+      <Dialog open={rentOpen} onOpenChange={setRentOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Rent Details</DialogTitle></DialogHeader>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-2"><Label>Monthly Rent (&#8377;)</Label>
+              <Input type="number" value={rentForm.rentAmount} onChange={e => setRentForm(p => ({ ...p, rentAmount: e.target.value }))} />
+              <p className="text-xs text-muted-foreground">Leave empty to fall back to the bed&apos;s default price.</p>
+            </div>
+            <div className="space-y-2"><Label>Rent Due Day</Label>
+              <Select value={rentForm.rentDueDay} onValueChange={v => setRentForm(p => ({ ...p, rentDueDay: v }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{[1,5,7,10,15,20,25].map(d => <SelectItem key={d} value={String(d)}>{d}th of month</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white" disabled={rentMutation.isPending || !rentForm.rentAmount} onClick={() => selectedTenant && rentMutation.mutate({ bookingId: selectedTenant.bookingId || selectedTenant.booking_id, rentAmount: Number(rentForm.rentAmount), rentDueDay: Number(rentForm.rentDueDay) || 5 })}>
+              {rentMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <BadgeCheck className="size-4 mr-2" />}Save Rent Details
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* KYC details dialog */}
+      <Dialog open={kycOpen} onOpenChange={setKycOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Tenant KYC</DialogTitle></DialogHeader>
+          {kycLoading ? (
+            <div className="space-y-3 py-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-10 rounded-lg" />)}</div>
+          ) : kycDetail ? (
+            <div className="space-y-3 pt-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Status</span>
+                {kycBadge(kycDetail.status)}
+              </div>
+              <Separator />
+              <div className="grid grid-cols-2 gap-3">
+                <div><span className="text-muted-foreground">Aadhaar</span><p className="font-medium">{kycDetail.idNumberMasked || 'Not provided'}</p></div>
+                <div><span className="text-muted-foreground">PAN</span><p className="font-medium">{kycDetail.panMasked || 'Not provided'}</p></div>
+                <div><span className="text-muted-foreground">Document type</span><p className="font-medium">{kycDetail.documentType || '—'}</p></div>
+                <div><span className="text-muted-foreground">Occupation</span><p className="font-medium">{kycDetail.occupation || '—'}</p></div>
+                <div className="col-span-2"><span className="text-muted-foreground">Permanent address</span><p className="font-medium">{kycDetail.permanentAddress || 'Not provided'}</p></div>
+              </div>
+              <Separator />
+              <div className="flex items-center gap-4">
+                <span className="text-muted-foreground">Documents:</span>
+                <Badge variant="outline" className={kycDetail.documents?.aadhaarFront ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID front {kycDetail.documents?.aadhaarFront ? '✓' : '—'}</Badge>
+                <Badge variant="outline" className={kycDetail.documents?.aadhaarBack ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID back {kycDetail.documents?.aadhaarBack ? '✓' : '—'}</Badge>
+                <Badge variant="outline" className={kycDetail.documents?.selfie ? BADGE.green : 'bg-gray-100 text-gray-600'}>Selfie {kycDetail.documents?.selfie ? '✓' : '—'}</Badge>
+              </div>
+              {kycDetail.updatedAt && <p className="text-xs text-muted-foreground">Last updated {formatDate(kycDetail.updatedAt)}</p>}
+              <p className="text-xs text-muted-foreground">Tenants complete KYC from Profile → KYC Verification, with optional AI auto-read of their Aadhaar/PAN photo.</p>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirm */}
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Remove this tenant?</AlertDialogTitle>
+            <AlertDialogDescription>{selectedTenant?.name}&apos;s booking will be cancelled and the bed freed. This cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-white" onClick={() => selectedTenant && deleteMutation.mutate(selectedTenant.bookingId || selectedTenant.booking_id)}>Remove</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { signToken } from '@/lib/jwt';
 import { verifyPassword } from '@/lib/password';
+import { getPgOpsSettings } from '@/lib/pg-ops';
 import {
   setAuthPassword,
   saveUserCredentials,
@@ -495,6 +496,11 @@ export async function POST(
     }
 
     // ── 3. Create the booking (owner dashboard "Tenants" lists bookings) ─
+    // Onboarding approval mode: PGs with auto-approve OFF place the tenant in
+    // PENDING — the owner approves/rejects from Tenants → "Approvals".
+    const opsSettings = await getPgOpsSettings(pgId);
+    const bookingStatus = opsSettings.autoApprove ? 'ACTIVE' : 'PENDING';
+
     const checkIn = checkInDate ? new Date(String(checkInDate)).toISOString() : new Date().toISOString();
     const bookingRow = {
       user_id: String(user.id),
@@ -502,7 +508,7 @@ export async function POST(
       bed_id: assignedBed?.id ?? null,
       check_in_date: checkIn,
       advance_paid: 0,
-      status: 'ACTIVE',
+      status: bookingStatus,
     };
 
     const { data: booking, error: bookingError } = await supabase
@@ -552,6 +558,7 @@ export async function POST(
             roomId: assignedRoomId,
             checkInDate: booking.check_in_date,
             status: booking.status,
+            requiresApproval: booking.status === 'PENDING',
           },
         },
       },

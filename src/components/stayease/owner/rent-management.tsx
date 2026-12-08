@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
   IndianRupee, Check, Loader2, Filter, CalendarDays, CreditCard,
-  Download, Phone, AlertTriangle, TrendingUp, Banknote, Receipt,
+  Download, Phone, AlertTriangle, TrendingUp, Banknote, Receipt, BellRing, Plus,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
+import { toast } from '@/lib/toast';
 import { STATUSES, BADGE, TEXT_COLOR, CARD_BG } from '@/lib/constants';
 
 const formatCurrency = (amount: number) =>
@@ -41,6 +42,8 @@ export default function RentManagement() {
   const [receiptData, setReceiptData] = useState<{
     tenantName: string; month: string; amount: number; paidDate: string; method: string; pgName: string;
   } | null>(null);
+  const [addRecordOpen, setAddRecordOpen] = useState(false);
+  const [recordForm, setRecordForm] = useState({ userId: '', amount: '', dueDay: '5' });
 
   const ownerId = currentUser?.id;
 
@@ -62,7 +65,25 @@ export default function RentManagement() {
     },
     enabled: !!ownerId,
   });
-  const records = rentRecords || [];
+  const records: RentRecordRow[] = Array.isArray(rentRecords) ? rentRecords : [];
+
+  interface RentRecordRow {
+    id: string; userId: string; pgId: string; amount: number; status: string; method?: string;
+    month: string; paidDate?: string; dueDate?: string;
+    tenant: { name: string; phone: string; pg: { name: string }; room?: { roomCode: string } | null; bed?: { bedNumber: number } | null };
+  }
+
+  // Flat tenant rows (from /api/tenants) drive the PG map + record creation
+  const tenantOptions: { bookingId: string; userId: string; name: string; pgId: string; pgName?: string; rentAmount?: number; rentDueDay: number }[] =
+    Array.isArray(tenants) ? tenants.map((t: Record<string, unknown>) => ({
+      bookingId: String(t.bookingId || t.booking_id || ''),
+      userId: String(t.id || ''),
+      name: String(t.name || ''),
+      pgId: String(t.pgId || ''),
+      pgName: t.pgName as string | undefined,
+      rentAmount: t.rentAmount as number | undefined,
+      rentDueDay: Number(t.rentDueDay) || 5,
+    })) : [];
 
   const markPaidMutation = useMutation({
     mutationFn: async ({ id, method }: { id: string; method: string }) => {
@@ -80,23 +101,62 @@ export default function RentManagement() {
     onError: () => showToast('Failed to update payment'),
   });
 
+  // Bulk rent reminders: in-app notification + WhatsApp deep link of first result
+  const reminderMutation = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = { month: filterMonth, force: false };
+      if (filterPG !== 'all') body.pgId = filterPG;
+      const res = await authFetch('/api/owner/rent-reminders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Failed to send reminders'); }
+      return res.json();
+    },
+    onSuccess: (data: { sent?: number; results?: { whatsappUrl?: string | null }[] }) => {
+      showToast(`Reminders sent to ${data.sent || 0} tenant(s)`);
+      const link = data.results?.find(r => r.whatsappUrl)?.whatsappUrl;
+      if (link) window.open(link, '_blank');
+    },
+    onError: (e) => showToast(e instanceof Error ? e.message : 'Failed to send reminders'),
+  });
+
+  const createRecordMutation = useMutation({
+    mutationFn: async () => {
+      const picked = tenantOptions.find(t => t.userId === recordForm.userId);
+      const res = await authFetch('/api/rent-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        userId: recordForm.userId,
+        pgId: picked?.pgId,
+        amount: Number(recordForm.amount),
+        month: filterMonth,
+        dueDay: Number(recordForm.dueDay) || picked?.rentDueDay || 5,
+        status: 'PENDING',
+      }) });
+      if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Failed to create record'); }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['owner-rent-records'] });
+      toast.success('Rent record created');
+      setAddRecordOpen(false);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to create record'),
+  });
+
   const filteredRecords = useMemo(() => {
-    let result = records;
-    if (filterPG !== 'all') result = result.filter((r: { tenant?: { pgId: string } }) => r.tenant?.pgId === filterPG);
-    if (filterStatus !== 'all') result = result.filter((r: { status: string }) => r.status === filterStatus);
+    let result: RentRecordRow[] = records;
+    if (filterPG !== 'all') result = result.filter((r: RentRecordRow) => r.tenant?.pg?.id === filterPG);
+    if (filterStatus !== 'all') result = result.filter((r: RentRecordRow) => r.status === filterStatus);
     return result;
   }, [records, filterPG, filterStatus]);
 
-  const completedRecords = records.filter((r: { status: string }) => r.status === 'PAID');
-  const pendingRecords = records.filter((r: { status: string }) => r.status === 'PENDING');
-  const overdueRecords = records.filter((r: { status: string }) => r.status === 'OVERDUE');
+  const completedRecords = records.filter((r: RentRecordRow) => r.status === 'PAID');
+  const pendingRecords = records.filter((r: RentRecordRow) => r.status === 'PENDING' || r.status === 'OVERDUE');
+  const overdueRecords = records.filter((r: RentRecordRow) => r.status === 'OVERDUE');
   const totalCollected = completedRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
   const totalPending = pendingRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
   const totalOverdue = overdueRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
   const collectionRate = records.length > 0 ? Math.round((completedRecords.length / records.length) * 100) : 0;
 
   const pgNameMap: Record<string, string> = {};
-  (tenants || []).forEach((t: { pgId: string; pg?: { name: string } }) => { if (t.pg?.name) pgNameMap[t.pgId] = t.pg.name; });
+  tenantOptions.forEach((t) => { if (t.pgName) pgNameMap[t.pgId] = t.pgName; });
 
   const statusColor = (status: string) => {
     switch (status) { case 'PAID': return BADGE.green; case 'PENDING': return BADGE.yellow; case 'OVERDUE': return BADGE.red; case 'PARTIAL': return 'bg-teal-100 text-teal-700'; default: return 'bg-gray-100 text-gray-700'; }
@@ -147,9 +207,17 @@ export default function RentManagement() {
           <h1 className="text-2xl font-bold text-foreground">Rent Management</h1>
           <p className="text-muted-foreground mt-1">Track and collect rent payments</p>
         </div>
-        <Button variant="outline" onClick={exportCSV} disabled={filteredRecords.length === 0}>
-          <Download className="size-4 mr-2" /> Export CSV
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setAddRecordOpen(true)}>
+            <Plus className="size-4 mr-2" /> Add Record
+          </Button>
+          <Button variant="outline" className="border-emerald-300 text-emerald-700 hover:bg-emerald-50" onClick={() => reminderMutation.mutate()} disabled={reminderMutation.isPending}>
+            {reminderMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <BellRing className="size-4 mr-2" />} Send Reminders
+          </Button>
+          <Button variant="outline" onClick={exportCSV} disabled={filteredRecords.length === 0}>
+            <Download className="size-4 mr-2" /> Export CSV
+          </Button>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -258,6 +326,29 @@ export default function RentManagement() {
           )}
         </CardContent>
       </Card>
+
+      {/* Add Record Dialog */}
+      <Dialog open={addRecordOpen} onOpenChange={setAddRecordOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Add Rent Record — {monthLabel}</DialogTitle></DialogHeader>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-2">
+              <Label>Tenant</Label>
+              <Select value={recordForm.userId} onValueChange={v => setRecordForm(p => ({ ...p, userId: v }))}>
+                <SelectTrigger><SelectValue placeholder="Select tenant" /></SelectTrigger>
+                <SelectContent>{tenantOptions.map(t => <SelectItem key={t.bookingId} value={t.userId}>{t.name}{t.pgName ? ` — ${t.pgName}` : ''}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2"><Label>Amount (&#8377;)</Label><Input type="number" value={recordForm.amount} onChange={e => setRecordForm(p => ({ ...p, amount: e.target.value }))} /></div>
+              <div className="space-y-2"><Label>Due Day</Label><Input type="number" min={1} max={28} value={recordForm.dueDay} onChange={e => setRecordForm(p => ({ ...p, dueDay: e.target.value }))} /></div>
+            </div>
+            <Button className="w-full bg-gradient-to-r from-brand-deep to-brand-teal text-white" disabled={!recordForm.userId || !recordForm.amount || createRecordMutation.isPending} onClick={() => createRecordMutation.mutate()}>
+              {createRecordMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Plus className="size-4 mr-2" />} Create Record
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Pay Dialog */}
       <Dialog open={payDialogOpen} onOpenChange={setPayDialogOpen}>

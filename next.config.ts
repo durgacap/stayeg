@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
       { protocol: "https", hostname: "images.unsplash.com" },
       { protocol: "https", hostname: "api.dicebear.com" },
       { protocol: "https", hostname: "z-cdn.chatglm.cn" },
+      // Directory-imported PGs may carry picsum/placeholder photos — a
+      // non-whitelisted host used to hard-crash the whole My Stay view.
+      { protocol: "https", hostname: "picsum.photos" },
+      { protocol: "https", hostname: "fastly.picsum.photos" },
     ],
     // Serve optimized WebP quickly and cache aggressively — the PG photos
     // come from a remote CDN (~300 KB each) and 24 cards per page used to

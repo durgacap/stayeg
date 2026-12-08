@@ -8,6 +8,7 @@ import {
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
   UsersRound, ChevronRight, ChevronDown, IndianRupee, QrCode, UserCog,
+  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -70,6 +71,11 @@ const AIAssistant = dynamic(() => import('@/components/stayease/owner/ai-assista
 const QROnboarding = dynamic(() => import('@/components/stayease/owner/qr-onboarding').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerContactSupport = dynamic(() => import('@/components/stayease/owner/contact-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerProfile = dynamic(() => import('@/components/stayease/owner/owner-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const MenuManagement = dynamic(() => import('@/components/stayease/owner/menu-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const InventoryManagement = dynamic(() => import('@/components/stayease/owner/inventory-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const ExpenseDiary = dynamic(() => import('@/components/stayease/owner/expense-diary').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const Announcements = dynamic(() => import('@/components/stayease/owner/announcements').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const OpsSettings = dynamic(() => import('@/components/stayease/owner/ops-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ProfilePage = dynamic(() => import('@/components/stayease/profile/profile-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantProfile = dynamic(() => import('@/components/stayease/tenant/tenant-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -146,6 +152,8 @@ const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
     items: [
       { view: 'OWNER_ROOMS', label: 'Rooms & Beds', icon: BedDouble },
       { view: 'OWNER_COMPLAINTS', label: 'Complaints', icon: AlertTriangle },
+      { view: 'OWNER_MENU', label: 'Menu Plans', icon: UtensilsCrossed },
+      { view: 'OWNER_INVENTORY', label: 'Inventory', icon: Package },
       { view: 'OWNER_WORKERS', label: 'Staff', icon: HardHat },
       { view: 'OWNER_VENDORS', label: 'Vendors', icon: Wrench },
     ],
@@ -153,6 +161,9 @@ const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
   {
     title: 'Grow & Manage',
     items: [
+      { view: 'OWNER_ANNOUNCEMENTS', label: 'Announcements', icon: Megaphone },
+      { view: 'OWNER_EXPENSES', label: 'Expense Diary', icon: NotebookPen },
+      { view: 'OWNER_PG_SETTINGS', label: 'PG Settings', icon: Settings2 },
       { view: 'OWNER_QR', label: 'QR Check-in', icon: QrCode },
       { view: 'OWNER_SUPPORT', label: 'Support', icon: MessageSquare },
       { view: 'OWNER_PROFILE', label: 'Owner Profile', icon: UserCog },
@@ -198,6 +209,9 @@ const DEEPLINK_VIEWS = new Set([
   // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',
+  'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES', 'OWNER_ANNOUNCEMENTS', 'OWNER_PG_SETTINGS',
+  // Tenant QR scanner — reachable from the Home quick action AND shareable links
+  'QR_SCAN',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
 const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER']);
@@ -437,7 +451,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (
@@ -466,6 +480,11 @@ function MainContent() {
         case 'OWNER_QR': return <QROnboarding />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
         case 'OWNER_PROFILE': return <OwnerProfile />;
+        case 'OWNER_MENU': return <MenuManagement />;
+        case 'OWNER_INVENTORY': return <InventoryManagement />;
+        case 'OWNER_EXPENSES': return <ExpenseDiary />;
+        case 'OWNER_ANNOUNCEMENTS': return <Announcements />;
+        case 'OWNER_PG_SETTINGS': return <OpsSettings />;
         case 'PROFILE': return <ProfilePage />;
         // Owners can browse the public surfaces too (footer links, discovery)
         case 'LANDING': return <HeroSection />;
