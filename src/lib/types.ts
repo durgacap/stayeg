@@ -42,6 +42,8 @@ export type AppView =
   // Tenant engagement (feedback & polls)
   | 'FEEDBACK'
   | 'POLLS'
+  // Scan a PG's QR code to join / check in
+  | 'QR_SCAN'
   // Customer (requires login)
   | 'BOOKING'
   | 'MY_STAY'

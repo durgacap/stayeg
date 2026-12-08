@@ -49,7 +49,7 @@ interface TenantRecord {
   email?: string;
   aadhaar?: string;
   gender?: string;
-  rentAmount: number;
+  rentAmount?: number;
   rentDueDay: number;
   status: string;
   notes?: string;
@@ -375,7 +375,7 @@ export default function TenantManagement() {
                           <span className="flex items-center gap-1"><Phone className="size-3" />{tenant.phone}</span>
                           {tenant.pg && <span>{tenant.pg.name}</span>}
                           {tenant.room && tenant.bed && <span className="flex items-center gap-1"><BedDouble className="size-3" />{tenant.room.roomCode}-#{tenant.bed.bedNumber}</span>}
-                          <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{formatCurrency(tenant.rentAmount)}/mo</span>
+                          <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? `${formatCurrency(tenant.rentAmount)}/mo` : 'Rent not set'}</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">

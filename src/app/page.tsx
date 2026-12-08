@@ -99,6 +99,7 @@ const BlogPostPage = dynamic(() => import('@/components/stayease/blog/blog-post'
 const ClaimOfferPage = dynamic(() => import('@/components/stayease/claim/claim-offer-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const PollsPage = dynamic(() => import('@/components/stayease/tenant/polls-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantUserGuide = dynamic(() => import('@/components/stayease/guidance/tenant-user-guide').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const QRScanner = dynamic(() => import('@/components/stayease/tenant/qr-scanner').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const DatabaseSetupV2 = dynamic(() => import('@/components/stayease/setup/database-setup-v2').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 
 // Navigation
@@ -408,6 +409,7 @@ function MainContent() {
         case 'TENANT_SUPPORT': return <TenantSupport />;
         case 'TENANT_GUIDE': return <TenantUserGuide />;
         case 'TENANT_PROFILE': return <TenantProfile />;
+        case 'QR_SCAN': return <QRScanner />;
         case 'PG_DETAIL': return <PGDetail />;
         case 'PG_DIRECTORY_DETAIL': return <PGDirectoryDetail />;
         case 'FEEDBACK': return <FeedbackPage />;
@@ -435,7 +437,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (

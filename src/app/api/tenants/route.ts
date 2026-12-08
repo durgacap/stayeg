@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
         advance_paid,
         created_at,
         user:users(id, name, email, phone, avatar, gender),
-        bed:beds(id, bed_number, status, room_id, room:rooms(id, room_code, room_type, floor)),
+        bed:beds(id, bed_number, status, price, room_id, room:rooms(id, room_code, room_type, floor)),
         pg:pgs(id, name)
       `)
       .in('pg_id', pgIds)
@@ -86,6 +86,7 @@ export async function GET(request: NextRequest) {
       floor: b.bed?.room?.floor,
       bedId: b.bed_id,
       bedNumber: b.bed?.bed_number,
+      rentAmount: b.bed?.price != null ? Number(b.bed.price) : undefined,
       name: b.user?.name,
       email: b.user?.email,
       phone: b.user?.phone,

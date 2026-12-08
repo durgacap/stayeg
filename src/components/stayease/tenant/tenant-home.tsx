@@ -9,7 +9,7 @@ import {
   ChevronRight, IndianRupee, Clock, Building2, Star, MapPin,
   ArrowRight, Home, Bell, HelpCircle,
   ShieldCheck, BedDouble,
-  BarChart3, IdCard,
+  BarChart3, IdCard, ScanLine,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -126,8 +126,10 @@ export default function TenantHome() {
   const GreetingIcon = greeting.icon;
   const firstName = currentUser?.name?.split(' ')[0] || 'there';
 
-  // Quick actions
+  // Quick actions — "Scan PG QR" first: it is the real-world entry point
+  // (tenant scans the QR at the PG entrance and joins)
   const quickActions = [
+    { label: 'Scan PG QR', icon: ScanLine, view: 'QR_SCAN' as AppView, color: 'bg-amber-100 text-amber-700' },
     { label: 'Search PGs', icon: Search, view: 'TENANT_EXPLORE' as AppView, color: 'bg-brand-teal/10 text-brand-teal' },
     { label: 'My Bookings', icon: Home, view: 'TENANT_MY_STAY' as AppView, color: 'bg-green-100 text-green-700' },
     { label: "What's Next", icon: BarChart3, view: 'POLLS' as AppView, color: 'bg-violet-100 text-violet-700' },
