@@ -191,6 +191,9 @@ const DEEPLINK_VIEWS = new Set([
   'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
   'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP', 'PROFILE',
   'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER',
+  // Detail views with persisted selection — a refresh (or shared link) on a
+  // directory PG page restores the SAME listing instead of bouncing to Explore.
+  'PG_DIRECTORY_DETAIL',
   // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',

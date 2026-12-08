@@ -14,7 +14,10 @@ import type {
  * them to a safe landing view instead of showing "No listing selected".
  */
 const TRANSIENT_VIEWS: ReadonlySet<string> = new Set([
-  'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'BOOKING', 'NEW_MESSAGE', 'AI_CHAT',
+  // PG_DIRECTORY_DETAIL is NOT transient anymore: its selection
+  // (selectedDirectoryId) is persisted, so the view survives a refresh and the
+  // tenant no longer gets bounced back to Explore on reload.
+  'PG_DETAIL', 'BOOKING', 'NEW_MESSAGE', 'AI_CHAT',
 ]);
 /** Build a shareable/refreshable URL for a view. */
 function viewUrl(view: AppView): string {
@@ -372,6 +375,7 @@ export const useAppStore = create<AppState>()(
         viewHistory: state.viewHistory,
         exploreState: state.exploreState,
         selectedBlogSlug: state.selectedBlogSlug,
+        selectedDirectoryId: state.selectedDirectoryId,
       }) as Partial<AppState>,
       // Merge persisted state with defaults on rehydration
       merge: (persisted, current) => {
@@ -406,6 +410,7 @@ export const useAppStore = create<AppState>()(
           viewHistory: restoredHistory,
           exploreState: p.exploreState ? { ...DEFAULT_EXPLORE, ...p.exploreState } : current.exploreState,
           selectedBlogSlug: p.selectedBlogSlug ?? current.selectedBlogSlug,
+          selectedDirectoryId: p.selectedDirectoryId ?? current.selectedDirectoryId,
         };
       },
     }

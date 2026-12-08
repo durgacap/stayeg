@@ -222,6 +222,38 @@ export async function POST(request: NextRequest) {
       const ensured = await ensureSharing(s);
       if (!ensured) { lastError = 'Could not prepare rooms for this PG'; continue; }
 
+      // Platform-managed capacity growth: directory availability is an ESTIMATE
+      // (the PG confirms the slot at move-in), so when every materialized bed is
+      // taken but the listing still advertises vacancy, materialize one more bed
+      // instead of hard-failing. Hard cap MAX_BEDS_PER_SHARING keeps synthetic
+      // inventory bounded for unclaimed listings.
+      const { count: availableBeds } = await db
+        .from('beds')
+        .select('id', { count: 'exact', head: true })
+        .eq('room_id', ensured.roomId)
+        .eq('status', 'AVAILABLE');
+      if (!availableBeds) {
+        const { count: totalBedsInRoom } = await db
+          .from('beds')
+          .select('id', { count: 'exact', head: true })
+          .eq('room_id', ensured.roomId);
+        if ((totalBedsInRoom ?? 0) < MAX_BEDS_PER_SHARING) {
+          const { data: lastBed } = await db
+            .from('beds')
+            .select('bed_number')
+            .eq('room_id', ensured.roomId)
+            .order('bed_number', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          await db.from('beds').insert({
+            room_id: ensured.roomId,
+            bed_number: (lastBed?.bed_number ?? 0) + 1,
+            status: 'AVAILABLE',
+            price: ensured.price,
+          });
+        }
+      }
+
       // Fetch one free bed in this room
       const { data: freeBed } = await db
         .from('beds')
@@ -232,7 +264,7 @@ export async function POST(request: NextRequest) {
         .limit(1)
         .maybeSingle();
 
-      if (!freeBed) { lastError = 'No beds available in this sharing type'; continue; }
+      if (!freeBed) { lastError = 'This sharing type is fully reserved right now — try another room type'; continue; }
 
       // Atomic compare-and-swap bed claim (same as POST /api/bookings)
       const { data: claimBed } = await db

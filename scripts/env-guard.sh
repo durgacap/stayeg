@@ -26,6 +26,9 @@ if [ "$need_restore" = "1" ] && [ -n "$SRC" ]; then
   cp "$SRC" "$ENVF"
   cp "$SRC" "$PROJ/.env.backup" 2>/dev/null
   echo "ENV_RESTORED ($(wc -c < "$ENVF") bytes)"
+elif [ "$need_restore" = "1" ]; then
+  # Broken env but nothing to restore from — NEVER say OK (keep-alive must not trust this).
+  echo "ENV_BROKEN_NO_SOURCE ($(wc -c < "$ENVF" 2>/dev/null || echo 0) bytes)"
 else
   [ -f "$ENVF" ] && cp "$ENVF" "$PROJ/.env.backup" 2>/dev/null
   echo "ENV_OK ($(wc -c < "$ENVF") bytes)"
