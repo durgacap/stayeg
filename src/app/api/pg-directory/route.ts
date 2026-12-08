@@ -68,7 +68,7 @@ export interface DirectoryListing {
   popularity: number;
   categoryLabel: string;
   areaTier: 'PREMIUM' | 'STANDARD' | 'AFFORDABLE';
-  source: 'DIRECTORY';
+  source: 'DIRECTORY' | 'OWNER';
 }
 
 // In-memory facet cache (avoids scanning 2.4k rows on every request)
@@ -78,6 +78,87 @@ const FACET_TTL_MS = 10 * 60_000;
 interface FacetRow {
   area: string | null;
   category: string | null;
+}
+
+// ── Owner-created listings ────────────────────────────────────────────────
+// Real owner inventory (pgs table) joins the Explore feed so owner-published
+// PGs surface "like real use" next to directory listings. Rows materialized
+// FROM the directory (id 'pgd-*') are excluded — their directory card is
+// already in the feed. Visibility mirrors public GET /api/pgs: not rejected,
+// owner-published, and at least one AVAILABLE bed.
+interface OwnerPgRow {
+  id: string;
+  name: string;
+  address: string | null;
+  city: string | null;
+  area?: string | null;
+  gender: string | null;
+  price: number | null;
+  rating: number | null;
+  total_reviews: number | null;
+  images: string | null;
+  is_verified: boolean | null;
+  owner?: { name: string | null; phone: string | null } | null;
+  rooms: { beds: { status: string }[] }[];
+}
+
+function ownerPgToListing(pg: OwnerPgRow): DirectoryListing {
+  const beds = (pg.rooms || []).flatMap((r) => r.beds || []);
+  const availableBeds = beds.filter((b) => b.status === 'AVAILABLE' || b.status === 'RESERVED').length;
+  const images = typeof pg.images === 'string' ? pg.images.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const genderPolicy = pg.gender === 'MALE' ? 'MALE' as const : pg.gender === 'FEMALE' ? 'FEMALE' as const : 'UNISEX' as const;
+  const price = pg.price || 0;
+  return {
+    id: pg.id,
+    name: pg.name || 'Unnamed PG',
+    area: pg.area || pg.city || 'Bangalore',
+    address: pg.address || pg.city || 'Bangalore',
+    category: 'Owner Listed',
+    phone: pg.owner?.phone || '',
+    rating: pg.rating || 0,
+    reviews: pg.total_reviews || 0,
+    mapsLink: null,
+    directoryStatus: pg.is_verified ? 'VERIFIED' : 'UNVERIFIED',
+    isVerified: pg.is_verified === true,
+    verificationRequested: false,
+    coverImage: images[0] || '',
+    priceFrom: price,
+    priceFrom2026: price,
+    priceFrom2027: price,
+    escalationPct2026: 0,
+    genderPolicy,
+    genderLabel: genderPolicy === 'FEMALE' ? 'Ladies / Women only' : genderPolicy === 'MALE' ? 'Gents / Men only' : 'Co-living (All)',
+    availableBeds,
+    popularity: availableBeds,
+    categoryLabel: 'Owner listed on StayEg',
+    areaTier: 'STANDARD',
+    source: 'OWNER',
+  };
+}
+
+async function fetchOwnerExploreListings(opts: {
+  q: string;
+  gender: string;
+  minRating: number;
+  verifiedOnly: boolean;
+}): Promise<DirectoryListing[]> {
+  let query = supabase
+    .from('pgs')
+    .select('id,name,address,city,area,gender,price,rating,total_reviews,images,is_verified,status,owner:users(name,phone),rooms!inner(*,beds!inner(status))')
+    .not('id', 'like', 'pgd-%')
+    .neq('status', 'REJECTED')
+    .eq('is_published', true)
+    .eq('rooms.beds.status', 'AVAILABLE')
+    .order('created_at', { ascending: false })
+    .limit(24);
+  const safe = opts.q.replace(/[%_\\,()]/g, ' ').trim();
+  if (safe) query = query.or(`name.ilike.%${safe}%,address.ilike.%${safe}%`);
+  if (opts.gender === 'MALE' || opts.gender === 'FEMALE') query = query.eq('gender', opts.gender);
+  if (opts.minRating > 0) query = query.gte('rating', opts.minRating);
+  if (opts.verifiedOnly) query = query.eq('is_verified', true);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return ((data as unknown as OwnerPgRow[]) || []).map(ownerPgToListing);
 }
 
 async function getFacets() {
@@ -242,11 +323,30 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    // Merge owner-created published PGs into the feed (non-fatal: a failure
+    // in the owner query must never break the 2.4k directory feed).
+    let ownerListings: DirectoryListing[] = [];
+    try {
+      ownerListings = await fetchOwnerExploreListings({
+        q,
+        gender,
+        minRating: Number.isNaN(minRating) ? 0 : minRating,
+        verifiedOnly,
+      });
+    } catch (ownerErr) {
+      console.error('Owner listings merge failed (non-fatal):', ownerErr);
+    }
+    // Owner listings lead page 1 (freshest real inventory first); deeper
+    // pages stay pure directory rows. Totals include owner rows so the
+    // client's pagination stays consistent.
+    const mergedTotal = total + ownerListings.length;
+    const mergedListings = page === 1 ? [...ownerListings, ...listings] : listings;
+
     const payload: Record<string, unknown> = {
-      listings,
-      total,
+      listings: mergedListings,
+      total: mergedTotal,
       page,
-      pages: Math.max(1, Math.ceil(total / limit)),
+      pages: Math.max(1, Math.ceil(mergedTotal / limit)),
       limit,
     };
 

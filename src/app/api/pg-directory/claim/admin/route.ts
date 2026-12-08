@@ -29,7 +29,7 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdminSecret } from '@/lib/api-auth';
+import { requireAdminSecret, requireSession } from '@/lib/api-auth';
 import { supabase } from '@/lib/supabase';
 import {
   ledgerFetch,
@@ -37,6 +37,16 @@ import {
 } from '@/lib/directory-ledger';
 import { enrichListing } from '@/lib/pg-enrichment';
 import { notifyUser } from '@/lib/user-notifications';
+
+// AUTH: x-admin-secret header (ADMIN_SECRET env var, fail-closed) OR an ADMIN
+// dashboard session (JWT cookie) — lets the Admin UI manage the claim queue
+// without holding the ops secret.
+async function requireAdminAccess(request: NextRequest): Promise<NextResponse | null> {
+  const session = await requireSession(request).catch(() => null);
+  const role = session && 'user' in session ? (session as { user?: { role?: string } }).user?.role : undefined;
+  if (role === 'ADMIN') return null;
+  return requireAdminSecret(request);
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -110,7 +120,7 @@ const DIRECTORY_SELECT =
 // ---------------------------------------------------------------------------
 
 export async function GET(request: NextRequest) {
-  const authErr = requireAdminSecret(request);
+  const authErr = await requireAdminAccess(request);
   if (authErr) return authErr;
 
   try {
@@ -189,7 +199,7 @@ interface ClaimActionBody {
 }
 
 export async function PUT(request: NextRequest) {
-  const authErr = requireAdminSecret(request);
+  const authErr = await requireAdminAccess(request);
   if (authErr) return authErr;
 
   try {

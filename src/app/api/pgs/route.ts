@@ -6,10 +6,20 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    // Admin scope: the moderation queue needs EVERY PG — PENDING drafts and
+    // unpublished listings included. Without this, GET /api/pgs applied the
+    // public-tenant filters (is_published + AVAILABLE bed) and silently hid
+    // exactly the rows awaiting approval from the Admin PG Verification table.
+    const isAdminScope = searchParams.get('scope') === 'admin';
+    if (isAdminScope) {
+      const auth = await requireSessionWithRole(request, ['ADMIN']);
+      if ('error' in auth) return auth.error;
+    }
+
     // Public tenant listings use INNER joins so that only PGs having at least
     // one AVAILABLE bed are returned (auto-hide when all beds are full);
     // the owner view keeps LEFT joins so draft/empty PGs stay visible.
-    const isPublicListing = !searchParams.get('ownerId');
+    const isPublicListing = !searchParams.get('ownerId') && !isAdminScope;
     let query = supabase
       .from('pgs')
       .select(
@@ -23,7 +33,7 @@ export async function GET(request: NextRequest) {
     const queryStr = searchParams.get('query') || '';
     const minPrice = parseFloat(searchParams.get('minPrice') || '0');
     const maxPrice = parseFloat(searchParams.get('maxPrice') || '999999');
-    const sortBy = searchParams.get('sortBy') || 'rating';
+    const sortBy = searchParams.get('sortBy') || (isAdminScope ? 'newest' : 'rating');
     const city = searchParams.get('city') || 'Bangalore';
     const amenities = searchParams.get('amenities')?.split(',').filter(Boolean) || [];
 
@@ -37,6 +47,9 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Forbidden: you can only view your own PGs' }, { status: 403 });
       }
       query = query.eq('owner_id', ownerId);
+    } else if (isAdminScope) {
+      // Admin moderation view: every PG in every state (PENDING drafts,
+      // unpublished, approved, rejected) — no visibility filters.
     } else {
       // Public tenant view: live listings = owner-published with at least one
       // bookable bed (AVAILABLE/RESERVED) and not rejected by moderation.
@@ -76,7 +89,7 @@ export async function GET(request: NextRequest) {
     else if (sortBy === 'rating') query = query.order('rating', { ascending: false });
     else if (sortBy === 'newest') query = query.order('created_at', { ascending: false });
 
-    query = query.limit(50);
+    query = query.limit(isAdminScope ? 200 : 50);
 
     const { data: pgs, error } = await query;
     if (error) {
@@ -98,7 +111,10 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json(formatted, {
-      headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
+      // Admin scope must NEVER be cached — the moderation table would show
+      // stale statuses after approve/reject (public CDN cache is fine for
+      // the tenant listing feed only).
+      headers: { 'Cache-Control': isAdminScope ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=300' },
     });
   } catch (error) {
     console.error('Error fetching PGs:', error);

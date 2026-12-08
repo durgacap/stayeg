@@ -5,9 +5,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
   Shield, Check, X, AlertTriangle, Building2, Users, BarChart3, Search,
-  Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck,
+  Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck, FileCheck,
 } from 'lucide-react';
 import OwnerApproval from './owner-approval';
+import ClaimApprovals from './claim-approvals';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +29,7 @@ import { STATUSES, CARD_BG, BADGE, TEXT_COLOR } from '@/lib/constants';
 export default function AdminDashboard() {
   const { showToast } = useAppStore();
   const queryClient = useQueryClient();
-  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval'>('overview');
+  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval' | 'claims'>('overview');
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [detailPG, setDetailPG] = useState<any>(null);
@@ -37,7 +38,9 @@ export default function AdminDashboard() {
   const { data: allPGs, isLoading } = useQuery({
     queryKey: ['admin-pgs'],
     queryFn: async () => {
-      const res = await authFetch('/api/pgs');
+      // scope=admin → moderation view: includes PENDING / unpublished rows
+      // (public listing filters would hide exactly the PGs awaiting approval).
+      const res = await authFetch('/api/pgs?scope=admin');
       if (!res.ok) throw new Error('Failed to fetch PGs');
       return res.json();
     },
@@ -70,12 +73,17 @@ export default function AdminDashboard() {
     onError: () => showToast('Failed to update PG status'),
   });
 
-  const pgs = allPGs || [];
-  const users = allUsers || [];
+  // GET /api/auth returns { users: [...] } — an OBJECT, not an array. The
+  // dashboard previously did users.filter() on it and CRASHED on every load
+  // ("Something went wrong"), making the whole Admin console unusable.
+  const pgs = Array.isArray(allPGs) ? allPGs : [];
+  const users = Array.isArray(allUsers) ? allUsers : Array.isArray((allUsers as { users?: unknown[] } | undefined)?.users) ? (allUsers as { users: unknown[] }).users : [];
 
   const filteredPGs = pgs.filter((pg: { status: string; name: string; address: string }) => {
     if (filterStatus !== 'all' && pg.status !== filterStatus) return false;
-    if (searchQuery && !pg.name.toLowerCase().includes(searchQuery.toLowerCase()) && !pg.address.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    const name = (pg.name || '').toLowerCase();
+    const address = (pg.address || '').toLowerCase();
+    if (searchQuery && !name.includes(searchQuery.toLowerCase()) && !address.includes(searchQuery.toLowerCase())) return false;
     return true;
   });
 
@@ -111,6 +119,7 @@ export default function AdminDashboard() {
       <div className="flex bg-muted rounded-xl p-1">
         {([
           { key: 'overview' as const, label: 'PG Verification', icon: BadgeCheck },
+          { key: 'claims' as const, label: 'PG Claims', icon: FileCheck },
           { key: 'owner-approval' as const, label: 'Owner Approvals', icon: UserCheck },
         ]).map((tab) => (
           <button
@@ -131,6 +140,9 @@ export default function AdminDashboard() {
 
       {/* Owner Approval Section */}
       {activeSection === 'owner-approval' && <OwnerApproval />}
+
+      {/* PG Claims Section (directory claim queue) */}
+      {activeSection === 'claims' && <ClaimApprovals />}
 
       {/* PG Verification Section */}
       {activeSection === 'overview' && (

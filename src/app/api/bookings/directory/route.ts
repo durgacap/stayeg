@@ -79,19 +79,54 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'A valid move-in date is required' }, { status: 400 });
     }
 
-    /* ── 1) Load the directory listing ── */
-    const { data: dirRow, error: dirError } = await db
-      .from('pg_directory_imports')
-      .select('id, pg_name, area, address, category, rating_numeric, reviews_numeric, phone, verified_price, directory_status, claim_code, claimed_by_user_id, promoted_pg_id')
-      .eq('id', directoryId)
-      .maybeSingle();
+    /* ── 0) Direct owner-PG resolution ──
+       Owner-created listings (joined to Explore from the pgs table) pass
+       their real pgs id as directoryId. Book against the REAL inventory
+       directly — no directory materialization and no synthetic rooms. */
+    let ownerPg: { id: string; name: string; price: number | null } | null = null;
+    {
+      const { data: directPg } = await db
+        .from('pgs')
+        .select('id, name, price')
+        .eq('id', directoryId)
+        .maybeSingle();
+      if (directPg) ownerPg = directPg;
+    }
 
-    if (dirError || !dirRow) {
-      return NextResponse.json({ error: 'Listing not found. It may have been removed.' }, { status: 404 });
+    /* ── 1) Load the directory listing (skipped for direct owner PGs) ── */
+    let dirRow: {
+      id: string;
+      pg_name: string;
+      area: string | null;
+      address: string | null;
+      category: string | null;
+      rating_numeric: number | null;
+      reviews_numeric: number | null;
+      phone: string | null;
+      verified_price: number | null;
+      directory_status: string;
+      claim_code: string | null;
+      claimed_by_user_id: string | null;
+      promoted_pg_id: string | null;
+    } | null = null;
+
+    if (!ownerPg) {
+      const { data: dirRowData, error: dirError } = await db
+        .from('pg_directory_imports')
+        .select('id, pg_name, area, address, category, rating_numeric, reviews_numeric, phone, verified_price, directory_status, claim_code, claimed_by_user_id, promoted_pg_id')
+        .eq('id', directoryId)
+        .maybeSingle();
+
+      if (dirError || !dirRowData) {
+        return NextResponse.json({ error: 'Listing not found. It may have been removed.' }, { status: 404 });
+      }
+      dirRow = dirRowData;
     }
 
     /* ── 2) Find or materialize the platform PG row ── */
-    let pgId: string | null = null;
+    let pgId: string | null = ownerPg?.id ?? null;
+
+    if (!pgId && dirRow) {
 
     // 2a) Explicit promotion link (owner onboarded manually)
     if (dirRow.promoted_pg_id) {
@@ -163,13 +198,15 @@ export async function POST(request: NextRequest) {
         pgId = createdPg.id;
       }
     }
+    }
 
     /* ── 3) Ensure rooms + beds exist for the requested sharing type ── */
     const { data: rooms } = await db.from('rooms').select('id, room_type, room_code').eq('pg_id', pgId);
 
-    // Build the per-sharing price table for this listing (verified_price is the
-    // baseline monthly rent; standard StayEg sharing deltas apply).
-    const basePrice = dirRow.verified_price || 0;
+    // Build the per-sharing price table for this listing. Directory listings
+    // estimate from verified_price; owner-created PGs use their REAL rent —
+    // and real beds already carry the owner's price on the bed row.
+    const basePrice = ownerPg ? ownerPg.price || 0 : dirRow?.verified_price || 0;
     const priceFor = (s: string): number => {
       switch (s) {
         case 'SINGLE': return Math.round((basePrice * 1.6) / 50) * 50;
@@ -182,8 +219,26 @@ export async function POST(request: NextRequest) {
 
     const ensureSharing = async (s: string): Promise<{ roomId: string; price: number } | null> => {
       const roomType = ROOM_TYPE_BY_SHARING[s];
-      const existing = (rooms || []).find((r) => r.room_type === roomType);
-      if (existing) return { roomId: existing.id, price: priceFor(s) };
+      const existing = (rooms || []).filter((r) => r.room_type === roomType);
+      if (existing.length > 0) {
+        // A PG can have SEVERAL rooms of the same sharing type — the first
+        // may already be full. Prefer one that still has a free bed; fall
+        // back to the first room of the type (directory listings can grow a
+        // synthetic bed there).
+        for (const room of existing) {
+          const { count: freeInRoom } = await db
+            .from('beds')
+            .select('id', { count: 'exact', head: true })
+            .eq('room_id', room.id)
+            .eq('status', 'AVAILABLE');
+          if ((freeInRoom ?? 0) > 0) return { roomId: room.id, price: priceFor(s) };
+        }
+        return { roomId: existing[0].id, price: priceFor(s) };
+      }
+
+      // Owner-created PGs: the owner manages rooms/beds in their dashboard —
+      // never synthesize rooms or inventory for real owner listings.
+      if (ownerPg || !dirRow) return null;
 
       const { data: room, error: roomError } = await db
         .from('rooms')
@@ -222,11 +277,13 @@ export async function POST(request: NextRequest) {
       const ensured = await ensureSharing(s);
       if (!ensured) { lastError = 'Could not prepare rooms for this PG'; continue; }
 
-      // Platform-managed capacity growth: directory availability is an ESTIMATE
-      // (the PG confirms the slot at move-in), so when every materialized bed is
-      // taken but the listing still advertises vacancy, materialize one more bed
-      // instead of hard-failing. Hard cap MAX_BEDS_PER_SHARING keeps synthetic
-      // inventory bounded for unclaimed listings.
+      // Platform-managed capacity growth (directory listings ONLY): directory
+      // availability is an ESTIMATE (the PG confirms the slot at move-in), so
+      // when every materialized bed is taken but the listing still advertises
+      // vacancy, materialize one more bed instead of hard-failing. Hard cap
+      // MAX_BEDS_PER_SHARING keeps synthetic inventory bounded. Owner-created
+      // PGs hold REAL inventory — never grown synthetically.
+      if (!ownerPg) {
       const { count: availableBeds } = await db
         .from('beds')
         .select('id', { count: 'exact', head: true })
@@ -252,6 +309,7 @@ export async function POST(request: NextRequest) {
             price: ensured.price,
           });
         }
+      }
       }
 
       // Fetch one free bed in this room
@@ -320,6 +378,7 @@ export async function POST(request: NextRequest) {
     }
 
     /* ── 4) Store contact details on the booking metadata ledger + notify ── */
+    const pgDisplayName = ownerPg?.name || dirRow?.pg_name || 'the PG';
     try {
       const actor = await getActorId();
       await db.from('activity_log').insert({
@@ -329,7 +388,7 @@ export async function POST(request: NextRequest) {
         entity_id: claimed.bookingId,
         details: JSON.stringify({
           directoryId,
-          directoryName: dirRow.pg_name,
+          directoryName: pgDisplayName,
           sharing: claimed.sharing,
           moveInDate,
           contactName,
@@ -348,7 +407,7 @@ export async function POST(request: NextRequest) {
       await sendNotification({
         userId: authResult.user.id,
         title: 'Booking confirmed 🎉',
-        message: `Your FREE booking at ${dirRow.pg_name} is confirmed for ${new Date(moveInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Pay ₹0 now — settle rent directly with the PG at move-in.`,
+        message: `Your FREE booking at ${pgDisplayName} is confirmed for ${new Date(moveInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}. Pay ₹0 now — settle rent directly with the PG at move-in.`,
         type: 'BOOKING_CONFIRMED',
       });
     } catch { /* non-fatal */ }

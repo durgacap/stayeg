@@ -49,7 +49,7 @@ export interface DirectoryListing {
   isVerified: boolean;
   verificationRequested: boolean;
   // NOTE: claim_code is intentionally NEVER exposed publicly — owner-only proof.
-  source: 'DIRECTORY';
+  source: 'DIRECTORY' | 'OWNER';
 }
 
 function toListing(r: Partial<DirectoryRow>): DirectoryListing {
@@ -71,6 +71,194 @@ function toListing(r: Partial<DirectoryRow>): DirectoryListing {
   };
 }
 
+// ── Owner-created listing detail ──────────────────────────────────────────
+// Same payload shape as the directory detail so the tenant detail page
+// renders owner-published PGs (opened from the Explore feed) identically.
+interface OwnerDetailRow {
+  id: string;
+  name: string;
+  description: string | null;
+  address: string | null;
+  city: string | null;
+  area: string | null;
+  gender: string | null;
+  price: number | null;
+  amenities: string | null;
+  images: string | null;
+  rating: number | null;
+  total_reviews: number | null;
+  is_verified: boolean | null;
+  status: string | null;
+  is_published: boolean | null;
+  phone: string | null;
+  created_at: string;
+  owner?: { id: string; name: string | null; phone: string | null } | null;
+  rooms: { id: string; room_code: string | null; room_type: string | null; beds: { id: string; bed_number: number; status: string; price: number | null }[] }[];
+}
+
+async function buildOwnerListingDetail(request: NextRequest, id: string): Promise<NextResponse> {
+  const { data: pg, error: pgError } = await supabase
+    .from('pgs')
+    .select('id,name,description,address,city,area,gender,price,security_deposit,amenities,images,rating,total_reviews,is_verified,status,is_published,phone,created_at,owner:users(id,name,phone),rooms(*,beds(*))')
+    .eq('id', id)
+    .maybeSingle();
+  if (pgError || !pg) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
+  const row = pg as unknown as OwnerDetailRow;
+
+  // Visibility: published non-rejected listings are public; unpublished or
+  // rejected ones stay visible only to their owner or an admin.
+  const publiclyVisible = row.is_published === true && row.status !== 'REJECTED';
+  const auth = await requireSession(request).catch(() => ({ user: null }) as never);
+  const viewer = (auth as { user?: { id: string; role?: string } | null }).user || null;
+  if (!publiclyVisible) {
+    const isOwnerOrAdmin = !!viewer && (viewer.role === 'ADMIN' || viewer.id === row.owner?.id);
+    if (!isOwnerOrAdmin) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
+  }
+
+  const beds = (row.rooms || []).flatMap((r) => r.beds || []);
+  const availableBeds = beds.filter((b) => b.status === 'AVAILABLE' || b.status === 'RESERVED').length;
+  const images = typeof row.images === 'string' ? row.images.split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const area = row.area || row.city || 'Bangalore';
+  const genderPolicy = row.gender === 'MALE' ? 'MALE' as const : row.gender === 'FEMALE' ? 'FEMALE' as const : 'UNISEX' as const;
+  const price = row.price || 0;
+
+  const base: DirectoryBase = {
+    id: row.id,
+    pg_name: row.name,
+    area,
+    address: row.address || area,
+    category: 'Owner Listed',
+    phone: row.phone || row.owner?.phone || null,
+    rating_numeric: row.rating,
+    reviews_numeric: row.total_reviews,
+    maps_link: null,
+    directory_status: row.is_verified ? 'VERIFIED' : 'UNVERIFIED',
+    claim_code: '',
+  };
+  const enrichment = enrichListing(base);
+  // Real owner values beat the deterministic estimates
+  enrichment.priceFrom = price;
+  enrichment.priceFrom2026 = price;
+  enrichment.priceFrom2027 = price;
+  enrichment.escalationPct2026 = 0;
+  enrichment.genderPolicy = genderPolicy;
+  enrichment.genderLabel = genderPolicy === 'FEMALE' ? 'Ladies / Women only' : genderPolicy === 'MALE' ? 'Gents / Men only' : 'Co-living (All)';
+  enrichment.availableBeds = availableBeds;
+  if (images[0]) enrichment.coverImage = images[0];
+
+  // Real inventory: roomOptions built from the owner's ACTUAL rooms/beds so
+  // the detail table and booking dropdown show true availability + prices
+  // (never the deterministic estimates).
+  const ROOM_TYPE_TO_SHARING: Record<string, 'SINGLE' | 'TWO_SHARING' | 'THREE_SHARING' | 'FOUR_SHARING'> = {
+    SINGLE: 'SINGLE', DOUBLE: 'TWO_SHARING', TRIPLE: 'THREE_SHARING', DORMITORY: 'FOUR_SHARING',
+  };
+  const SHARING_LABELS: Record<string, string> = {
+    SINGLE: 'Single Room', TWO_SHARING: '2 Sharing', THREE_SHARING: '3 Sharing', FOUR_SHARING: '4+ / Dormitory',
+  };
+  const agg = new Map<string, { available: number; price: number | null }>();
+  for (const room of row.rooms || []) {
+    const sharing = ROOM_TYPE_TO_SHARING[room.room_type || ''];
+    if (!sharing) continue;
+    const cur = agg.get(sharing) || { available: 0, price: null };
+    for (const b of room.beds || []) {
+      if (b.status === 'AVAILABLE' || b.status === 'RESERVED') {
+        cur.available += 1;
+        if (cur.price === null && typeof b.price === 'number' && b.price > 0) cur.price = b.price;
+      }
+    }
+    agg.set(sharing, cur);
+  }
+  const sharingOrder = ['SINGLE', 'TWO_SHARING', 'THREE_SHARING', 'FOUR_SHARING'];
+  enrichment.roomOptions = sharingOrder
+    .filter((s) => (agg.get(s)?.available || 0) > 0)
+    .map((s) => ({
+      sharing: s as 'SINGLE' | 'TWO_SHARING' | 'THREE_SHARING' | 'FOUR_SHARING',
+      label: SHARING_LABELS[s],
+      price: agg.get(s)!.price ?? price,
+      deposit: row.security_deposit || 0,
+      available: agg.get(s)!.available,
+    }));
+
+  // Truthful owner description (the deterministic template always says
+  // "currently unverified" — wrong for verified owner listings).
+  enrichment.description = `${row.name || 'This PG'} is owner-listed on StayEg.${row.description ? ` ${row.description}` : ''} Rooms are available in ${enrichment.roomOptions.map((r) => r.label).join(', ') || 'multiple configurations'} starting from ₹${price.toLocaleString('en-IN')}/month.${row.is_verified ? ' This is a StayEg-verified listing.' : ' Owner verification is in progress.'}`;
+
+  const [reviews, interestCounts] = await Promise.all([
+    fetchDirectoryReviews(id, 30),
+    countInterests([id]),
+  ]);
+
+  let myInterest: Record<string, unknown> | null = null;
+  let myReview: Record<string, unknown> | null = null;
+  if (viewer?.id) {
+    const interests = await ledgerFetch('PG_INTEREST', { entityId: id, userId: viewer.id, limit: 5 });
+    const active = interests.find((i) => i.details.status !== 'WITHDRAWN');
+    if (active) {
+      myInterest = {
+        id: active.id,
+        type: active.details.type || 'INTEREST',
+        status: active.details.status || 'NEW',
+        moveInDate: active.details.moveInDate || null,
+        createdAt: active.created_at,
+      };
+    }
+    const mine = reviews.find((r) => r.userId === viewer.id);
+    if (mine) myReview = { id: mine.id, rating: mine.rating, title: mine.title, body: mine.body };
+  }
+
+  // Similar listings in the same area (directory rows; owner rows are few)
+  let similar: (ReturnType<typeof toListing> & { coverImage: string; priceFrom: number })[] = [];
+  const { data: simRows, error: simErr } = await supabase
+    .from('pg_directory_imports')
+    .select('id,pg_name,area,address,category,phone,rating_numeric,reviews_numeric,maps_link,directory_status')
+    .eq('area', area)
+    .eq('is_pg_candidate', true)
+    .neq('id', id)
+    .order('rating_numeric', { ascending: false, nullsFirst: false })
+    .limit(6);
+  if (!simErr && simRows) {
+    similar = (simRows as DirectoryRow[]).map((s) => {
+      const l = toListing(s);
+      const e = enrichListing({
+        id: s.id, pg_name: s.pg_name, area: s.area, address: s.address, category: s.category,
+        phone: s.phone, rating_numeric: s.rating_numeric, reviews_numeric: s.reviews_numeric,
+      });
+      return { ...l, coverImage: e.coverImage, priceFrom: e.priceFrom };
+    });
+  }
+
+  return NextResponse.json({
+    listing: {
+      id: row.id,
+      name: row.name || 'Unnamed PG',
+      area,
+      address: row.address || area,
+      category: 'Owner Listed',
+      phone: row.phone || row.owner?.phone || '',
+      rating: row.rating || 0,
+      reviews: row.total_reviews || 0,
+      mapsLink: null,
+      directoryStatus: row.is_verified ? 'VERIFIED' : 'UNVERIFIED',
+      isVerified: row.is_verified === true,
+      verificationRequested: false,
+      source: 'OWNER',
+      website: null,
+      ratingRaw: null,
+      reviewsRaw: null,
+      importBatch: null,
+      createdAt: row.created_at,
+      enrichment,
+      ownerName: row.owner?.name || null,
+      description: row.description || null,
+    },
+    reviews,
+    interestCount: interestCounts[id] || 0,
+    myInterest,
+    myReview,
+    similar,
+  });
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -86,8 +274,13 @@ export async function GET(
       .limit(1);
 
     if (error) throw new Error(`Directory detail failed: ${error.message}`);
-    const row = (data as DirectoryRow[] | null)?.[0];
-    if (!row) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
+    const row = (data as DirectoryRow[] | null)?.[0] ?? null;
+
+    // Owner-created PGs (pgs table) joined the Explore feed — when the id is
+    // not a directory row, resolve it as an owner listing instead of 404.
+    if (!row) {
+      return await buildOwnerListingDetail(request, id);
+    }
 
     // "Verification requested" = pending owner claim in the ledger
     // (directory_status CHECK constraint only allows UNVERIFIED/VERIFIED/CLAIMED)
