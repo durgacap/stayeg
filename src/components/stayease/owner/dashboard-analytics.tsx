@@ -6,7 +6,7 @@ import { motion, type Variants } from 'framer-motion';
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BedDouble, BellRing,
   BookOpen, Building2, CalendarDays, ChevronRight, Clock, CreditCard, Crown,
-  IndianRupee, MessageSquare, Phone, Sparkles, TrendingUp, UserCog, Users,
+  IndianRupee, MessageSquare, Phone, QrCode, Sparkles, TrendingUp, UserCog, Users,
   type LucideIcon,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -240,6 +240,7 @@ export default function OwnerDashboard() {
 
   const quickActions: QuickAction[] = [
     { label: 'Add PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal', run: () => setCurrentView('OWNER_PGS') },
+    { label: 'QR Check-in', icon: QrCode, gradient: 'from-brand-deep to-brand-teal', run: () => setCurrentView('OWNER_QR') },
     { label: 'My Profile', icon: UserCog, gradient: 'from-brand-deep to-brand-teal', run: () => setCurrentView('OWNER_PROFILE') },
     { label: 'View Tenants', icon: Users, gradient: 'from-emerald-500 to-green-600', run: () => setCurrentView('OWNER_TENANTS') },
     { label: 'Rooms & Beds', icon: BedDouble, gradient: 'from-teal-500 to-cyan-500', run: () => setCurrentView('OWNER_ROOMS') },

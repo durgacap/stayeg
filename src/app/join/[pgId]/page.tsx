@@ -248,11 +248,25 @@ export default function JoinPGPage({ params }: { params: Promise<{ pgId: string 
                   <div className="flex justify-between"><span className="text-muted-foreground">Bed</span><span className="font-semibold text-foreground">#{success.booking.bedNumber}</span></div>
                 )}
                 <div className="flex justify-between"><span className="text-muted-foreground">Move-in</span><span className="font-semibold text-foreground">{new Date(success.booking.checkInDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">Status</span><Badge className="bg-green-100 text-green-700 border-0">Confirmed</Badge></div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Status</span>
+                  {success.booking.status === 'PENDING' ? (
+                    <Badge className="bg-amber-100 text-amber-700 border-0">Waiting for owner approval</Badge>
+                  ) : (
+                    <Badge className="bg-green-100 text-green-700 border-0">Confirmed</Badge>
+                  )}
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground text-center">
-                The PG owner can see your check-in instantly in their StayEg dashboard. Remember your login{success.isNewAccount ? ' — your account was just created' : ''}!
-              </p>
+              {success.booking.status === 'PENDING' ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-center">
+                  <p className="text-sm font-medium text-amber-900">The PG owner will approve your request shortly</p>
+                  <p className="text-xs text-amber-700/80 mt-0.5">You will get a notification the moment it is approved. Remember your login{success.isNewAccount ? ' — your account was just created' : ''}!</p>
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground text-center">
+                  The PG owner can see your check-in instantly in their StayEg dashboard. Remember your login{success.isNewAccount ? ' — your account was just created' : ''}!
+                </p>
+              )}
               <Button
                 onClick={() => { window.location.href = '/?view=TENANT_MY_STAY'; }}
                 className="w-full h-12 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white rounded-xl font-semibold"
