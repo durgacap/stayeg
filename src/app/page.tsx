@@ -63,6 +63,7 @@ const OwnerDashboard = dynamic(() => import('@/components/stayease/owner/dashboa
 const PGManagement = dynamic(() => import('@/components/stayease/owner/pg-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const RoomManagement = dynamic(() => import('@/components/stayease/owner/room-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantManagement = dynamic(() => import('@/components/stayease/owner/tenant-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const TenantDetail = dynamic(() => import('@/components/stayease/owner/tenant-detail').then(m => m.TenantDetail).catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const RentManagement = dynamic(() => import('@/components/stayease/owner/rent-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const VendorManagement = dynamic(() => import('@/components/stayease/owner/vendor-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const WorkerManagement = dynamic(() => import('@/components/stayease/owner/worker-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -210,11 +211,12 @@ const DEEPLINK_VIEWS = new Set([
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',
   'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES', 'OWNER_ANNOUNCEMENTS', 'OWNER_PG_SETTINGS',
+  'OWNER_TENANT_DETAIL',
   // Tenant QR scanner — reachable from the Home quick action AND shareable links
   'QR_SCAN',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER', 'OWNER_TENANT_DETAIL']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
@@ -451,7 +453,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_TENANT_DETAIL','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (
@@ -473,6 +475,7 @@ function MainContent() {
         case 'OWNER_PGS': return <PGManagement />;
         case 'OWNER_ROOMS': return <RoomManagement />;
         case 'OWNER_TENANTS': return <TenantManagement />;
+        case 'OWNER_TENANT_DETAIL': return <TenantDetail />;
         case 'OWNER_RENT': return <RentManagement />;
         case 'OWNER_VENDORS': return <VendorManagement />;
         case 'OWNER_WORKERS': return <WorkerManagement />;

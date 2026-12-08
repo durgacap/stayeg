@@ -58,6 +58,7 @@ export type AppView =
   | 'OWNER_PGS'
   | 'OWNER_ROOMS'
   | 'OWNER_TENANTS'
+  | 'OWNER_TENANT_DETAIL'
   | 'OWNER_RENT'
   | 'OWNER_VENDORS'
   | 'OWNER_WORKERS'

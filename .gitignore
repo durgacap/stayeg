@@ -74,3 +74,4 @@ scripts/env-canonical.env
 .env.local
 download/
 scripts/env-local.env
+tool-results/

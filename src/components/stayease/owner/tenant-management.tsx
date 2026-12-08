@@ -2,11 +2,11 @@
 
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   Search, Users, Phone, BedDouble, Plus, Trash2, X, Check,
   Loader2, MessageSquare, ArrowRightLeft, StickyNote, Filter, UserPlus,
-  ChevronDown, ChevronUp, Mail, CalendarDays, ShieldCheck, ShieldAlert,
+  ChevronRight, Mail, CalendarDays, ShieldCheck, ShieldAlert,
   ShieldQuestion, IndianRupee, BadgeCheck, Clock,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -95,13 +95,12 @@ const emptyForm = {
 };
 
 export default function TenantManagement() {
-  const { showToast, currentUser } = useAppStore();
+  const { showToast, currentUser, setSelectedTenantId, setCurrentView } = useAppStore();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterPG, setFilterPG] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
   const [selectedTenant, setSelectedTenant] = useState<TenantRecord | null>(null);
-  const [expandedTenant, setExpandedTenant] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -300,6 +299,13 @@ export default function TenantManagement() {
   });
 
   const resetForm = () => setForm(emptyForm);
+  /** Open the full tenant profile page (OWNER_TENANT_DETAIL). */
+  const openTenantDetail = (t: TenantRecord) => {
+    const id = t.bookingId || t.booking_id;
+    if (!id) return;
+    setSelectedTenantId(id);
+    setCurrentView('OWNER_TENANT_DETAIL');
+  };
   const openMoveDialog = (t: TenantRecord) => { setSelectedTenant(t); setMoveTarget({ roomId: '', bedId: '' }); setMoveOpen(true); };
   const openNoteDialog = (t: TenantRecord) => { setSelectedTenant(t); setTenantNote(t.notes || ''); setNoteOpen(true); };
   const openRentDialog = (t: TenantRecord) => { setSelectedTenant(t); setRentForm({ rentAmount: t.rentAmount != null ? String(t.rentAmount) : '', rentDueDay: String(t.rentDueDay || 5) }); setRentOpen(true); };
@@ -475,11 +481,18 @@ export default function TenantManagement() {
           {filteredTenants.map((tenant: TenantRecord, index: number) => {
             const isPending = tenant.status === 'PENDING';
             const rentStatus = tenant.currentMonthRentStatus || 'NO_RECORD';
-            const isExpanded = expandedTenant === tenant.bookingId;
             const bookingKey = tenant.bookingId || tenant.booking_id;
             return (
               <motion.div key={bookingKey} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.03 }}>
-                <Card className={`hover:shadow-md transition-all ${isPending ? 'border-amber-300 bg-amber-50/40' : ''}`}>
+                <Card
+                  className={`hover:shadow-md hover:border-brand-teal/40 cursor-pointer transition-all ${isPending ? 'border-amber-300 bg-amber-50/40' : ''}`}
+                  onClick={() => openTenantDetail(tenant)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTenantDetail(tenant); } }}
+                  title="Open tenant profile"
+                  aria-label={`Open profile of ${tenant.name || 'tenant'}`}
+                >
                   <CardContent className="p-4">
                     <div className="flex items-center gap-3">
                       <Avatar className="size-11 shrink-0">
@@ -502,57 +515,24 @@ export default function TenantManagement() {
                       <div className="flex items-center gap-1 shrink-0">
                         {isPending ? (
                           <>
-                            <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: true })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors disabled:opacity-50" title="Approve onboarding"><Check className="size-3.5" /></button>
-                            <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: false })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors disabled:opacity-50" title="Decline request"><X className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); approvalMutation.mutate({ bookingId: bookingKey, approve: true }); }} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors disabled:opacity-50" title="Approve onboarding"><Check className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); approvalMutation.mutate({ bookingId: bookingKey, approve: false }); }} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors disabled:opacity-50" title="Decline request"><X className="size-3.5" /></button>
                           </>
                         ) : (
                           <>
                             {tenant.phone && (
-                              <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                              <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                             )}
-                            <button onClick={() => openKycDialog(tenant)} className="p-2 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors" title="KYC details"><ShieldCheck className="size-3.5" /></button>
-                            <button onClick={() => openRentDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
-                            <button onClick={() => openNoteDialog(tenant)} className="p-2 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors" title="Notes"><StickyNote className="size-3.5" /></button>
-                            <button onClick={() => openMoveDialog(tenant)} className="p-2 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition-colors" title="Move bed"><ArrowRightLeft className="size-3.5" /></button>
-                            <button onClick={() => { setSelectedTenant(tenant); setDeleteOpen(true); }} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Remove"><Trash2 className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); openKycDialog(tenant); }} className="p-2 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors" title="KYC details"><ShieldCheck className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); openRentDialog(tenant); }} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); openNoteDialog(tenant); }} className="p-2 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors" title="Notes"><StickyNote className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); openMoveDialog(tenant); }} className="p-2 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition-colors" title="Move bed"><ArrowRightLeft className="size-3.5" /></button>
+                            <button onClick={(e) => { e.stopPropagation(); setSelectedTenant(tenant); setDeleteOpen(true); }} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Remove"><Trash2 className="size-3.5" /></button>
                           </>
                         )}
-                        <button onClick={() => setExpandedTenant(isExpanded ? null : bookingKey)} className="p-2 rounded-lg hover:bg-muted transition-colors">{isExpanded ? <ChevronUp className="size-3.5 text-muted-foreground" /> : <ChevronDown className="size-3.5 text-muted-foreground" />}</button>
+                        <ChevronRight className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
                       </div>
                     </div>
-                    {/* Expanded details */}
-                    <AnimatePresence>
-                      {isExpanded && (
-                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
-                          <Separator className="my-3" />
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                            <div><span className="text-muted-foreground">Email</span><p className="font-medium truncate">{tenant.email || 'N/A'}</p></div>
-                            <div><span className="text-muted-foreground">PG</span><p className="font-medium">{tenant.pgName || 'N/A'}</p></div>
-                            <div><span className="text-muted-foreground">Room / Bed</span><p className="font-medium">{tenant.roomCode ? `${tenant.roomCode} - #${tenant.bedNumber ?? '?'}` : 'N/A'}{tenant.floor != null ? ` · Floor ${tenant.floor}` : ''}</p></div>
-                            <div><span className="text-muted-foreground">Due Day</span><p className="font-medium">{tenant.rentDueDay}th of month</p></div>
-                            <div><span className="text-muted-foreground">Joined</span><p className="font-medium">{tenant.joinedAt ? formatDate(tenant.joinedAt) : tenant.checkInDate ? formatDate(tenant.checkInDate) : 'N/A'}</p></div>
-                            <div><span className="text-muted-foreground">Notes</span><p className="font-medium truncate">{tenant.notes || 'None'}</p></div>
-                            <div><span className="text-muted-foreground">Aadhaar</span><p className="font-medium">{tenant.hasAadhaar ? 'On record' : 'Not provided'}</p></div>
-                            <div><span className="text-muted-foreground">Rent override</span><p className="font-medium">{tenant.rentOverridden ? 'Custom per tenant' : 'Bed default'}</p></div>
-                          </div>
-                          {tenant.rentRecords && tenant.rentRecords.length > 0 && (
-                            <div className="mt-4">
-                              <p className="text-sm font-semibold mb-2">Rent History</p>
-                              <div className="space-y-1.5">
-                                {tenant.rentRecords.map(record => (
-                                  <div key={record.id} className="flex items-center justify-between p-2 bg-muted/50 rounded-lg text-sm">
-                                    <span className="text-muted-foreground">{record.month}</span>
-                                    <span className="font-medium">{formatCurrency(record.amount)}</span>
-                                    <Badge className={rentStatusBadge(record.status)}>{record.status}</Badge>
-                                    {record.paidDate && <span className="text-xs text-muted-foreground">{formatDate(record.paidDate)}</span>}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
                   </CardContent>
                 </Card>
               </motion.div>
@@ -645,9 +625,9 @@ export default function TenantManagement() {
               <Separator />
               <div className="flex items-center gap-4">
                 <span className="text-muted-foreground">Documents:</span>
-                <Badge variant="outline" className={kycDetail.documents?.aadhaarFront ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID front {kycDetail.documents?.aadhaarFront ? '✓' : '—'}</Badge>
-                <Badge variant="outline" className={kycDetail.documents?.aadhaarBack ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID back {kycDetail.documents?.aadhaarBack ? '✓' : '—'}</Badge>
-                <Badge variant="outline" className={kycDetail.documents?.selfie ? BADGE.green : 'bg-gray-100 text-gray-600'}>Selfie {kycDetail.documents?.selfie ? '✓' : '—'}</Badge>
+                <Badge variant="outline" className={kycDetail.documents?.aadhaarFront ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID front {kycDetail.documents?.aadhaarFront ? 'Yes' : 'No'}</Badge>
+                <Badge variant="outline" className={kycDetail.documents?.aadhaarBack ? BADGE.green : 'bg-gray-100 text-gray-600'}>ID back {kycDetail.documents?.aadhaarBack ? 'Yes' : 'No'}</Badge>
+                <Badge variant="outline" className={kycDetail.documents?.selfie ? BADGE.green : 'bg-gray-100 text-gray-600'}>Selfie {kycDetail.documents?.selfie ? 'Yes' : 'No'}</Badge>
               </div>
               {kycDetail.updatedAt && <p className="text-xs text-muted-foreground">Last updated {formatDate(kycDetail.updatedAt)}</p>}
               <p className="text-xs text-muted-foreground">Tenants complete KYC from Profile → KYC Verification, with optional AI auto-read of their Aadhaar/PAN photo.</p>

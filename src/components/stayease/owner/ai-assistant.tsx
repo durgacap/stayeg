@@ -1,59 +1,172 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+/**
+ * StayEg AI — floating FAB + slide-in chat panel for PG owners.
+ *
+ * Backend contracts:
+ *   POST /api/ai/chat  -> not used here; we call POST /api/ai-chat
+ *   POST /api/ai-chat  { messages:[{role,content}], language:'en'|'kn'|'te'|'hi', context:'owner' }
+ *                      -> { success, reply, actions?:[{type:'navigate',view,label?}], fallback? }
+ *                      May take 10-60s (agentic) — a friendly "thinking" state covers it.
+ *   POST /api/ai/tts   { text } -> audio/wav bytes (cached per text, revoked on unmount)
+ *   POST /api/ai/asr   { audioBase64 } -> { success, text }
+ */
+
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  MessageSquare, X, Send, Bot, User, Sparkles, Plus, CreditCard, MessageCircle,
-  BarChart3, Building2, ChevronRight, Loader2,
+  Mic, Send, Bot, User, Sparkles, Square, Volume2, VolumeX, X,
 } from 'lucide-react';
 import { authFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
 import { useAppStore } from '@/store/use-app-store';
+import { toast } from '@/lib/toast';
 import type { AppView } from '@/lib/types';
 
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: Date;
+/* ------------------------------------------------------------------ */
+/* Module-level audio singleton + TTS blob cache                       */
+/* ------------------------------------------------------------------ */
+
+/** Only one sound at a time: starting a new reply stops the previous one. */
+let currentAudio: HTMLAudioElement | null = null;
+/** Blob object-URL cache keyed by the reply text (avoids re-fetching TTS). */
+const ttsCache = new Map<string, string>();
+
+function playAudioUrl(url: string) {
+  try {
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio.src = '';
+    }
+    const audio = new Audio(url);
+    currentAudio = audio;
+    audio.play().catch(() => { /* autoplay guards — stay silent */ });
+  } catch { /* silent */ }
 }
 
-const QUICK_ACTIONS = [
-  { label: 'Add Room', icon: Plus, action: 'add_room' },
-  { label: 'Check Rent Status', icon: CreditCard, action: 'rent_status' },
-  { label: 'View Complaints', icon: MessageCircle, action: 'view_complaints' },
-  { label: 'Dashboard Summary', icon: BarChart3, action: 'summary' },
-  { label: 'Manage PGs', icon: Building2, action: 'manage_pgs' },
+/* ------------------------------------------------------------------ */
+/* Static config                                                       */
+/* ------------------------------------------------------------------ */
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  time?: string;
+  actions?: { type: string; view: string; label?: string }[];
+}
+
+const LANGUAGES: { code: 'en' | 'kn' | 'te' | 'hi'; label: string }[] = [
+  { code: 'en', label: 'English' },
+  { code: 'kn', label: 'ಕನ್ನಡ' },
+  { code: 'te', label: 'తెలుగు' },
+  { code: 'hi', label: 'हिन्दी' },
 ];
 
-const AI_RESPONSES: Record<string, string> = {
-  add_room: "Sure! I'll help you add a new room. 🏠\n\nYou can:\n1. Go to **Room & Bed Management** from the sidebar\n2. Select your PG property\n3. Click **Add Room** and fill in the details\n\nWould you like me to navigate you there?",
-  rent_status: "Here's a quick overview of your rent status: 📊\n\n• **Total Collected**: ₹2,45,000 this month\n• **Pending Payments**: 3 tenants\n• **Pending Amount**: ₹36,000\n• **Overdue**: 1 payment\n\nWould you like to see the detailed breakdown?",
-  view_complaints: "You currently have complaints to review: ⚠️\n\n🔴 **2 Urgent** - Need immediate attention\n🟠 **1 High Priority** - Should address today\n🟡 **3 Medium** - Can schedule this week\n\nI recommend addressing the urgent WiFi and security issues first.",
-  summary: "Here's your dashboard summary for today: 📈\n\n🏨 **PG Properties**: 3 active\n🛏️ **Total Beds**: 52 (68% occupied)\n👥 **Active Tenants**: 35\n💰 **Monthly Revenue**: ₹2,45,000\n⭐ **Avg Rating**: 4.3/5.0\n\nYour occupancy rate improved by 5% this month! Great job!",
-  manage_pgs: "Your PG properties overview: 🏢\n\n1. **Sunrise PG - Koramangala** ⭐4.5 (72% occupied)\n2. **Green Valley PG - HSR Layout** ⭐4.2 (65% occupied)\n3. **Cozy Corner PG - BTM Layout** ⭐4.1 (58% occupied)\n\nWould you like to manage a specific property?",
+const LANGUAGE_STORAGE_KEY = 'stayeg_ai_language';
+const VOICE_STORAGE_KEY = 'stayeg_ai_voice';
+
+/** Views the backend is allowed to navigate the owner to. */
+const OWNER_ACTION_VIEWS: ReadonlySet<string> = new Set([
+  'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
+  'OWNER_COMPLAINTS', 'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES',
+  'OWNER_ANNOUNCEMENTS', 'OWNER_QR', 'OWNER_PG_SETTINGS', 'OWNER_WORKERS',
+  'OWNER_VENDORS',
+]);
+
+const ACTION_VIEW_LABELS: Record<string, string> = {
+  OWNER_DASHBOARD: 'Open Dashboard',
+  OWNER_PGS: 'Open My PGs',
+  OWNER_ROOMS: 'Open Rooms & Beds',
+  OWNER_TENANTS: 'Open Tenants',
+  OWNER_RENT: 'Open Rent',
+  OWNER_COMPLAINTS: 'Open Complaints',
+  OWNER_MENU: 'Open Daily Menu',
+  OWNER_INVENTORY: 'Open Inventory',
+  OWNER_EXPENSES: 'Open Expense Diary',
+  OWNER_ANNOUNCEMENTS: 'Open Announcements',
+  OWNER_QR: 'Open QR Check-in',
+  OWNER_PG_SETTINGS: 'Open PG Settings',
+  OWNER_WORKERS: 'Open Staff',
+  OWNER_VENDORS: 'Open Vendors',
 };
 
+const QUICK_PROMPTS = [
+  'Show my summary',
+  'Who is due for rent?',
+  'Add expense',
+  'Approve pending tenants',
+  'Daily menu',
+  'Send announcement',
+];
+
+const WELCOME: ChatMessage = {
+  role: 'assistant',
+  content:
+    'Hello! I am your StayEg assistant. Ask me anything about your PG — rooms, rent, tenants, expenses or complaints. You can also type or speak in Kannada, Telugu or Hindi.',
+};
+
+/** Render **bold** and bullet lines from the assistant reply as plain JSX. */
+function ReplyBody({ content }: { content: string }) {
+  return (
+    <>
+      {content.split('\n').map((line, i) => (
+        <p key={i} className={line === '' ? 'h-2' : 'whitespace-pre-wrap'}>
+          {line.split('**').map((part, j) => (j % 2 === 1 ? <strong key={j}>{part}</strong> : part))}
+        </p>
+      ))}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Component                                                           */
+/* ------------------------------------------------------------------ */
+
 export default function AIAssistant() {
-  const { isAIChatOpen, setAIChatOpen, setCurrentView, currentRole } = useAppStore();
-  const [isTyping, setIsTyping] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: "Hello! 👋 I'm your StayEg AI assistant. I can help you manage your PG properties efficiently.\n\nTry one of the quick actions below or ask me anything about your PG management!",
-      timestamp: new Date(),
-    },
-  ]);
+  const { isAIChatOpen, setAIChatOpen, setCurrentView } = useAppStore();
+
+  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [language, setLanguage] = useState<'en' | 'kn' | 'te' | 'hi'>('en');
+  const [voiceOn, setVoiceOn] = useState(true);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /* Restore persisted preferences once on mount. */
+  useEffect(() => {
+    try {
+      const savedLang = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      if (savedLang && ['en', 'kn', 'te', 'hi'].includes(savedLang)) {
+        setLanguage(savedLang as 'en' | 'kn' | 'te' | 'hi');
+      }
+      const savedVoice = localStorage.getItem(VOICE_STORAGE_KEY);
+      if (savedVoice !== null) setVoiceOn(savedVoice === 'on');
+    } catch { /* storage unavailable */ }
+  }, []);
+
+  /* Cleanup on unmount: stop audio + mic, revoke cached object URLs. */
+  useEffect(() => () => {
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    if (recordTimerRef.current) clearTimeout(recordTimerRef.current);
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    ttsCache.forEach((url) => { try { URL.revokeObjectURL(url); } catch { /* noop */ } });
+    ttsCache.clear();
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isThinking]);
 
   useEffect(() => {
     if (isAIChatOpen) {
@@ -61,105 +174,180 @@ export default function AIAssistant() {
     }
   }, [isAIChatOpen]);
 
-  const ACTION_TO_VIEW: Record<string, AppView> = {
-    add_room: 'OWNER_ROOMS',
-    rent_status: 'OWNER_RENT',
-    view_complaints: 'OWNER_COMPLAINTS',
-    summary: 'OWNER_DASHBOARD',
-    manage_pgs: 'OWNER_PGS',
-  };
+  /* ---------------- speech output (TTS) ---------------- */
 
-  const handleQuickAction = (action: string, label: string) => {
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: label,
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, userMsg]);
-
-    setTimeout(() => {
-      const aiMsg: Message = {
-        id: `ai-${Date.now()}`,
-        role: 'assistant',
-        content: AI_RESPONSES[action] || "I'm processing your request. Let me fetch the information for you...",
-        timestamp: new Date(),
-      };
-      setMessages(prev => [...prev, aiMsg]);
-    }, 800);
-
-    if (ACTION_TO_VIEW[action]) {
-      navigateTo(ACTION_TO_VIEW[action]);
+  const speak = useCallback(async (text: string) => {
+    const cached = ttsCache.get(text);
+    if (cached) {
+      playAudioUrl(cached);
+      return;
     }
-  };
-
-  const handleSend = () => {
-    if (!input.trim()) return;
-    const userMsg: Message = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: input.trim(),
-      timestamp: new Date(),
-    };
-    setMessages(prev => [...prev, userMsg]);
-    setInput('');
-
-    const userQuery = input.trim();
-    setIsTyping(true);
-
-    setTimeout(() => {
-      getAIResponse(userQuery).then((response) => {
-        setIsTyping(false);
-        const aiMsg: Message = {
-          id: `ai-${Date.now()}`,
-          role: 'assistant',
-          content: response,
-          timestamp: new Date(),
-        };
-        setMessages(prev => [...prev, aiMsg]);
+    try {
+      const res = await authFetch('/api/ai/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
       });
-    }, 600);
-  };
+      if (!res.ok) return; // TTS failure is silent by design
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      ttsCache.set(text, url);
+      playAudioUrl(url);
+    } catch { /* silent — never toast-spam on TTS */ }
+  }, []);
 
-  const getFallbackResponse = (query: string): string => {
-    const q = query.toLowerCase();
-    if (q.includes('room') || q.includes('bed') || q.includes('add')) return AI_RESPONSES.add_room;
-    if (q.includes('rent') || q.includes('payment') || q.includes('due')) return AI_RESPONSES.rent_status;
-    if (q.includes('complaint') || q.includes('issue') || q.includes('problem')) return AI_RESPONSES.view_complaints;
-    if (q.includes('summary') || q.includes('overview') || q.includes('dashboard')) return AI_RESPONSES.summary;
-    if (q.includes('pg') || q.includes('property') || q.includes('manage')) return AI_RESPONSES.manage_pgs;
-    return "I'd be happy to help you with that! Here are some things I can assist with:\n\n• Managing rooms and beds\n• Checking rent payment status\n• Reviewing complaints\n• Dashboard analytics\n• PG property management\n\nTry asking about any of these topics or use the quick actions below.";
-  };
+  /* ---------------- send / receive ---------------- */
 
-  const getAIResponse = async (question: string): Promise<string> => {
-    // Demo mode: authFetch short-circuits with a synthetic empty body, so the
-    // real API is unreachable — answer locally instead of failing with
-    // "I'm sorry, I couldn't process that".
+  const sendMessage = useCallback(async (rawText?: string) => {
+    const text = (rawText ?? input).trim();
+    if (!text || isThinking) return;
+
+    const userMsg: ChatMessage = { role: 'user', content: text, time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) };
+    const history = [
+      ...messages.map(({ role, content }) => ({ role, content })),
+      { role: 'user' as const, content: text },
+    ];
+    setMessages((prev) => [...prev, userMsg]);
+    setInput('');
+    setIsThinking(true);
+
     try {
       const res = await authFetch('/api/ai-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: question,
-          context: currentRole === 'OWNER' ? 'PG Owner' : 'Tenant',
-        }),
+        body: JSON.stringify({ messages: history, language, context: 'owner' }),
       });
-      if (!res.ok) throw new Error('API error');
+      if (!res.ok) throw new Error('AI request failed');
       const data = await res.json();
-      return data.reply || "I'm sorry, I couldn't process that. Please try again.";
+      const reply: string = data?.reply || 'Sorry, I could not answer that. Please try again.';
+      const actions: ChatMessage['actions'] = Array.isArray(data?.actions)
+        ? data.actions.filter(
+            (a: { type?: string; view?: string }) =>
+              a?.type === 'navigate' && typeof a.view === 'string' && OWNER_ACTION_VIEWS.has(a.view)
+          )
+        : undefined;
+      setMessages((prev) => [...prev, {
+        role: 'assistant',
+        content: reply,
+        time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        actions,
+      }]);
+      if (voiceOn) speak(reply);
     } catch {
-      return getFallbackResponse(question);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: 'Sorry, something went wrong while reaching the assistant. Please try again.',
+          time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    } finally {
+      setIsThinking(false);
+    }
+  }, [messages, isThinking, language, voiceOn, speak, input]);
+
+  /* Always-current handle so async callbacks (e.g. ASR onstop) never use a
+     stale conversation history. */
+  const sendMessageRef = useRef(sendMessage);
+  useEffect(() => { sendMessageRef.current = sendMessage; }, [sendMessage]);
+
+  /* ---------------- voice input (ASR) ---------------- */
+
+  const blobToBase64 = async (blob: Blob): Promise<string> => {
+    const buf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+  };
+
+  const transcribeAndSend = async (blob: Blob) => {
+    try {
+      const audioBase64 = await blobToBase64(blob);
+      const res = await authFetch('/api/ai/asr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audioBase64 }),
+      });
+      if (!res.ok) throw new Error('ASR failed');
+      const data = await res.json();
+      const text: string = (data?.text || '').trim();
+      if (!text) throw new Error('Empty transcription');
+      setInput(text);
+      sendMessageRef.current(text); // auto-send the transcribed question
+    } catch {
+      toast.error('Voice input failed, please type');
     }
   };
 
-  const navigateTo = (view: AppView) => {
-    setCurrentView(view);
+  const stopRecording = useCallback(() => {
+    if (recordTimerRef.current) {
+      clearTimeout(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state === 'recording') rec.stop();
+  }, []);
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : '';
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recordChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordChunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        setIsRecording(false);
+        const blob = new Blob(recordChunksRef.current, { type: mimeType || 'audio/webm' });
+        recordChunksRef.current = [];
+        if (blob.size > 0) transcribeAndSend(blob);
+      };
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setIsRecording(true);
+      // Hard cap at 30 seconds so a forgotten mic never records forever.
+      recordTimerRef.current = setTimeout(() => stopRecording(), 30_000);
+    } catch {
+      toast.error('Voice input failed, please type');
+    }
+  };
+
+  /* ---------------- navigation actions ---------------- */
+
+  const navigateTo = (view: string) => {
+    setCurrentView(view as AppView);
     setAIChatOpen(false);
+  };
+
+  const toggleVoice = () => {
+    const next = !voiceOn;
+    setVoiceOn(next);
+    try { localStorage.setItem(VOICE_STORAGE_KEY, next ? 'on' : 'off'); } catch { /* noop */ }
+    if (!next && currentAudio) {
+      currentAudio.pause();
+      currentAudio.src = '';
+    }
+  };
+
+  const changeLanguage = (code: 'en' | 'kn' | 'te' | 'hi') => {
+    setLanguage(code);
+    try { localStorage.setItem(LANGUAGE_STORAGE_KEY, code); } catch { /* noop */ }
   };
 
   return (
     <>
-      {/* Floating Button */}
+      {/* Floating FAB */}
       <AnimatePresence>
         {!isAIChatOpen && (
           <motion.button
@@ -170,6 +358,7 @@ export default function AIAssistant() {
             // Mobile: sit ABOVE the bottom nav (~72px + safe-area) so the
             // nav's rightmost tab stays tappable; desktop keeps original spot.
             className="fixed bottom-24 right-4 sm:bottom-6 sm:right-6 z-50 bg-gradient-to-r from-brand-deep to-brand-teal text-white size-14 rounded-full shadow-lg hover:shadow-xl flex items-center justify-center transition-shadow"
+            aria-label="Open StayEg AI assistant"
           >
             <Bot className="size-6" />
           </motion.button>
@@ -184,10 +373,10 @@ export default function AIAssistant() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
             transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-            className="fixed right-0 top-0 bottom-0 z-50 w-full sm:w-96 bg-card shadow-2xl border-l flex flex-col"
+            className="fixed right-0 top-0 bottom-0 z-50 w-full sm:max-w-md bg-card shadow-2xl border-l flex flex-col"
           >
             {/* Header */}
-            <div className="bg-gradient-to-r from-brand-deep to-brand-teal text-white p-4 flex items-center justify-between shrink-0">
+            <div className="bg-gradient-to-r from-brand-deep to-brand-teal text-white p-4 pb-3 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="bg-white/20 p-2 rounded-xl">
                   <Bot className="size-5" />
@@ -196,35 +385,63 @@ export default function AIAssistant() {
                   <h3 className="font-semibold">StayEg AI</h3>
                   <p className="text-xs text-white/80 flex items-center gap-1">
                     <span className="size-1.5 bg-green-400 rounded-full animate-pulse" />
-                    Online
+                    Online · answers in your language
                   </p>
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setAIChatOpen(false)}
-                className="text-white hover:bg-white/20"
-              >
-                <X className="size-5" />
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost" size="icon"
+                  onClick={toggleVoice}
+                  className="text-white hover:bg-white/20"
+                  title={voiceOn ? 'Voice replies on — tap to mute' : 'Voice replies off — tap to unmute'}
+                  aria-label={voiceOn ? 'Mute voice replies' : 'Unmute voice replies'}
+                >
+                  {voiceOn ? <Volume2 className="size-5" /> : <VolumeX className="size-5" />}
+                </Button>
+                <Button
+                  variant="ghost" size="icon"
+                  onClick={() => setAIChatOpen(false)}
+                  className="text-white hover:bg-white/20"
+                  aria-label="Close assistant"
+                >
+                  <X className="size-5" />
+                </Button>
+              </div>
             </div>
 
-            {/* Typing Indicator */}
-            {isTyping && (
-              <div className="px-4 pt-3 shrink-0">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin text-brand-teal" />
-                  <span>Thinking...</span>
-                </div>
-              </div>
-            )}
+            {/* Language selector */}
+            <div className="px-4 py-2.5 border-b bg-background/60 flex items-center gap-1.5 flex-wrap shrink-0">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-0.5">Language</span>
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => changeLanguage(l.code)}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                    language === l.code
+                      ? 'bg-brand-teal text-white'
+                      : 'bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+                  }`}
+                >
+                  {l.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled
+                title="Tamil, Marathi and more are coming soon"
+                className="rounded-full px-2.5 py-1 text-xs font-medium bg-muted/60 text-muted-foreground/60 cursor-not-allowed"
+              >
+                More soon
+              </button>
+            </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {messages.map((msg) => (
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 [scrollbar-width:thin]">
+              {messages.map((msg, idx) => (
                 <motion.div
-                  key={msg.id}
+                  key={idx}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className={`flex gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
@@ -232,75 +449,134 @@ export default function AIAssistant() {
                   <div className={`shrink-0 size-8 rounded-full flex items-center justify-center ${
                     msg.role === 'assistant'
                       ? 'bg-gradient-to-br from-brand-deep to-brand-teal text-white'
-                      : 'bg-muted text-muted-foreground'
+                      : 'bg-emerald-100 text-emerald-700'
                   }`}>
                     {msg.role === 'assistant' ? <Bot className="size-4" /> : <User className="size-4" />}
                   </div>
-                  <div className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
-                    msg.role === 'assistant'
-                      ? 'bg-muted text-foreground rounded-tl-sm'
-                      : 'bg-primary text-primary-foreground rounded-tr-sm'
-                  }`}>
-                    {msg.content.split('\n').map((line, i) => (
-                      <p key={i} className={line === '' ? 'h-2' : ''}>
-                        {line.startsWith('•') ? (
-                          <span>{line.substring(0, 2)}<span className="font-medium">{line.substring(2)}</span></span>
-                        ) : line.includes('**') ? (
-                          line.split('**').map((part, j) =>
-                            j % 2 === 1 ? <strong key={j}>{part}</strong> : part
-                          )
-                        ) : (
-                          line
-                        )}
+                  <div className={`max-w-[85%] space-y-1.5 ${msg.role === 'user' ? 'items-end flex flex-col' : ''}`}>
+                    <div className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-emerald-500 text-white rounded-tr-sm shadow-sm'
+                        : 'bg-card border border-border rounded-tl-sm shadow-sm'
+                    }`}>
+                      <ReplyBody content={msg.content} />
+                      <p className={`text-[10px] mt-1 ${msg.role === 'user' ? 'text-white/70' : 'text-muted-foreground'}`}>
+                        {msg.time}
                       </p>
-                    ))}
-                    <p className="text-[10px] mt-1 opacity-70">
-                      {msg.timestamp.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                    </p>
+                    </div>
+                    {/* Navigate actions */}
+                    {msg.role === 'assistant' && msg.actions && msg.actions.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {msg.actions.map((a, i) => (
+                          <button
+                            key={`${a.view}-${i}`}
+                            type="button"
+                            onClick={() => navigateTo(a.view)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-brand-teal/40 bg-transparent px-2.5 py-1.5 text-xs font-medium text-brand-teal hover:bg-brand-teal/10 transition-colors"
+                          >
+                            <Sparkles className="size-3" />
+                            {a.label || ACTION_VIEW_LABELS[a.view] || 'Open'}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {/* Per-message replay */}
+                    {msg.role === 'assistant' && (
+                      <button
+                        type="button"
+                        onClick={() => speak(msg.content)}
+                        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors w-fit"
+                        title="Play this reply aloud"
+                      >
+                        <Volume2 className="size-3" /> Play
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               ))}
+
+              {/* Thinking indicator — three bouncing dots */}
+              {isThinking && (
+                <div className="flex gap-2">
+                  <div className="shrink-0 size-8 rounded-full flex items-center justify-center bg-gradient-to-br from-brand-deep to-brand-teal text-white">
+                    <Bot className="size-4" />
+                  </div>
+                  <div className="bg-card border border-border rounded-2xl rounded-tl-sm px-3.5 py-3 flex items-center gap-1.5" title="This can take up to a minute for bigger questions">
+                    {[0, 1, 2].map((i) => (
+                      <span
+                        key={i}
+                        className="size-2 rounded-full bg-brand-teal animate-bounce"
+                        style={{ animationDelay: `${i * 0.15}s` }}
+                      />
+                    ))}
+                    <span className="text-xs text-muted-foreground ml-1.5">Thinking…</span>
+                  </div>
+                </div>
+              )}
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Quick Actions */}
-            <div className="px-4 py-2 border-t">
-              <p className="text-xs text-muted-foreground mb-2 flex items-center gap-1">
-                <Sparkles className="size-3" /> Quick Actions
-              </p>
-              <div className="flex gap-1.5 flex-wrap">
-                {QUICK_ACTIONS.map((action) => (
+            {/* Quick prompts */}
+            <div className="px-4 pt-2 border-t shrink-0">
+              <div className="flex gap-1.5 flex-wrap pb-2">
+                {QUICK_PROMPTS.map((prompt) => (
                   <button
-                    key={action.action}
-                    onClick={() => handleQuickAction(action.action, action.label)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 bg-brand-teal/10 text-brand-teal rounded-lg text-xs font-medium hover:bg-brand-teal/15 transition-colors"
+                    key={prompt}
+                    type="button"
+                    disabled={isThinking}
+                    onClick={() => sendMessage(prompt)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-xs font-medium hover:bg-emerald-100 transition-colors disabled:opacity-50"
                   >
-                    <action.icon className="size-3" />
-                    {action.label}
+                    <Sparkles className="size-3" />
+                    {prompt}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Input */}
-            <div className="p-4 border-t shrink-0">
+            {/* Input row (fixed at panel bottom) */}
+            <div className="p-3 border-t shrink-0 bg-background/80">
               <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={isRecording ? stopRecording : startRecording}
+                  disabled={isThinking}
+                  className={`shrink-0 relative overflow-visible ${
+                    isRecording ? 'border-red-300 text-red-600 hover:bg-red-50' : ''
+                  }`}
+                  title={isRecording ? 'Recording… tap to stop' : 'Speak your question'}
+                  aria-label={isRecording ? 'Stop recording' : 'Start voice input'}
+                >
+                  {isRecording ? (
+                    <>
+                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-60" aria-hidden="true" />
+                      <Square className="size-4 relative" />
+                    </>
+                  ) : (
+                    <Mic className="size-4" />
+                  )}
+                </Button>
                 <Input
                   ref={inputRef}
-                  placeholder="Ask me anything..."
+                  placeholder={isRecording ? 'Listening… speak now' : 'Ask about rent, tenants, expenses…'}
                   value={input}
-                  onChange={e => setInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleSend()}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') sendMessage(); }}
                   className="flex-1"
                 />
                 <Button
-                  onClick={handleSend}
-                  disabled={!input.trim()}
+                  onClick={() => sendMessage()}
+                  disabled={!input.trim() || isThinking}
                   className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep hover:to-brand-teal text-white shrink-0"
+                  aria-label="Send message"
                 >
                   <Send className="size-4" />
                 </Button>
               </div>
+              <p className="text-[10px] text-muted-foreground mt-1.5 text-center">
+                Big questions can take up to a minute — the dots mean I am working on it.
+              </p>
             </div>
           </motion.div>
         )}

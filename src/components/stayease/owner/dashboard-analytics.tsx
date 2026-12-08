@@ -97,7 +97,7 @@ function AccentBars({ points, className }: { points?: number[]; className?: stri
 }
 
 export default function OwnerDashboard() {
-  const { setCurrentView, currentUser } = useAppStore();
+  const { setCurrentView, currentUser, setAIChatOpen, setSelectedTenantId } = useAppStore();
   const [showBenefits, setShowBenefits] = useState(false);
 
   const ownerId = currentUser?.id;
@@ -345,6 +345,14 @@ export default function OwnerDashboard() {
                 >
                   <Sparkles className="size-3" aria-hidden="true" />
                   See what is included free
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAIChatOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                >
+                  <Sparkles className="size-3" aria-hidden="true" />
+                  Ask StayEg AI
                 </button>
               </div>
             </div>
@@ -683,14 +691,29 @@ export default function OwnerDashboard() {
             </CardHeader>
             <CardContent>
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {rentDue.map((r: { tenantName: string; phone: string; amount: number; dueDay: number; pgName: string; status: string }, i: number) => {
+                {rentDue.map((r: { tenantName: string; phone: string; amount: number; dueDay: number; pgName: string; status: string; bookingId?: string; booking_id?: string }, i: number) => {
                   const waMsg = encodeURIComponent(
                     `Hi ${r.tenantName}, your rent of ${formatCurrency(r.amount)} for this month is due. Please pay at the earliest. - ${currentUser?.name || 'StayEg Owner'}`
                   );
+                  const bookingKey = r.bookingId || r.booking_id || null;
+                  const openTenant = () => {
+                    if (bookingKey) {
+                      setSelectedTenantId(bookingKey);
+                      setCurrentView('OWNER_TENANT_DETAIL');
+                    } else {
+                      // Analytics rows carry no booking id — go to the tenants list instead.
+                      setCurrentView('OWNER_TENANTS');
+                    }
+                  };
                   return (
                     <div
                       key={i}
-                      className="flex items-center gap-2.5 sm:gap-3 p-3 rounded-xl border border-border/60 bg-background hover:bg-muted/40 hover:border-amber-200/60 transition-colors"
+                      role="button"
+                      tabIndex={0}
+                      onClick={openTenant}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTenant(); } }}
+                      title="Open tenant"
+                      className="flex items-center gap-2.5 sm:gap-3 p-3 rounded-xl border border-border/60 bg-background hover:bg-muted/40 hover:border-amber-200/60 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal/40"
                     >
                       <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-gradient-to-br from-amber-50 to-amber-100 text-xs font-bold text-amber-700">
                         {(r.tenantName || '?').charAt(0).toUpperCase()}
@@ -710,6 +733,7 @@ export default function OwnerDashboard() {
                           href={`https://wa.me/${r.phone.replace(/\D/g, '')}?text=${waMsg}`}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
                           className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-green-200 bg-green-100 text-green-700 transition-colors hover:bg-green-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/40"
                           title="Send WhatsApp reminder"
                           aria-label={`Send WhatsApp rent reminder to ${r.tenantName}`}

@@ -376,6 +376,7 @@ export const useAppStore = create<AppState>()(
         exploreState: state.exploreState,
         selectedBlogSlug: state.selectedBlogSlug,
         selectedDirectoryId: state.selectedDirectoryId,
+        selectedTenantId: state.selectedTenantId,
       }) as Partial<AppState>,
       // Merge persisted state with defaults on rehydration
       merge: (persisted, current) => {
@@ -411,6 +412,7 @@ export const useAppStore = create<AppState>()(
           exploreState: p.exploreState ? { ...DEFAULT_EXPLORE, ...p.exploreState } : current.exploreState,
           selectedBlogSlug: p.selectedBlogSlug ?? current.selectedBlogSlug,
           selectedDirectoryId: p.selectedDirectoryId ?? current.selectedDirectoryId,
+          selectedTenantId: p.selectedTenantId ?? current.selectedTenantId,
         };
       },
     }

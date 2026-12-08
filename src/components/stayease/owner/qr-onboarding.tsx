@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
-import { QRCodeSVG } from 'qrcode.react';
+import { QRCodeCanvas } from 'qrcode.react';
 import { toast } from 'sonner';
 import { authFetch } from '@/lib/api-client';
 import type { AppView } from '@/lib/types';
@@ -48,6 +48,19 @@ export default function QROnboarding() {
     });
   };
 
+  const downloadPng = () => {
+    const canvas = document.querySelector('[data-pg-qr] canvas') as HTMLCanvasElement | null;
+    if (!canvas) {
+      toast.error('QR not ready yet — try again in a second');
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `${currentPG?.name.replace(/\s+/g, '-') || 'stayeg'}-QR.png`;
+    a.click();
+    toast.success('QR image downloaded!');
+  };
+
   return (
     <div className="p-4 md:p-6 space-y-6">
       <div className="flex items-center gap-3">
@@ -80,43 +93,28 @@ export default function QROnboarding() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
           <Card className="max-w-sm mx-auto">
             <CardHeader className="text-center pb-2">
-              <CardTitle className="text-lg">{currentPG.name}</CardTitle>
-              <p className="text-sm text-muted-foreground">Scan QR to connect tenants</p>
+              <CardTitle className="text-lg">Join this PG</CardTitle>
+              <p className="text-sm text-muted-foreground">Print it, stick it at the gate, let tenants scan</p>
             </CardHeader>
             <CardContent className="flex flex-col items-center gap-4 pb-6">
-              <div className="bg-white p-4 rounded-2xl shadow-lg border" data-pg-qr>
-                <QRCodeSVG value={qrUrl} size={200} level="H" includeMargin={false} fgColor="#0F766E" bgColor="#FFFFFF" />
+              {/* Print-friendly wrapper: white background + PG name above the QR */}
+              <div className="bg-white p-5 rounded-2xl shadow-lg border text-center" data-pg-qr>
+                <p className="text-sm font-semibold text-stone-800 mb-3">{currentPG.name}</p>
+                <QRCodeCanvas value={qrUrl} size={260} level="H" fgColor="#0F766E" bgColor="#FFFFFF" />
               </div>
-              <div className="text-center space-y-1">
-                <p className="text-sm font-medium">How it works:</p>
-                <ol className="text-xs text-muted-foreground space-y-1 text-left">
-                  <li>1. Print this QR and put it at your PG entrance / gate</li>
-                  <li>2. New tenant scans it with their phone camera</li>
-                  <li>3. A joining form opens — they create a StayEg login, or log in if they already have one (their profile is found automatically)</li>
-                  <li>4. They pick a room/bed and move-in date and join</li>
-                  <li>5. The tenant instantly appears in your Tenants page with their bed</li>
-                </ol>
+              <div className="w-full rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-center">
+                <p className="text-sm font-medium text-emerald-900">
+                  Tenant scans this QR &rarr; joins your PG &rarr; appears in Tenants
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">Tenant scans this QR to join your PG</p>
               </div>
               <div className="flex gap-2 w-full">
                 <Button variant="outline" className="flex-1" onClick={copyLink}>
                   {copied ? <Check className="size-4 mr-2" /> : <Copy className="size-4 mr-2" />}
                   {copied ? 'Copied!' : 'Copy Link'}
                 </Button>
-                <Button variant="outline" className="flex-1" onClick={() => {
-                  const svg = document.querySelector('[data-pg-qr] svg');
-                  if (svg) {
-                    const svgData = new XMLSerializer().serializeToString(svg);
-                    const blob = new Blob([svgData], { type: 'image/svg+xml' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `${currentPG.name.replace(/\s+/g, '-')}-QR.svg`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    toast.success('QR downloaded!');
-                  }
-                }}>
-                  <Download className="size-4 mr-2" /> Download
+                <Button variant="outline" className="flex-1" onClick={downloadPng}>
+                  <Download className="size-4 mr-2" /> Download PNG
                 </Button>
               </div>
               <a
