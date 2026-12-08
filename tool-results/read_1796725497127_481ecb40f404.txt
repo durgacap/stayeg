@@ -1,0 +1,774 @@
+     1→'use client';
+     2→
+     3→import { useMemo, useState } from 'react';
+     4→import { useQuery } from '@tanstack/react-query';
+     5→import { motion, type Variants } from 'framer-motion';
+     6→import {
+     7→  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BedDouble, BellRing,
+     8→  BookOpen, Building2, CalendarDays, ChevronRight, Clock, CreditCard, Crown,
+     9→  IndianRupee, MessageSquare, Phone, Sparkles, TrendingUp, UserCog, Users,
+    10→  type LucideIcon,
+    11→} from 'lucide-react';
+    12→import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+    13→import { Badge } from '@/components/ui/badge';
+    14→import { Button } from '@/components/ui/button';
+    15→import { Skeleton } from '@/components/ui/skeleton';
+    16→import { useAppStore } from '@/store/use-app-store';
+    17→import { authFetch } from '@/lib/api-client';
+    18→import LockedFeatureCard from '@/components/stayease/locked-feature';
+    19→import { locksForSurface } from '@/lib/feature-locks';
+    20→
+    21→const formatCurrency = (amount: number) =>
+    22→  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+    23→
+    24→/** Compact axis label for chart bars — derived from real values only. */
+    25→const formatShortCurrency = (amount: number) => {
+    26→  if (amount >= 10000000) return `₹${(amount / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+    27→  if (amount >= 100000) return `₹${(amount / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+    28→  if (amount >= 1000) return `₹${(amount / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+    29→  return `₹${Math.round(amount)}`;
+    30→};
+    31→
+    32→/* ------------------------------------------------------------------
+    33→   Motion — one gentle stagger for the whole page, subtle card items.
+    34→   ------------------------------------------------------------------ */
+    35→const staggerContainer: Variants = {
+    36→  hidden: {},
+    37→  show: { transition: { staggerChildren: 0.05, delayChildren: 0.02 } },
+    38→};
+    39→
+    40→const sectionItem: Variants = {
+    41→  hidden: { opacity: 0, y: 16 },
+    42→  show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } },
+    43→};
+    44→
+    45→const cardItem: Variants = {
+    46→  hidden: { opacity: 0, y: 12 },
+    47→  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: 'easeOut' } },
+    48→};
+    49→
+    50→/* Donut ring geometry for the hero occupancy visualization. */
+    51→const OCCUPANCY_RING_R = 26;
+    52→const OCCUPANCY_RING_CIRCUMFERENCE = 2 * Math.PI * OCCUPANCY_RING_R;
+    53→
+    54→interface StatItem {
+    55→  title: string;
+    56→  value: string | number;
+    57→  icon: LucideIcon;
+    58→  tile: string;
+    59→  accentText: string;
+    60→  trend: string | null;
+    61→  trendTone: 'up' | 'down' | 'warn' | 'info';
+    62→  spark?: number[];
+    63→}
+    64→
+    65→const TREND_CHIP_CLASSES: Record<string, string> = {
+    66→  up: 'bg-emerald-50 text-emerald-700',
+    67→  down: 'bg-red-50 text-red-600',
+    68→  warn: 'bg-amber-50 text-amber-700',
+    69→  info: 'bg-brand-teal/10 text-brand-teal',
+    70→};
+    71→
+    72→interface QuickAction {
+    73→  label: string;
+    74→  icon: LucideIcon;
+    75→  gradient: string;
+    76→  run: () => void;
+    77→}
+    78→
+    79→/** Tiny sparkline-style accent for stat cards. Uses real data when provided. */
+    80→function AccentBars({ points, className }: { points?: number[]; className?: string }) {
+    81→  const bars = (() => {
+    82→    if (!points || points.length === 0) return [8, 12, 9, 15, 11, 16];
+    83→    const max = Math.max(...points, 1);
+    84→    return points.slice(-6).map((p) => Math.max(3, Math.round((p / max) * 16)));
+    85→  })();
+    86→  return (
+    87→    <div className={`flex items-end gap-[3px] ${className || ''}`} aria-hidden="true">
+    88→      {bars.map((h, i) => (
+    89→        <span
+    90→          key={i}
+    91→          className="w-1 rounded-full bg-current"
+    92→          style={{ height: `${h}px`, opacity: 0.3 + (i / Math.max(bars.length - 1, 1)) * 0.45 }}
+    93→        />
+    94→      ))}
+    95→    </div>
+    96→  );
+    97→}
+    98→
+    99→export default function OwnerDashboard() {
+   100→  const { setCurrentView, currentUser } = useAppStore();
+   101→  const [showBenefits, setShowBenefits] = useState(false);
+   102→
+   103→  const ownerId = currentUser?.id;
+   104→
+   105→  const { data: analytics, isLoading: analyticsLoading, isError, refetch } = useQuery({
+   106→    queryKey: ['owner-analytics', ownerId],
+   107→    queryFn: async () => {
+   108→      const res = await authFetch(`/api/analytics?ownerId=${ownerId}`);
+   109→      if (!res.ok) throw new Error('Failed to fetch analytics');
+   110→      return res.json();
+   111→    },
+   112→    enabled: !!ownerId,
+   113→    refetchInterval: 30000,
+   114→  });
+   115→
+   116→  const { data: ownerPGs, isLoading: pgsLoading } = useQuery({
+   117→    queryKey: ['owner-pgs', ownerId],
+   118→    queryFn: async () => {
+   119→      const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
+   120→      if (!res.ok) throw new Error('Failed to fetch PGs');
+   121→      return res.json();
+   122→    },
+   123→    enabled: !!ownerId,
+   124→  });
+   125→
+   126→  const ownerPgIds = useMemo(() => ownerPGs?.map((p: { id: string }) => p.id) || [], [ownerPGs]);
+   127→
+   128→  const { data: complaints } = useQuery({
+   129→    queryKey: ['owner-complaints', ownerPgIds],
+   130→    queryFn: async () => {
+   131→      if (ownerPgIds.length === 0) return [];
+   132→      const results = await Promise.all(
+   133→        ownerPgIds.map((id: string) => authFetch(`/api/complaints?pgId=${id}`).then(r => r.json()).catch(() => []))
+   134→      );
+   135→      return results.flat();
+   136→    },
+   137→    enabled: ownerPgIds.length > 0,
+   138→  });
+   139→
+   140→  const openComplaints = complaints?.filter(
+   141→    (c: { status: string }) => c.status === 'OPEN' || c.status === 'IN_PROGRESS'
+   142→  ).length || 0;
+   143→
+   144→  const isLoading = analyticsLoading || pgsLoading;
+   145→  const noPGs = Array.isArray(ownerPGs) && ownerPGs.length === 0;
+   146→
+   147→  const rentDue = analytics?.rentDue || [];
+   148→  const recentActivity = analytics?.recentActivity || [];
+   149→  const attentionCount = rentDue.length + openComplaints;
+   150→
+   151→  /* Hero copy — warm greeting based on the time of day. */
+   152→  const ownerFirstName = (currentUser?.name || 'Owner').trim().split(/\s+/)[0];
+   153→  const ownerInitial = ownerFirstName.charAt(0).toUpperCase();
+   154→  const hour = new Date().getHours();
+   155→  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+   156→  const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+   157→
+   158→  /* Occupancy donut — driven by real analytics only. */
+   159→  const occupancyRate = Math.min(100, Math.max(0, Math.round(analytics?.occupancyRate || 0)));
+   160→  const occupancyRingOffset = OCCUPANCY_RING_CIRCUMFERENCE * (1 - occupancyRate / 100);
+   161→
+   162→  const statCards = useMemo<StatItem[]>(() => {
+   163→    if (!analytics) return [];
+   164→    return [
+   165→      {
+   166→        title: 'Total PGs',
+   167→        value: analytics.totalPGs || ownerPGs?.length || 0,
+   168→        icon: Building2,
+   169→        tile: 'from-brand-deep to-brand-teal',
+   170→        accentText: 'text-brand-teal',
+   171→        trend: analytics.totalPGs > 1 ? '+active' : null,
+   172→        trendTone: 'info',
+   173→      },
+   174→      {
+   175→        title: 'Total Beds',
+   176→        value: analytics.totalBeds || 0,
+   177→        icon: BedDouble,
+   178→        tile: 'from-cyan-500 to-teal-500',
+   179→        accentText: 'text-teal-500',
+   180→        trend: null,
+   181→        trendTone: 'info',
+   182→      },
+   183→      {
+   184→        title: 'Occupied Beds',
+   185→        value: analytics.occupiedBeds || 0,
+   186→        icon: Users,
+   187→        tile: 'from-emerald-500 to-green-600',
+   188→        accentText: 'text-emerald-500',
+   189→        trend: analytics.occupancyRate > 80 ? 'High demand' : null,
+   190→        trendTone: 'up',
+   191→      },
+   192→      {
+   193→        title: 'Occupancy Rate',
+   194→        value: `${analytics.occupancyRate || 0}%`,
+   195→        icon: Activity,
+   196→        tile: 'from-violet-500 to-purple-500',
+   197→        accentText: 'text-violet-500',
+   198→        trend: (analytics.occupancyRate || 0) >= 90 ? 'Excellent' : null,
+   199→        trendTone: 'up',
+   200→      },
+   201→      {
+   202→        title: 'Monthly Revenue',
+   203→        value: formatCurrency(analytics.monthlyRevenue || 0),
+   204→        icon: IndianRupee,
+   205→        tile: 'from-gold-dark to-gold',
+   206→        accentText: 'text-gold-dark',
+   207→        trend: analytics.revenueTrend?.length ? (analytics.revenueTrend[analytics.revenueTrend.length - 1]?.revenue > (analytics.revenueTrend[analytics.revenueTrend.length - 2]?.revenue || 0) ? 'up' : 'down') : null,
+   208→        trendTone: analytics.revenueTrend?.length ? (analytics.revenueTrend[analytics.revenueTrend.length - 1]?.revenue > (analytics.revenueTrend[analytics.revenueTrend.length - 2]?.revenue || 0) ? 'up' : 'down') : 'info',
+   209→        spark: analytics.revenueTrend?.slice(-6).map((r: { revenue: number }) => r.revenue),
+   210→      },
+   211→      {
+   212→        title: 'Pending Payments',
+   213→        value: formatCurrency(analytics.pendingPayments || analytics.pendingAmount || 0),
+   214→        icon: CalendarDays,
+   215→        tile: 'from-amber-500 to-orange-500',
+   216→        accentText: 'text-amber-500',
+   217→        trend: (analytics.pendingPayments || analytics.pendingAmount || 0) > 0 ? 'Action needed' : null,
+   218→        trendTone: 'warn',
+   219→      },
+   220→      {
+   221→        title: 'Active Tenants',
+   222→        value: analytics.totalTenants || 0,
+   223→        icon: Users,
+   224→        tile: 'from-sky-500 to-blue-600',
+   225→        accentText: 'text-sky-500',
+   226→        trend: null,
+   227→        trendTone: 'info',
+   228→      },
+   229→      {
+   230→        title: 'Open Complaints',
+   231→        value: openComplaints,
+   232→        icon: AlertTriangle,
+   233→        tile: 'from-red-500 to-rose-500',
+   234→        accentText: 'text-red-500',
+   235→        trend: openComplaints > 0 ? 'Needs attention' : null,
+   236→        trendTone: 'warn',
+   237→      },
+   238→    ];
+   239→  }, [analytics, ownerPGs, openComplaints]);
+   240→
+   241→  const quickActions: QuickAction[] = [
+   242→    { label: 'Add PG', icon: Building2, gradient: 'from-brand-deep to-brand-teal', run: () => setCurrentView('OWNER_PGS') },
+   243→    { label: 'My Profile', icon: UserCog, gradient: 'from-brand-deep to-brand-teal', run: () => setCurrentView('OWNER_PROFILE') },
+   244→    { label: 'View Tenants', icon: Users, gradient: 'from-emerald-500 to-green-600', run: () => setCurrentView('OWNER_TENANTS') },
+   245→    { label: 'Rooms & Beds', icon: BedDouble, gradient: 'from-teal-500 to-cyan-500', run: () => setCurrentView('OWNER_ROOMS') },
+   246→    { label: 'Collect Rent', icon: CreditCard, gradient: 'from-amber-500 to-orange-500', run: () => setCurrentView('OWNER_RENT') },
+   247→    { label: 'Complaints', icon: MessageSquare, gradient: 'from-red-500 to-rose-500', run: () => setCurrentView('OWNER_COMPLAINTS') },
+   248→    { label: 'Vendors', icon: Phone, gradient: 'from-violet-500 to-purple-500', run: () => setCurrentView('OWNER_VENDORS') },
+   249→    {
+   250→      label: 'User Guide',
+   251→      icon: BookOpen,
+   252→      gradient: 'from-gold-dark to-gold',
+   253→      run: () => window.dispatchEvent(new CustomEvent('stayeg:show-owner-guide')),
+   254→    },
+   255→  ];
+   256→
+   257→  const trendBars: Array<{ month: string; revenue: number }> = analytics?.revenueTrend?.slice(-6) || [];
+   258→  const maxRev = Math.max(...trendBars.map((r) => r.revenue), 1);
+   259→
+   260→  if (isLoading) {
+   261→    return (
+   262→      <div className="p-4 md:p-6 space-y-5 md:space-y-6" aria-busy="true" aria-label="Loading dashboard">
+   263→        <Skeleton className="h-40 rounded-2xl" />
+   264→        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+   265→          {[...Array(8)].map((_, i) => (
+   266→            <Skeleton key={i} className="h-[104px] rounded-xl" />
+   267→          ))}
+   268→        </div>
+   269→        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   270→          {[...Array(8)].map((_, i) => (
+   271→            <Skeleton key={i} className="h-24 rounded-2xl" />
+   272→          ))}
+   273→        </div>
+   274→        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+   275→          <Skeleton className="h-56 rounded-xl" />
+   276→          <Skeleton className="h-56 rounded-xl" />
+   277→        </div>
+   278→      </div>
+   279→    );
+   280→  }
+   281→
+   282→  return (
+   283→    <motion.div variants={staggerContainer} initial="hidden" animate="show" className="p-4 md:p-6 space-y-5 md:space-y-6">
+   284→      {/* Error Banner */}
+   285→      {isError && (
+   286→        <motion.div variants={sectionItem} role="alert">
+   287→          <div className="bg-destructive/10 border border-destructive/20 rounded-2xl p-4 flex items-center gap-3">
+   288→            <AlertTriangle className="size-5 text-destructive shrink-0" />
+   289→            <div className="flex-1 min-w-0">
+   290→              <p className="text-sm font-medium text-destructive">Failed to load dashboard data</p>
+   291→              <p className="text-xs text-muted-foreground mt-0.5">Please check your connection and try again.</p>
+   292→            </div>
+   293→            <Button variant="outline" size="sm" onClick={() => refetch()} className="shrink-0">Retry</Button>
+   294→          </div>
+   295→        </motion.div>
+   296→      )}
+   297→
+   298→      {/* Hero greeting header */}
+   299→      <motion.section
+   300→        variants={sectionItem}
+   301→        aria-label="Dashboard overview"
+   302→        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-teal to-teal-600 text-white shadow-xl shadow-brand-teal/20"
+   303→      >
+   304→        {/* Decorative pattern — soft circles and waves */}
+   305→        <svg
+   306→          className="pointer-events-none absolute inset-0 h-full w-full"
+   307→          viewBox="0 0 480 220"
+   308→          preserveAspectRatio="none"
+   309→          aria-hidden="true"
+   310→        >
+   311→          <circle cx="430" cy="10" r="110" fill="#FFFFFF" opacity="0.07" />
+   312→          <circle cx="360" cy="210" r="70" fill="#FFFFFF" opacity="0.05" />
+   313→          <circle cx="30" cy="220" r="90" fill="#FFFFFF" opacity="0.04" />
+   314→          <path d="M0 170 Q 120 120 240 155 T 480 120" stroke="#FFFFFF" strokeWidth="1.5" fill="none" opacity="0.1" />
+   315→          <path d="M0 190 Q 140 140 260 175 T 480 140" stroke="#FFFFFF" strokeWidth="1" fill="none" opacity="0.07" />
+   316→        </svg>
+   317→
+   318→        <div className="relative z-10 flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between md:gap-6">
+   319→          <div className="flex items-center gap-3.5 min-w-0">
+   320→            <div
+   321→              className="flex size-12 sm:size-14 shrink-0 items-center justify-center rounded-full bg-white/15 text-lg sm:text-xl font-bold ring-2 ring-white/40"
+   322→              aria-hidden="true"
+   323→            >
+   324→              {ownerInitial}
+   325→            </div>
+   326→            <div className="min-w-0">
+   327→              <p className="text-[11px] font-medium uppercase tracking-wider text-white/70">{todayLabel}</p>
+   328→              <h1 className="mt-0.5 truncate text-lg font-bold tracking-tight sm:text-xl md:text-2xl">
+   329→                {greeting}, {ownerFirstName}
+   330→              </h1>
+   331→              <p className="mt-1 text-xs text-white/75 sm:text-sm">Your PG business at a glance.</p>
+   332→              <div className="mt-3 flex flex-wrap items-center gap-2">
+   333→                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm">
+   334→                  <span className="relative flex size-1.5" aria-hidden="true">
+   335→                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime-300 opacity-75" />
+   336→                    <span className="relative inline-flex size-1.5 rounded-full bg-lime-300" />
+   337→                  </span>
+   338→                  Live · refreshes every 30s
+   339→                </span>
+   340→                <button
+   341→                  type="button"
+   342→                  onClick={() => setShowBenefits((v) => !v)}
+   343→                  aria-expanded={showBenefits}
+   344→                  className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+   345→                >
+   346→                  <Sparkles className="size-3" aria-hidden="true" />
+   347→                  See what is included free
+   348→                </button>
+   349→              </div>
+   350→            </div>
+   351→          </div>
+   352→
+   353→          {/* Occupancy donut — premium ring visualization */}
+   354→          {analytics && !noPGs && (
+   355→            <div className="flex w-fit items-center gap-3.5 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 backdrop-blur-sm">
+   356→              <div className="relative size-16 shrink-0">
+   357→                <svg viewBox="0 0 64 64" className="size-16 -rotate-90" aria-hidden="true">
+   358→                  <circle cx="32" cy="32" r={OCCUPANCY_RING_R} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="6" />
+   359→                  <motion.circle
+   360→                    cx="32"
+   361→                    cy="32"
+   362→                    r={OCCUPANCY_RING_R}
+   363→                    fill="none"
+   364→                    stroke="url(#occupancy-ring-gold)"
+   365→                    strokeWidth="6"
+   366→                    strokeLinecap="round"
+   367→                    strokeDasharray={OCCUPANCY_RING_CIRCUMFERENCE}
+   368→                    initial={{ strokeDashoffset: OCCUPANCY_RING_CIRCUMFERENCE }}
+   369→                    animate={{ strokeDashoffset: occupancyRingOffset }}
+   370→                    transition={{ duration: 1, ease: 'easeOut', delay: 0.3 }}
+   371→                  />
+   372→                  <defs>
+   373→                    <linearGradient id="occupancy-ring-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+   374→                      <stop offset="0%" stopColor="#FEF9E7" />
+   375→                      <stop offset="100%" stopColor="#C9A84C" />
+   376→                    </linearGradient>
+   377→                  </defs>
+   378→                </svg>
+   379→                <div className="absolute inset-0 flex items-center justify-center">
+   380→                  <span className="text-sm font-bold">{occupancyRate}</span>
+   381→                </div>
+   382→              </div>
+   383→              <div>
+   384→                <p className="text-[10px] font-semibold uppercase tracking-wider text-white/70">Occupancy</p>
+   385→                <p className="mt-0.5 text-xs text-white/85">{analytics.occupiedBeds || 0} of {analytics.totalBeds || 0} beds filled</p>
+   386→              </div>
+   387→            </div>
+   388→          )}
+   389→        </div>
+   390→      </motion.section>
+   391→
+   392→      {/* Benefits Section (collapsible, toggled from the hero) */}
+   393→      {showBenefits && (
+   394→        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="overflow-hidden">
+   395→          <Card className="border-brand-teal/20 bg-gradient-to-r from-brand-teal/5 to-brand-deep/5">
+   396→            <CardContent className="p-5">
+   397→              <h3 className="font-semibold text-foreground mb-3">Why use StayEg for your PG?</h3>
+   398→              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+   399→                {[
+   400→                  { icon: CreditCard, title: 'Track Rent Easily', desc: 'Auto reminders, digital payments' },
+   401→                  { icon: Clock, title: 'Save Time', desc: 'Manage everything from phone' },
+   402→                  { icon: Users, title: 'Get More Tenants', desc: 'Verified listing, QR onboarding' },
+   403→                  { icon: TrendingUp, title: 'All-in-One', desc: 'Beds, rent, complaints, staff' },
+   404→                ].map((b) => (
+   405→                  <div key={b.title} className="flex items-start gap-2 p-3 bg-background/60 rounded-lg">
+   406→                    <b.icon className="size-4 text-brand-teal mt-0.5 shrink-0" aria-hidden="true" />
+   407→                    <div>
+   408→                      <p className="text-xs font-semibold text-foreground">{b.title}</p>
+   409→                      <p className="text-[10px] text-muted-foreground">{b.desc}</p>
+   410→                    </div>
+   411→                  </div>
+   412→                ))}
+   413→              </div>
+   414→            </CardContent>
+   415→          </Card>
+   416→        </motion.div>
+   417→      )}
+   418→
+   419→      {/* Onboarding empty state — no PGs listed yet */}
+   420→      {noPGs && (
+   421→        <motion.div variants={sectionItem}>
+   422→          <Card className="relative overflow-hidden border-2 border-dashed border-brand-teal/25 bg-gradient-to-br from-brand-teal/5 via-background to-brand-deep/5">
+   423→            <svg
+   424→              className="pointer-events-none absolute inset-0 h-full w-full"
+   425→              viewBox="0 0 400 260"
+   426→              preserveAspectRatio="none"
+   427→              aria-hidden="true"
+   428→            >
+   429→              <circle cx="360" cy="30" r="80" fill="#1D4ED8" opacity="0.05" />
+   430→              <circle cx="40" cy="240" r="70" fill="#1D4ED8" opacity="0.04" />
+   431→            </svg>
+   432→            <CardContent className="relative z-10 p-8 sm:p-10 text-center">
+   433→              <div className="mx-auto flex size-16 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-deep to-brand-teal shadow-lg shadow-brand-teal/25">
+   434→                <Building2 className="size-8 text-white" aria-hidden="true" />
+   435→              </div>
+   436→              <h2 className="mt-5 text-lg sm:text-xl font-bold text-foreground tracking-tight">
+   437→                List your first PG in minutes — free forever
+   438→              </h2>
+   439→              <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+   440→                Add your property, rooms and beds once. StayEg handles the listing, tenant onboarding via QR,
+   441→                rent tracking and complaints — at no cost for your first year.
+   442→              </p>
+   443→              <Button
+   444→                onClick={() => setCurrentView('OWNER_PGS')}
+   445→                className="mt-6 h-11 px-6 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold shadow-lg shadow-brand-teal/25"
+   446→              >
+   447→                <Building2 className="size-4 mr-1.5" aria-hidden="true" />
+   448→                List Your First PG
+   449→                <ArrowUpRight className="size-4 ml-1" aria-hidden="true" />
+   450→              </Button>
+   451→              <p className="mt-3 text-xs text-muted-foreground">Free forever plan · 1 year free for founding owners</p>
+   452→            </CardContent>
+   453→          </Card>
+   454→        </motion.div>
+   455→      )}
+   456→
+   457→      {/* Metric Cards */}
+   458→      {!noPGs && statCards.length > 0 && (
+   459→        <motion.div variants={staggerContainer} className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+   460→          {statCards.map((stat) => (
+   461→            <motion.div variants={cardItem} key={stat.title} className="h-full">
+   462→              <Card className="group h-full border-border/60 bg-card hover:border-brand-teal/25 hover:shadow-lg hover:shadow-brand-teal/5 hover:-translate-y-0.5 transition-all duration-300">
+   463→                <CardContent className="p-4 flex flex-col gap-3">
+   464→                  <div className="flex items-start justify-between gap-2">
+   465→                    <span className={`bg-gradient-to-br ${stat.tile} p-2.5 rounded-xl text-white shadow-sm shrink-0`}>
+   466→                      <stat.icon className="size-4" aria-hidden="true" />
+   467→                    </span>
+   468→                    <AccentBars points={stat.spark} className={`${stat.accentText} mt-1.5`} />
+   469→                  </div>
+   470→                  <div className="min-w-0">
+   471→                    <p className="text-[11px] font-medium text-muted-foreground">{stat.title}</p>
+   472→                    <p className="text-lg sm:text-xl font-bold tracking-tight text-foreground mt-0.5 truncate">{stat.value}</p>
+   473→                    {stat.trend && (
+   474→                      <span className={`mt-1.5 inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${TREND_CHIP_CLASSES[stat.trendTone]}`}>
+   475→                        {stat.trendTone === 'up' && <ArrowUpRight className="size-3" aria-hidden="true" />}
+   476→                        {stat.trendTone === 'down' && <ArrowDownRight className="size-3" aria-hidden="true" />}
+   477→                        {stat.trend}
+   478→                      </span>
+   479→                    )}
+   480→                  </div>
+   481→                </CardContent>
+   482→              </Card>
+   483→            </motion.div>
+   484→          ))}
+   485→        </motion.div>
+   486→      )}
+   487→
+   488→      {/* Quick Actions */}
+   489→      <motion.div variants={staggerContainer} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+   490→        {quickActions.map((action) => (
+   491→          <motion.button
+   492→            variants={cardItem}
+   493→            key={action.label}
+   494→            type="button"
+   495→            onClick={action.run}
+   496→            title={action.label}
+   497→            className="group flex flex-col items-center gap-2.5 rounded-2xl border border-border/60 bg-card p-4 text-center shadow-sm hover:border-brand-teal/30 hover:shadow-lg hover:shadow-brand-teal/10 hover:-translate-y-0.5 active:scale-95 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal/40"
+   498→          >
+   499→            <span className={`bg-gradient-to-br ${action.gradient} p-3 rounded-xl text-white shadow-md transition-transform duration-300 group-hover:scale-105`}>
+   500→              <action.icon className="size-5" aria-hidden="true" />
+   501→            </span>
+   502→            <span className="text-xs font-semibold text-foreground leading-tight">{action.label}</span>
+   503→          </motion.button>
+   504→        ))}
+   505→      </motion.div>
+   506→
+   507→      {/* Needs attention — unified alerts */}
+   508→      {attentionCount > 0 && (
+   509→        <motion.div variants={sectionItem}>
+   510→          <Card className="overflow-hidden border-amber-200/70 shadow-sm">
+   511→            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-gradient-to-r from-amber-50/80 via-background to-red-50/60 px-4 sm:px-5 py-3.5">
+   512→              <div className="flex items-center gap-2.5 min-w-0">
+   513→                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
+   514→                  <BellRing className="size-4 text-amber-600" aria-hidden="true" />
+   515→                </span>
+   516→                <div className="min-w-0">
+   517→                  <p className="text-sm font-semibold text-foreground">Needs attention</p>
+   518→                  <p className="text-xs text-muted-foreground truncate">
+   519→                    {attentionCount} {attentionCount === 1 ? 'item needs' : 'items need'} your action
+   520→                  </p>
+   521→                </div>
+   522→              </div>
+   523→              <Badge className="shrink-0 border border-amber-200 bg-amber-100 text-amber-700">{attentionCount}</Badge>
+   524→            </div>
+   525→            <div className="divide-y divide-border/70">
+   526→              {rentDue.length > 0 && (
+   527→                <button
+   528→                  type="button"
+   529→                  onClick={() => setCurrentView('OWNER_RENT')}
+   530→                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+   531→                >
+   532→                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
+   533→                    <CalendarDays className="size-4.5 text-amber-600" aria-hidden="true" />
+   534→                  </span>
+   535→                  <span className="flex-1 min-w-0">
+   536→                    <span className="block text-sm font-semibold text-foreground">
+   537→                      {rentDue.length} rent due / overdue
+   538→                    </span>
+   539→                    <span className="block text-xs text-muted-foreground truncate mt-0.5">
+   540→                      {rentDue.slice(0, 2).map((r: { tenantName: string; amount: number }) => `${r.tenantName} (${formatCurrency(r.amount)})`).join(', ')}
+   541→                      {rentDue.length > 2 && ` +${rentDue.length - 2} more`}
+   542→                    </span>
+   543→                  </span>
+   544→                  <Badge variant="outline" className="shrink-0 border-amber-200 bg-amber-50 text-amber-700">{rentDue.length}</Badge>
+   545→                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+   546→                </button>
+   547→              )}
+   548→              {openComplaints > 0 && (
+   549→                <button
+   550→                  type="button"
+   551→                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
+   552→                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+   553→                >
+   554→                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10">
+   555→                    <AlertTriangle className="size-4.5 text-destructive" aria-hidden="true" />
+   556→                  </span>
+   557→                  <span className="flex-1 min-w-0">
+   558→                    <span className="block text-sm font-semibold text-foreground">
+   559→                      {openComplaints} open {openComplaints === 1 ? 'complaint' : 'complaints'}
+   560→                    </span>
+   561→                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Requires your attention</span>
+   562→                  </span>
+   563→                  <Badge variant="outline" className="shrink-0 border-destructive/30 bg-destructive/5 text-destructive">{openComplaints}</Badge>
+   564→                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+   565→                </button>
+   566→              )}
+   567→            </div>
+   568→          </Card>
+   569→        </motion.div>
+   570→      )}
+   571→
+   572→      {/* Revenue Trend + Recent Activity */}
+   573→      {!noPGs && (
+   574→        <motion.div variants={sectionItem} className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+   575→          {/* Revenue Trend Mini Chart */}
+   576→          {trendBars.length > 0 && (
+   577→            <Card>
+   578→              <CardHeader className="pb-2">
+   579→                <CardTitle className="text-base font-semibold flex items-center gap-2.5">
+   580→                  <span className="flex size-8 items-center justify-center rounded-lg bg-brand-teal/10">
+   581→                    <TrendingUp className="size-4 text-brand-teal" aria-hidden="true" />
+   582→                  </span>
+   583→                  Revenue Trend
+   584→                </CardTitle>
+   585→                <p className="text-xs text-muted-foreground mt-1">Monthly collections over the last 6 months</p>
+   586→              </CardHeader>
+   587→              <CardContent>
+   588→                <div className="flex items-end gap-2 sm:gap-3 h-44">
+   589→                  {trendBars.map((item, idx) => {
+   590→                    const height = Math.max(8, (item.revenue / maxRev) * 100);
+   591→                    return (
+   592→                      <div
+   593→                        key={idx}
+   594→                        className="group flex h-full flex-1 flex-col items-center justify-end"
+   595→                        title={`${item.month}: ${formatCurrency(item.revenue)}`}
+   596→                      >
+   597→                        <span className="text-[10px] font-semibold text-muted-foreground">
+   598→                          {formatShortCurrency(item.revenue)}
+   599→                        </span>
+   600→                        <div className="flex w-full items-end justify-center h-28 mt-1">
+   601→                          <motion.div
+   602→                            initial={{ height: 0 }}
+   603→                            animate={{ height: `${height}%` }}
+   604→                            transition={{ delay: 0.2 + idx * 0.08, duration: 0.5, ease: 'easeOut' }}
+   605→                            className="w-full max-w-[40px] rounded-t-lg bg-gradient-to-t from-brand-deep via-brand-teal to-teal-400 transition-opacity group-hover:opacity-85"
+   606→                          />
+   607→                        </div>
+   608→                        <span className="mt-1.5 text-[10px] text-muted-foreground">{item.month}</span>
+   609→                      </div>
+   610→                    );
+   611→                  })}
+   612→                </div>
+   613→              </CardContent>
+   614→            </Card>
+   615→          )}
+   616→
+   617→          {/* Recent Activity */}
+   618→          <Card>
+   619→            <CardHeader className="pb-2">
+   620→              <CardTitle className="text-base font-semibold flex items-center gap-2.5">
+   621→                <span className="flex size-8 items-center justify-center rounded-lg bg-brand-teal/10">
+   622→                  <Activity className="size-4 text-brand-teal" aria-hidden="true" />
+   623→                </span>
+   624→                Recent Activity
+   625→              </CardTitle>
+   626→            </CardHeader>
+   627→            <CardContent>
+   628→              {recentActivity.length > 0 ? (
+   629→                <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+   630→                  {recentActivity.slice(0, 8).map((item: { action: string; description: string; createdAt: string }, index: number) => (
+   631→                    <motion.div
+   632→                      key={index}
+   633→                      initial={{ opacity: 0, x: -10 }}
+   634→                      animate={{ opacity: 1, x: 0 }}
+   635→                      transition={{ delay: index * 0.05 }}
+   636→                      className="flex items-start gap-3 p-2.5 rounded-lg hover:bg-muted/50 transition-colors"
+   637→                    >
+   638→                      <div className={`mt-0.5 p-2 rounded-lg border shrink-0 ${
+   639→                        item.action.includes('TENANT') ? 'bg-emerald-50 border-emerald-100 text-emerald-600' :
+   640→                        item.action.includes('PAYMENT') ? 'bg-green-50 border-green-100 text-green-700' :
+   641→                        item.action.includes('BED') ? 'bg-teal-50 border-teal-100 text-teal-600' :
+   642→                        'bg-muted border-border text-muted-foreground'
+   643→                      }`}>
+   644→                        {item.action.includes('TENANT') ? <Users className="size-3.5" aria-hidden="true" /> :
+   645→                         item.action.includes('PAYMENT') ? <CreditCard className="size-3.5" aria-hidden="true" /> :
+   646→                         item.action.includes('BED') ? <BedDouble className="size-3.5" aria-hidden="true" /> :
+   647→                         <Activity className="size-3.5" aria-hidden="true" />}
+   648→                      </div>
+   649→                      <div className="flex-1 min-w-0">
+   650→                        <p className="text-sm text-foreground truncate">{item.description || item.action}</p>
+   651→                        <p className="text-xs text-muted-foreground">
+   652→                          {new Date(item.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+   653→                        </p>
+   654→                      </div>
+   655→                    </motion.div>
+   656→                  ))}
+   657→                </div>
+   658→              ) : (
+   659→                <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+   660→                  <div className="flex size-11 items-center justify-center rounded-full bg-muted">
+   661→                    <Activity className="size-5 text-muted-foreground" aria-hidden="true" />
+   662→                  </div>
+   663→                  <p className="text-sm text-muted-foreground">No activity yet. Start by adding a PG!</p>
+   664→                </div>
+   665→              )}
+   666→            </CardContent>
+   667→          </Card>
+   668→        </motion.div>
+   669→      )}
+   670→
+   671→      {/* Rent Due List */}
+   672→      {!noPGs && rentDue.length > 0 && (
+   673→        <motion.div variants={sectionItem}>
+   674→          <Card>
+   675→            <CardHeader className="pb-3">
+   676→              <CardTitle className="text-base font-semibold flex items-center gap-2.5">
+   677→                <span className="flex size-8 items-center justify-center rounded-lg border border-amber-200 bg-amber-100">
+   678→                  <CalendarDays className="size-4 text-amber-600" aria-hidden="true" />
+   679→                </span>
+   680→                Rent Due / Overdue
+   681→                <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-700">{rentDue.length}</Badge>
+   682→              </CardTitle>
+   683→            </CardHeader>
+   684→            <CardContent>
+   685→              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+   686→                {rentDue.map((r: { tenantName: string; phone: string; amount: number; dueDay: number; pgName: string; status: string }, i: number) => {
+   687→                  const waMsg = encodeURIComponent(
+   688→                    `Hi ${r.tenantName}, your rent of ${formatCurrency(r.amount)} for this month is due. Please pay at the earliest. - ${currentUser?.name || 'StayEg Owner'}`
+   689→                  );
+   690→                  return (
+   691→                    <div
+   692→                      key={i}
+   693→                      className="flex items-center gap-2.5 sm:gap-3 p-3 rounded-xl border border-border/60 bg-background hover:bg-muted/40 hover:border-amber-200/60 transition-colors"
+   694→                    >
+   695→                      <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-gradient-to-br from-amber-50 to-amber-100 text-xs font-bold text-amber-700">
+   696→                        {(r.tenantName || '?').charAt(0).toUpperCase()}
+   697→                      </div>
+   698→                      <div className="flex-1 min-w-0">
+   699→                        <p className="text-sm font-semibold text-foreground truncate">{r.tenantName}</p>
+   700→                        <p className="text-xs text-muted-foreground truncate">{r.pgName} &bull; Due day: {r.dueDay}</p>
+   701→                      </div>
+   702→                      <div className="text-right shrink-0">
+   703→                        <p className="text-sm font-bold text-foreground">{formatCurrency(r.amount)}</p>
+   704→                        <Badge className={`${r.status === 'OVERDUE' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'} text-[10px] px-1.5 py-0`}>
+   705→                          {r.status === 'OVERDUE' ? 'Overdue' : 'Due Today'}
+   706→                        </Badge>
+   707→                      </div>
+   708→                      {r.phone && (
+   709→                        <a
+   710→                          href={`https://wa.me/${r.phone.replace(/\D/g, '')}?text=${waMsg}`}
+   711→                          target="_blank"
+   712→                          rel="noopener noreferrer"
+   713→                          className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-green-200 bg-green-100 text-green-700 transition-colors hover:bg-green-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500/40"
+   714→                          title="Send WhatsApp reminder"
+   715→                          aria-label={`Send WhatsApp rent reminder to ${r.tenantName}`}
+   716→                        >
+   717→                          <Phone className="size-3.5" aria-hidden="true" />
+   718→                        </a>
+   719→                      )}
+   720→                    </div>
+   721→                  );
+   722→                })}
+   723→              </div>
+   724→            </CardContent>
+   725→          </Card>
+   726→        </motion.div>
+   727→      )}
+   728→
+   729→      {/* Plan Info */}
+   730→      <motion.div variants={sectionItem}>
+   731→        <Card className="border-gold/30 bg-gradient-to-r from-gold-light/70 via-background to-background shadow-gold-sm">
+   732→          <CardContent className="p-5">
+   733→            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+   734→              <div className="flex items-start gap-3.5 min-w-0">
+   735→                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-gold/30 bg-gradient-to-br from-gold-light to-gold/25">
+   736→                  <Crown className="size-5 text-gold-dark" aria-hidden="true" />
+   737→                </span>
+   738→                <div className="min-w-0">
+   739→                  <div className="flex items-center gap-2 flex-wrap">
+   740→                    <h3 className="font-semibold text-foreground">StayEg Free</h3>
+   741→                    <Badge className="border border-gold/30 bg-gold/15 text-gold-dark text-xs">1 Year Free</Badge>
+   742→                  </div>
+   743→                  <p className="text-sm text-muted-foreground mt-1">
+   744→                    Free access until {new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+   745→                  </p>
+   746→                  <p className="text-xs text-muted-foreground mt-0.5">Upgrade anytime for advanced features</p>
+   747→                </div>
+   748→              </div>
+   749→              <Button variant="outline" size="sm" className="border-gold/40 text-gold-dark hover:bg-gold/10 shrink-0" disabled>
+   750→                Upgrade Plan
+   751→              </Button>
+   752→            </div>
+   753→          </CardContent>
+   754→        </Card>
+   755→      </motion.div>
+   756→
+   757→      {/* Roadmap — capabilities being polished before public release */}
+   758→      <motion.div variants={sectionItem}>
+   759→        <Card>
+   760→          <CardHeader className="pb-2">
+   761→            <CardTitle className="text-base font-semibold">On the way</CardTitle>
+   762→            <p className="text-xs text-muted-foreground">Capabilities we have built and are polishing before they unlock for everyone. Tap one to see the status.</p>
+   763→          </CardHeader>
+   764→          <CardContent className="space-y-2.5">
+   765→            {locksForSurface('owner').map((f) => (
+   766→              <LockedFeatureCard key={f.key} feature={f} />
+   767→            ))}
+   768→          </CardContent>
+   769→        </Card>
+   770→      </motion.div>
+   771→    </motion.div>
+   772→  );
+   773→}
+   774→
