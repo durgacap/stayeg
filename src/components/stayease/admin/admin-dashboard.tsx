@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
+import dynamic from 'next/dynamic';
 import {
   Shield, Check, X, AlertTriangle, Building2, Users, BarChart3, Search,
   Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck, FileCheck,
@@ -26,10 +27,18 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { STATUSES, CARD_BG, BADGE, TEXT_COLOR } from '@/lib/constants';
 
+// BizMeals Company OS — internal CRM/HR/projects/support console (lazy chunk)
+const HQConsole = dynamic(() => import('@/components/stayease/hq/console'), {
+  ssr: false,
+  loading: () => (
+    <div className="py-16 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
+  ),
+});
+
 export default function AdminDashboard() {
   const { showToast } = useAppStore();
   const queryClient = useQueryClient();
-  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval' | 'claims'>('overview');
+  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval' | 'claims' | 'hq'>('overview');
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [detailPG, setDetailPG] = useState<any>(null);
@@ -121,6 +130,7 @@ export default function AdminDashboard() {
           { key: 'overview' as const, label: 'PG Verification', icon: BadgeCheck },
           { key: 'claims' as const, label: 'PG Claims', icon: FileCheck },
           { key: 'owner-approval' as const, label: 'Owner Approvals', icon: UserCheck },
+          { key: 'hq' as const, label: 'Company HQ', icon: Building2 },
         ]).map((tab) => (
           <button
             key={tab.key}
@@ -143,6 +153,9 @@ export default function AdminDashboard() {
 
       {/* PG Claims Section (directory claim queue) */}
       {activeSection === 'claims' && <ClaimApprovals />}
+
+      {/* BizMeals Company OS — CRM/HR/projects/marketing/payroll/accounts */}
+      {activeSection === 'hq' && <HQConsole />}
 
       {/* PG Verification Section */}
       {activeSection === 'overview' && (

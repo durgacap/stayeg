@@ -78,6 +78,8 @@ const ExpenseDiary = dynamic(() => import('@/components/stayease/owner/expense-d
 const Announcements = dynamic(() => import('@/components/stayease/owner/announcements').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OpsSettings = dynamic(() => import('@/components/stayease/owner/ops-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+// BizMeals Company OS — internal staff console (role STAFF gets it full-screen)
+const HQConsole = dynamic(() => import('@/components/stayease/hq/console').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ProfilePage = dynamic(() => import('@/components/stayease/profile/profile-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantProfile = dynamic(() => import('@/components/stayease/tenant/tenant-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const CommunityPage = dynamic(() => import('@/components/stayease/community/community-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -273,7 +275,7 @@ function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_M
 function TopHeader() {
   const { currentView, setCurrentView, currentUser, isMobileMenuOpen, setMobileMenuOpen, currentRole, isLoggedIn, logout } = useAppStore();
   const isOwner = isLoggedIn && currentRole === 'OWNER';
-  const navItems = !isLoggedIn ? PUBLIC_NAV : isOwner ? OWNER_MAIN_NAV : currentRole === 'ADMIN' ? [] : TENANT_NAV;
+  const navItems = !isLoggedIn ? PUBLIC_NAV : isOwner ? OWNER_MAIN_NAV : currentRole === 'ADMIN' || currentRole === 'STAFF' ? [] : TENANT_NAV;
   /* Active state for the More dropdown (a sub-page is open). */
   const moreActive = isOwner && OWNER_MORE_ALL.some((i) => i.view === currentView);
 
@@ -501,6 +503,9 @@ function MainContent() {
       }
     }
     if (currentRole === 'ADMIN') return <AdminDashboard />;
+
+    // Company staff — the BizMeals Company OS is their whole app
+    if (currentRole === 'STAFF') return <HQConsole />;
 
     if (currentRole === 'VENDOR') {
       return (
@@ -740,7 +745,7 @@ export default function StayeGApp() {
     }
   }, [isLoggedIn, currentRole, currentView]);
 
-  const mobileNav = !isLoggedIn ? [] : currentRole === 'OWNER' ? OWNER_MOBILE_NAV : TENANT_MOBILE_NAV;
+  const mobileNav = !isLoggedIn ? [] : currentRole === 'OWNER' ? OWNER_MOBILE_NAV : currentRole === 'STAFF' || currentRole === 'ADMIN' ? [] : TENANT_MOBILE_NAV;
 
   // Pre-hydration gate: server and first client render produce the SAME shell
   // (store rehydrates only after mount), guaranteeing zero hydration mismatch.
