@@ -4,6 +4,7 @@ import { requireSession } from '@/lib/api-auth';
 import { signToken } from '@/lib/jwt';
 import { verifyPassword } from '@/lib/password';
 import { getPgOpsSettings } from '@/lib/pg-ops';
+import { notifyUser } from '@/lib/user-notifications';
 import {
   setAuthPassword,
   saveUserCredentials,
@@ -532,6 +533,28 @@ export async function POST(
     if (assignedBed) {
       await supabase.from('beds').update({ status: 'OCCUPIED' }).eq('id', assignedBed.id);
     }
+
+    // Owner notifications — the owner must KNOW what is happening on their PG
+    try {
+      const tenantLabel = String(user.name || user.email || user.phone || 'A tenant');
+      if (bookingStatus === 'PENDING') {
+        await notifyUser(
+          String(pg.owner_id),
+          'Approval needed — new tenant request',
+          `${tenantLabel} filled the joining form for ${pg.name}${assignedBed ? ` (bed #${assignedBed.bed_number})` : ''} and is waiting for your approval.`,
+          'WARNING',
+          { kind: 'tenant-approval-needed', pgId, bookingId: booking.id, tenantId: String(user.id) }
+        );
+      } else {
+        await notifyUser(
+          String(pg.owner_id),
+          'New tenant joined',
+          `${tenantLabel} checked in to ${pg.name}${assignedBed ? ` — bed #${assignedBed.bed_number}` : ''} via QR. Rent tracking starts automatically.`,
+          'SUCCESS',
+          { kind: 'tenant-joined', pgId, bookingId: booking.id, tenantId: String(user.id) }
+        );
+      }
+    } catch { /* notifications must never block a join */ }
 
     // Owner activity feed
     try {

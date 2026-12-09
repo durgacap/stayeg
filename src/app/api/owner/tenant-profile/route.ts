@@ -179,6 +179,13 @@ export async function GET(request: NextRequest) {
     updatedAt: String(n.updated_at || ''),
   }));
 
+  // 8b. Next follow-up reminder (ops ledger, per booking)
+  const followUpRows = await opsList('TENANT_FOLLOWUP', { ownerId: auth.user.id, entityId: bookingId, limit: 1 });
+  const followUp = {
+    date: String(followUpRows[0]?.details?.followUpDate || ''),
+    note: String(followUpRows[0]?.details?.followUpNote || ''),
+  };
+
   return NextResponse.json({
     success: true,
     data: {
@@ -248,6 +255,7 @@ export async function GET(request: NextRequest) {
         records,
       },
       complaints,
+      followUp,
       notes: {
         bookingNote: tenantNotes[0]?.note || null,
         tenantNotes,

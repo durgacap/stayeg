@@ -26,7 +26,8 @@ export type OpsEntityType =
   | 'PG_ANNOUNCEMENT'
   | 'PG_INVENTORY_ITEM'
   | 'PG_EXPENSE'
-  | 'TENANT_RENT_CONFIG';
+  | 'TENANT_RENT_CONFIG'
+  | 'TENANT_FOLLOWUP';
 
 export interface OpsRow {
   id: string;

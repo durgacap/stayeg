@@ -64,6 +64,7 @@ export type AppView =
   | 'OWNER_WORKERS'
   | 'OWNER_COMPLAINTS'
   | 'OWNER_QR'
+  | 'OWNER_MESSAGES'
   | 'OWNER_SUPPORT'
   | 'OWNER_PROFILE'
   | 'OWNER_MENU'

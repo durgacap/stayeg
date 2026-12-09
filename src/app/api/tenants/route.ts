@@ -49,6 +49,21 @@ async function upsertRentConfig(ownerId: string, bookingId: string, patch: { ren
   }
 }
 
+/** Next follow-up reminder per tenant (kept in the ops ledger). */
+async function upsertFollowUp(ownerId: string, bookingId: string, followUpDate: string, followUpNote: string) {
+  const rows = await opsList('TENANT_FOLLOWUP', { ownerId, entityId: bookingId, limit: 1 });
+  const details: Record<string, unknown> = {
+    followUpDate,
+    followUpNote,
+    updatedAt: new Date().toISOString(),
+  };
+  if (rows[0]) {
+    await opsReplaceDetails(rows[0].id, ownerId, { ...rows[0].details, ...details });
+  } else {
+    await opsInsert('TENANT_FOLLOWUP', bookingId, ownerId, null, details);
+  }
+}
+
 /** Create the current-month PENDING rent record for a tenant (idempotent). */
 async function createMonthlyRentIfMissing(userId: string, pgId: string, bookingId: string) {
   try {
@@ -199,6 +214,10 @@ export async function GET(request: NextRequest) {
     const overrides = await opsList('TENANT_RENT_CONFIG', { ownerId: authResult.user.id, limit: 1000 });
     const overrideByBooking = new Map(overrides.map((o) => [o.entity_id, o.details]));
 
+    // Per-tenant follow-up reminders (date + note)
+    const followUps = await opsList('TENANT_FOLLOWUP', { ownerId: authResult.user.id, limit: 1000 });
+    const followUpByBooking = new Map(followUps.map((o) => [o.entity_id, o.details]));
+
     // Per-PG default due day
     const dueDayByPg = new Map<string, number>();
     for (const pid of pairPgIds) {
@@ -262,6 +281,8 @@ export async function GET(request: NextRequest) {
         notes: noteByBooking.get(b.id) || '',
         currentMonthRentStatus: currentMonthRecord ? currentMonthRecord.status : 'NO_RECORD',
         rentRecords: history,
+        followUpDate: String(followUpByBooking.get(b.id)?.followUpDate || ''),
+        followUpNote: String(followUpByBooking.get(b.id)?.followUpNote || ''),
       };
     });
 
@@ -392,7 +413,7 @@ export async function PUT(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { bookingId, status, newBedId, notes, rentAmount, rentDueDay } = body;
+    const { bookingId, status, newBedId, notes, rentAmount, rentDueDay, followUpDate, followUpNote } = body;
 
     if (!bookingId) {
       return NextResponse.json({ error: 'bookingId is required' }, { status: 400 });
@@ -470,6 +491,16 @@ export async function PUT(request: NextRequest) {
         ...(Number(rentAmount) > 0 ? { rentAmount: Number(rentAmount) } : {}),
         ...(Number(rentDueDay) > 0 ? { rentDueDay: Number(rentDueDay) } : {}),
       });
+    }
+
+    // Follow-up reminder
+    if (followUpDate !== undefined || followUpNote !== undefined) {
+      await upsertFollowUp(
+        authResult.user.id,
+        bookingId,
+        String(followUpDate || ''),
+        String(followUpNote || '')
+      );
     }
 
     // Notify the tenant on approval / rejection of their onboarding request

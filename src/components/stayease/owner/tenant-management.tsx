@@ -3,11 +3,13 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
+import dynamic from 'next/dynamic';
 import {
   Search, Users, Phone, BedDouble, Plus, Trash2, X, Check,
   Loader2, MessageSquare, ArrowRightLeft, StickyNote, Filter, UserPlus,
   ChevronRight, Mail, CalendarDays, ShieldCheck, ShieldAlert,
-  ShieldQuestion, IndianRupee, BadgeCheck, Clock,
+  ShieldQuestion, IndianRupee, BadgeCheck, Clock, MessageCircle,
+  ArrowUp, ArrowDown, CalendarClock,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,6 +34,9 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { BADGE, TEXT_COLOR } from '@/lib/constants';
+
+// Owner↔tenant live chat thread (lazy chunk)
+const ChatThread = dynamic(() => import('@/components/stayease/chat/chat-thread'), { ssr: false });
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
@@ -69,6 +74,8 @@ interface TenantRecord {
   notes?: string;
   currentMonthRentStatus?: string;
   rentRecords?: { id: string; month: string; amount: number; status: string; paidDate?: string; method?: string }[];
+  followUpDate?: string;
+  followUpNote?: string;
 }
 
 interface PGData { id: string; name: string; rooms?: { id: string; roomCode: string; roomType: string; floor?: number; beds?: { id: string; bedNumber: number; status: string }[] }[] }
@@ -107,6 +114,9 @@ export default function TenantManagement() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [rentOpen, setRentOpen] = useState(false);
   const [kycOpen, setKycOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<'name' | 'pgName' | 'rentAmount' | 'status' | 'followUpDate' | 'joinedAt'>('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [tenantNote, setTenantNote] = useState('');
   const [rentForm, setRentForm] = useState({ rentAmount: '', rentDueDay: '5' });
   const [kycDetail, setKycDetail] = useState<KycDetail | null>(null);
@@ -159,6 +169,41 @@ export default function TenantManagement() {
       (t.name || '').toLowerCase().includes(q) || (t.phone || '').includes(q) || (t.email || '').toLowerCase().includes(q)
     );
   }, [tenantList, searchQuery, filterStatus]);
+
+  const sortedTenants = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    const val = (t: TenantRecord): string | number => {
+      switch (sortKey) {
+        case 'rentAmount': return typeof t.rentAmount === 'number' ? t.rentAmount : -1;
+        case 'followUpDate': return String(t.followUpDate || '9999-12-31');
+        case 'joinedAt': return String(t.joinedAt || t.checkInDate || '');
+        case 'pgName': return String(t.pgName || '');
+        case 'status': return String(t.status || '');
+        default: return String(t.name || '').toLowerCase();
+      }
+    };
+    return [...filteredTenants].sort((a, b) => {
+      const av = val(a); const bv = val(b);
+      if (av < bv) return -1 * dir;
+      if (av > bv) return 1 * dir;
+      return 0;
+    });
+  }, [filteredTenants, sortKey, sortDir]);
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortKey(key); setSortDir('asc'); }
+  };
+
+  const followUpChip = (t: TenantRecord) => {
+    if (!t.followUpDate) return null;
+    const due = t.followUpDate <= new Date().toISOString().slice(0, 10);
+    return (
+      <Badge variant="outline" className={`gap-1 whitespace-nowrap ${due ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-border text-muted-foreground'}`} title={t.followUpNote || undefined}>
+        <CalendarClock className="size-3" />{formatDate(t.followUpDate)}
+      </Badge>
+    );
+  };
 
   const pendingCount = useMemo(() => tenantList.filter(t => t.status === 'PENDING').length, [tenantList]);
   const kycPendingCount = useMemo(() => tenantList.filter(t => t.kycStatus !== 'VERIFIED').length, [tenantList]);
@@ -478,7 +523,102 @@ export default function TenantManagement() {
         </CardContent></Card>
       ) : (
         <div className="space-y-3">
-          {filteredTenants.map((tenant: TenantRecord, index: number) => {
+          {/* Desktop sheet-style sortable table (Google-Sheets feel: dense, sortable, scannable) */}
+          <div className="hidden md:block rounded-xl border border-border bg-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 z-10">
+                  <tr className="bg-muted/90 backdrop-blur border-b">
+                    {([
+                      ['name', 'Tenant'],
+                      ['pgName', 'PG / Bed'],
+                      ['rentAmount', 'Rent'],
+                      ['status', 'Status'],
+                      ['followUpDate', 'Follow-up'],
+                      ['joinedAt', 'Joined'],
+                    ] as const).map(([key, label]) => (
+                      <th key={key} className="px-3 py-2.5 text-left font-medium text-muted-foreground whitespace-nowrap">
+                        <button type="button" onClick={() => toggleSort(key)} className="inline-flex items-center gap-1 hover:text-foreground transition-colors">
+                          {label}
+                          {sortKey === key && (sortDir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />)}
+                        </button>
+                      </th>
+                    ))}
+                    <th className="px-3 py-2.5 text-right font-medium text-muted-foreground">Quick actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedTenants.map((tenant: TenantRecord) => {
+                    const isPending = tenant.status === 'PENDING';
+                    const rentStatus = tenant.currentMonthRentStatus || 'NO_RECORD';
+                    const bookingKey = tenant.bookingId || tenant.booking_id;
+                    return (
+                      <tr
+                        key={bookingKey}
+                        className={`border-b last:border-0 hover:bg-muted/40 cursor-pointer transition-colors ${isPending ? 'bg-amber-50/50' : ''}`}
+                        onClick={() => openTenantDetail(tenant)}
+                      >
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Avatar className="size-8 shrink-0">
+                              <AvatarFallback className="bg-brand-teal/15 text-brand-teal font-semibold text-xs">{(tenant.name || '?').charAt(0).toUpperCase()}</AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0">
+                              <p className="font-medium text-foreground truncate max-w-[160px]">{tenant.name || 'Unknown'}</p>
+                              <p className="text-xs text-muted-foreground truncate">{tenant.phone || tenant.email || ''}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <p className="text-foreground truncate max-w-[150px]">{tenant.pgName || '—'}</p>
+                          <p className="text-xs text-muted-foreground">{tenant.roomCode ? `Room ${tenant.roomCode}` : ''}{tenant.bedNumber != null ? ` · Bed #${tenant.bedNumber}` : ''}</p>
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {!isPending && typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? (
+                            <>
+                              <span className="font-medium text-foreground">{formatCurrency(tenant.rentAmount)}</span>
+                              <span className="block text-[10px] text-muted-foreground">due {tenant.rentDueDay}th</span>
+                            </>
+                          ) : <span className="text-muted-foreground">{isPending ? '—' : 'Not set'}</span>}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Badge className={statusBadge(tenant.status)}>{isPending ? 'AWAITING' : tenant.status}</Badge>
+                            {!isPending && <Badge className={rentStatusBadge(rentStatus)}>{rentStatusLabel(rentStatus)}</Badge>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">{followUpChip(tenant) || <span className="text-muted-foreground text-xs">—</span>}</td>
+                        <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{tenant.joinedAt ? formatDate(tenant.joinedAt) : '—'}</td>
+                        <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            {isPending ? (
+                              <>
+                                <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: true })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors disabled:opacity-50" title="Approve onboarding"><Check className="size-3.5" /></button>
+                                <button onClick={() => approvalMutation.mutate({ bookingId: bookingKey, approve: false })} disabled={approvalMutation.isPending} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors disabled:opacity-50" title="Decline request"><X className="size-3.5" /></button>
+                              </>
+                            ) : (
+                              <>
+                                <button onClick={() => { setSelectedTenant(tenant); setChatOpen(true); }} className="p-2 rounded-lg bg-brand-teal/10 text-brand-teal hover:bg-brand-teal/20 transition-colors" title="Chat with tenant"><MessageCircle className="size-3.5" /></button>
+                                {tenant.phone && (
+                                  <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                                )}
+                                <button onClick={() => openRentDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
+                                <button onClick={() => openTenantDetail(tenant)} className="p-2 rounded-lg bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" title="Open full profile"><ChevronRight className="size-3.5" /></button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile cards */}
+          <div className="md:hidden space-y-3">
+          {sortedTenants.map((tenant: TenantRecord, index: number) => {
             const isPending = tenant.status === 'PENDING';
             const rentStatus = tenant.currentMonthRentStatus || 'NO_RECORD';
             const bookingKey = tenant.bookingId || tenant.booking_id;
@@ -510,6 +650,7 @@ export default function TenantManagement() {
                           {tenant.pgName && <span>{tenant.pgName}</span>}
                           {tenant.roomCode && <span className="flex items-center gap-1"><BedDouble className="size-3" />Room {tenant.roomCode}-{tenant.bedNumber != null ? `#${tenant.bedNumber}` : '?'}{tenant.floor != null ? ` · F${tenant.floor}` : ''}</span>}
                           {!isPending && <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? `${formatCurrency(tenant.rentAmount)}/mo` : 'Rent not set'}</span>}
+                          {followUpChip(tenant)}
                         </div>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
@@ -520,6 +661,7 @@ export default function TenantManagement() {
                           </>
                         ) : (
                           <>
+                            <button onClick={(e) => { e.stopPropagation(); setSelectedTenant(tenant); setChatOpen(true); }} className="p-2 rounded-lg bg-brand-teal/10 text-brand-teal hover:bg-brand-teal/20 transition-colors" title="Chat with tenant"><MessageCircle className="size-3.5" /></button>
                             {tenant.phone && (
                               <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                             )}
@@ -538,8 +680,25 @@ export default function TenantManagement() {
               </motion.div>
             );
           })}
+          </div>
         </div>
       )}
+
+      {/* Live chat dialog */}
+      <Dialog open={chatOpen} onOpenChange={setChatOpen}>
+        <DialogContent className="max-w-lg p-0 overflow-hidden">
+          <DialogHeader className="sr-only"><DialogTitle>Chat with {selectedTenant?.name}</DialogTitle></DialogHeader>
+          {selectedTenant && chatOpen && (
+            <ChatThread
+              selfId={currentUser?.id || ''}
+              otherUserId={selectedTenant.id}
+              otherName={selectedTenant.name || 'Tenant'}
+              otherSub={`${selectedTenant.pgName || ''}${selectedTenant.bedNumber != null ? ` · bed #${selectedTenant.bedNumber}` : ''}`}
+              className="h-[65vh] border-0 rounded-none"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Move bed dialog */}
       <Dialog open={moveOpen} onOpenChange={setMoveOpen}>

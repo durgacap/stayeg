@@ -67,6 +67,30 @@ export async function POST(request: NextRequest) {
       // Notification failure shouldn't block payment
     }
 
+    // Notify the PG owner — rent income is the owner's most important event
+    try {
+      if (pgId) {
+        const { data: pgRow } = await supabase
+          .from('pgs')
+          .select('id, name, owner_id')
+          .eq('id', pgId)
+          .single();
+        const owner = pgRow as { owner_id?: string; name?: string } | null;
+        if (owner?.owner_id && owner.owner_id !== authResult.user.id) {
+          const { notifyUser } = await import('@/lib/user-notifications');
+          await notifyUser(
+            String(owner.owner_id),
+            `Rent received — ₹${Number(amount || 0).toLocaleString('en-IN')}`,
+            `${authResult.user.name || 'A tenant'} paid for ${owner.name || 'your PG'} via ${(method || 'ONLINE').toLowerCase()}.`,
+            'SUCCESS',
+            { kind: 'rent-received', pgId, paymentId: (payment as { id?: string }).id, tenantId: authResult.user.id }
+          );
+        }
+      }
+    } catch {
+      // Owner notification failure must not block payment success
+    }
+
     return NextResponse.json({ success: true, payment });
   } catch (error: any) {
     console.error('POST /api/payments/verify error:', error);

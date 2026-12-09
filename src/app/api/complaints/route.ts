@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
+import { notifyUser } from '@/lib/user-notifications';
 
 export async function GET(request: NextRequest) {
   try {
@@ -26,6 +27,18 @@ export async function GET(request: NextRequest) {
     if (userId) query = query.eq('user_id', userId);
     if (pgId) query = query.eq('pg_id', pgId);
     if (status) query = query.eq('status', status);
+
+    // SECURITY: an OWNER only sees complaints of their OWN PGs (previously any
+    // owner could read every PG's complaints); ADMIN sees all.
+    if (authResult.user.role === 'OWNER') {
+      const { data: ownedPgs } = await supabase
+        .from('pgs')
+        .select('id')
+        .eq('owner_id', authResult.user.id);
+      const ownedIds = (ownedPgs || []).map((p: { id: string }) => p.id);
+      if (ownedIds.length === 0) return NextResponse.json([]);
+      query = query.in('pg_id', ownedIds);
+    }
 
     const { data: complaints, error } = await query;
     if (error) {
@@ -70,6 +83,26 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) throw error;
+
+    // Notify the PG owner — a complaint is something the owner must react to
+    try {
+      const { data: pgRow } = await supabase
+        .from('pgs')
+        .select('id, name, owner_id')
+        .eq('id', pgId)
+        .single();
+      const owner = pgRow as { owner_id?: string; name?: string } | null;
+      if (owner?.owner_id) {
+        await notifyUser(
+          String(owner.owner_id),
+          `New complaint — ${String(title).slice(0, 60)}`,
+          `${authResult.user.name || 'A tenant'} reported "${String(description).slice(0, 80)}" at ${owner.name || 'your PG'}.`,
+          'WARNING',
+          { kind: 'complaint-filed', pgId, complaintId: (complaint as { id?: string }).id }
+        );
+      }
+    } catch { /* notifications must never block filing */ }
+
     return NextResponse.json(complaint, { status: 201 });
   } catch (error) {
     console.error('Error creating complaint:', error);

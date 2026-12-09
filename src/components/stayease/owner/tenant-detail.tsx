@@ -42,6 +42,11 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { BADGE } from '@/lib/constants';
+import dynamic from 'next/dynamic';
+import { CalendarClock, MessageCircle } from 'lucide-react';
+
+// Live chat with this tenant (lazy chunk)
+const ChatThread = dynamic(() => import('@/components/stayease/chat/chat-thread'), { ssr: false });
 
 /* ------------------------------------------------------------------ */
 /* Types (matches the agreed /api/owner/tenant-profile contract)       */
@@ -71,6 +76,7 @@ interface ProfileData {
     records?: { id: string; month: string; amount: number; status: string; dueDate?: string; paidDate?: string; method?: string }[];
   };
   complaints?: ComplaintItem[];
+  followUp?: { date: string; note: string };
   notes?: { bookingNote?: string; tenantNotes?: string };
   wifi?: { wifiName?: string; wifiPassword?: string; wifiNotes?: string };
   pg?: { id: string; name: string; address?: string };
@@ -187,6 +193,9 @@ export function TenantDetail() {
   /* ---------------- notes dialog ---------------- */
   const [notesOpen, setNotesOpen] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
+  /* ---------------- follow-up dialog ---------------- */
+  const [followUpOpen, setFollowUpOpen] = useState(false);
+  const [followUpForm, setFollowUpForm] = useState({ date: '', note: '' });
 
   /* ---------------- complaint dialog ---------------- */
   const [complaintTarget, setComplaintTarget] = useState<ComplaintItem | null>(null);
@@ -254,6 +263,19 @@ export function TenantDetail() {
     },
     onSuccess: () => { invalidateAll(); toast.success('Notes saved'); setNotesOpen(false); },
     onError: () => toast.error('Failed to save notes'),
+  });
+
+  const followUpMutation = useMutation({
+    mutationFn: async ({ followUpDate, followUpNote }: { followUpDate: string; followUpNote: string }) => {
+      const res = await authFetch('/api/tenants', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId, followUpDate, followUpNote }),
+      });
+      if (!res.ok) throw new Error('Failed to save follow-up');
+      return res.json();
+    },
+    onSuccess: () => { invalidateAll(); toast.success('Follow-up saved'); setFollowUpOpen(false); },
+    onError: () => toast.error('Failed to save follow-up'),
   });
 
   const markPaidMutation = useMutation({
@@ -713,6 +735,63 @@ export function TenantDetail() {
             </CardContent>
           </Card>
 
+          {/* Follow-up reminder */}
+          <Card className="sm:col-span-2">
+            <CardContent className="p-4 flex items-center gap-3 flex-wrap">
+              <span className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
+                data.followUp?.date && data.followUp.date <= new Date().toISOString().slice(0, 10)
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-muted text-muted-foreground'
+              }`}>
+                <CalendarClock className="size-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-foreground">
+                  {data.followUp?.date
+                    ? <>Next follow-up: <span className={data.followUp.date <= new Date().toISOString().slice(0, 10) ? 'text-amber-700' : ''}>{formatDate(data.followUp.date)}</span></>
+                    : 'No follow-up scheduled'}
+                </p>
+                <p className="text-xs text-muted-foreground truncate">{data.followUp?.note || 'Remind yourself about rent talks, document collection or a room check.'}</p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="shrink-0"
+                onClick={() => { setFollowUpForm({ date: data.followUp?.date || '', note: data.followUp?.note || '' }); setFollowUpOpen(true); }}
+              >
+                <CalendarClock className="size-3.5 mr-1" /> {data.followUp?.date ? 'Change' : 'Set follow-up'}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Live chat with this tenant */}
+          {data.tenant?.id && (
+            <Card className="sm:col-span-2 overflow-hidden">
+              <CardContent className="p-4 pb-0">
+                <h2 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-3">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-brand-teal/10"><MessageCircle className="size-3.5 text-brand-teal" /></span>
+                  Chat with {data.tenant.name || 'tenant'}
+                  <span className="text-[10px] font-normal text-muted-foreground ml-auto hidden sm:flex items-center gap-1">
+                    <span className="relative flex size-1.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+                    </span>
+                    live · the tenant sees this in their app
+                  </span>
+                </h2>
+              </CardContent>
+              <div className="px-4 pb-4">
+                <ChatThread
+                  selfId={currentUser?.id || ''}
+                  otherUserId={data.tenant.id}
+                  otherName={data.tenant.name || 'Tenant'}
+                  otherSub={data.pg?.name}
+                  className="h-[380px]"
+                />
+              </div>
+            </Card>
+          )}
+
           {/* Complaints */}
           <Card className="sm:col-span-2">
             <CardContent className="p-4 space-y-3">
@@ -907,6 +986,52 @@ export function TenantDetail() {
               {markPaidMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Check className="size-4 mr-2" />}
               Confirm payment
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Follow-up dialog ── */}
+      <Dialog open={followUpOpen} onOpenChange={setFollowUpOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Set follow-up reminder</DialogTitle></DialogHeader>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-2">
+              <Label>Date</Label>
+              <Input
+                type="date"
+                value={followUpForm.date}
+                onChange={(e) => setFollowUpForm((p) => ({ ...p, date: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>What to discuss (optional)</Label>
+              <Textarea
+                rows={3}
+                placeholder="e.g. Collect Aadhaar copy, discuss rent revision, check the geyser fix"
+                value={followUpForm.note}
+                onChange={(e) => setFollowUpForm((p) => ({ ...p, note: e.target.value }))}
+              />
+            </div>
+            <div className="flex gap-2">
+              {data.followUp?.date && (
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  disabled={followUpMutation.isPending}
+                  onClick={() => followUpMutation.mutate({ followUpDate: '', followUpNote: '' })}
+                >
+                  Clear
+                </Button>
+              )}
+              <Button
+                className="flex-1 bg-gradient-to-r from-brand-deep to-brand-teal text-white"
+                disabled={!followUpForm.date || followUpMutation.isPending}
+                onClick={() => followUpMutation.mutate({ followUpDate: followUpForm.date, followUpNote: followUpForm.note })}
+              >
+                {followUpMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <CalendarClock className="size-4 mr-2" />}
+                Save follow-up
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

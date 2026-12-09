@@ -8,7 +8,7 @@ import {
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
   UsersRound, ChevronRight, ChevronDown, IndianRupee, QrCode, UserCog,
-  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2,
+  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2, MessageCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -70,6 +70,7 @@ const WorkerManagement = dynamic(() => import('@/components/stayease/owner/worke
 const ComplaintManagement = dynamic(() => import('@/components/stayease/owner/complaint-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AIAssistant = dynamic(() => import('@/components/stayease/owner/ai-assistant').catch(() => () => null), { ssr: false });
 const QROnboarding = dynamic(() => import('@/components/stayease/owner/qr-onboarding').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const ChatBoard = dynamic(() => import('@/components/stayease/owner/chat-board').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerContactSupport = dynamic(() => import('@/components/stayease/owner/contact-support').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OwnerProfile = dynamic(() => import('@/components/stayease/owner/owner-profile').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const MenuManagement = dynamic(() => import('@/components/stayease/owner/menu-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -165,6 +166,7 @@ const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
     title: 'Grow & Manage',
     items: [
       { view: 'OWNER_ANNOUNCEMENTS', label: 'Announcements', icon: Megaphone },
+      { view: 'OWNER_MESSAGES', label: 'Messages', icon: MessageCircle },
       { view: 'OWNER_EXPENSES', label: 'Expense Diary', icon: NotebookPen },
       { view: 'OWNER_PG_SETTINGS', label: 'PG Settings', icon: Settings2 },
       { view: 'OWNER_QR', label: 'QR Check-in', icon: QrCode },
@@ -211,7 +213,7 @@ const DEEPLINK_VIEWS = new Set([
   'PG_DIRECTORY_DETAIL',
   // Owner dashboard deep-links — auth is enforced by the PROTECTED render guard
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
-  'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_SUPPORT', 'OWNER_PROFILE',
+  'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_MESSAGES', 'OWNER_SUPPORT', 'OWNER_PROFILE',
   'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES', 'OWNER_ANNOUNCEMENTS', 'OWNER_PG_SETTINGS',
   'OWNER_TENANT_DETAIL',
   // Tenant QR scanner — reachable from the Home quick action AND shareable links
@@ -455,7 +457,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_TENANT_DETAIL','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_TENANT_DETAIL','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_MESSAGES','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (
@@ -483,6 +485,7 @@ function MainContent() {
         case 'OWNER_WORKERS': return <WorkerManagement />;
         case 'OWNER_COMPLAINTS': return <ComplaintManagement />;
         case 'OWNER_QR': return <QROnboarding />;
+        case 'OWNER_MESSAGES': return <ChatBoard />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
         case 'OWNER_PROFILE': return <OwnerProfile />;
         case 'OWNER_MENU': return <MenuManagement />;

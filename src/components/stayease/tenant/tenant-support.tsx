@@ -315,6 +315,11 @@ export default function TenantSupport() {
         )}
       </motion.div>
 
+      {/* ---- Chat with PG owner ---- */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }}>
+        <OwnerChatCard currentUserId={currentUser?.id || ''} />
+      </motion.div>
+
       {/* ---- Emergency Contacts ---- */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
