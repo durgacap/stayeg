@@ -143,7 +143,7 @@ const isDocUrl = (v?: string | boolean): v is string =>
 /* ------------------------------------------------------------------ */
 
 export function TenantDetail() {
-  const { selectedTenantId: bookingId, goBack, setCurrentView } = useAppStore();
+  const { selectedTenantId: bookingId, goBack, setCurrentView, currentUser } = useAppStore();
   const queryClient = useQueryClient();
 
   /* ---------------- profile query ---------------- */

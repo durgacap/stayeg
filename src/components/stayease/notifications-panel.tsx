@@ -1,20 +1,28 @@
 'use client';
 
+/**
+ * NotificationsPanel — the bell in the top header (owner + tenant).
+ *
+ * v2: REAL notifications only. Every item comes from the server ledger
+ * (`/api/notifications`, backed by activity_log USER_NOTIFICATION rows) —
+ * the old hardcoded demo notifications (fake tenants, fake payments) are
+ * gone. Clicking a notification marks it read AND navigates to the right
+ * screen, so the bell is an action inbox, not a decoration.
+ */
+
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
-  CreditCard,
   CheckCircle2,
-  MapPin,
-  CalendarCheck,
   AlertTriangle,
   UserCheck,
   IndianRupee,
-  Wifi,
-  CalendarDays,
+  CalendarX2,
   MessageSquare,
-  TrendingUp,
+  Megaphone,
+  Info,
+  ChevronRight,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,6 +38,16 @@ import {
 import { authFetch } from '@/lib/api-client';
 import { useAppStore } from '@/store/use-app-store';
 
+interface ServerNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  data: { kind?: string; [key: string]: unknown };
+  created_at: string;
+}
+
 interface Notification {
   id: string;
   icon: LucideIcon;
@@ -38,9 +56,9 @@ interface Notification {
   description: string;
   time: string;
   read: boolean;
+  kind: string;
 }
 
-// formatTimeAgo helper: converts ISO date strings to relative time
 function formatTimeAgo(dateStr: string): string {
   if (!dateStr) return 'Just now';
   const now = new Date();
@@ -51,327 +69,97 @@ function formatTimeAgo(dateStr: string): string {
   const diffHours = Math.floor(diffMins / 60);
   const diffDays = Math.floor(diffHours / 24);
   const diffWeeks = Math.floor(diffDays / 7);
-  const diffMonths = Math.floor(diffDays / 30);
 
   if (diffSecs < 60) return 'Just now';
   if (diffMins < 60) return `${diffMins}m ago`;
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
   if (diffWeeks < 5) return `${diffWeeks}w ago`;
-  return `${diffMonths}mo ago`;
+  return date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
-const TENANT_NOTIFICATIONS: Notification[] = [
-  {
-    id: 't1',
-    icon: CreditCard,
-    iconColor: 'text-amber-500',
-    title: 'Rent due in 3 days',
-    description: 'Your rent of ₹8,500 is due on July 1st. Pay now to avoid late fees.',
-    time: '30m ago',
-    read: false,
-  },
-  {
-    id: 't2',
-    icon: CheckCircle2,
-    iconColor: 'text-emerald-500',
-    title: 'Your complaint has been resolved',
-    description: 'The WiFi issue you reported on June 25th has been fixed.',
-    time: '2h ago',
-    read: false,
-  },
-  {
-    id: 't3',
-    icon: MapPin,
-    iconColor: 'text-brand-teal',
-    title: 'New PG listing near you',
-    description: 'Sunrise PG in Koramangala has 3 beds available starting ₹6,000/mo.',
-    time: '5h ago',
-    read: false,
-  },
-  {
-    id: 't4',
-    icon: IndianRupee,
-    iconColor: 'text-emerald-500',
-    title: 'Payment received - ₹8,500',
-    description: 'Your rent payment for June 2025 has been processed successfully.',
-    time: '1d ago',
-    read: true,
-  },
-];
+/** Icon + color per notification kind — real kinds emitted by StayEg APIs. */
+function kindConfig(kind: string, type: string): { icon: LucideIcon; iconColor: string } {
+  if (kind.startsWith('tenant-approval-needed')) return { icon: UserCheck, iconColor: 'text-amber-500' };
+  if (kind.startsWith('tenant-joined')) return { icon: UserCheck, iconColor: 'text-brand-teal' };
+  if (kind.startsWith('complaint')) return { icon: AlertTriangle, iconColor: 'text-red-500' };
+  if (kind.startsWith('rent-received')) return { icon: IndianRupee, iconColor: 'text-emerald-500' };
+  if (kind.startsWith('rent-reminder')) return { icon: IndianRupee, iconColor: 'text-amber-500' };
+  if (kind.startsWith('onboarding-approved')) return { icon: CheckCircle2, iconColor: 'text-emerald-500' };
+  if (kind.startsWith('onboarding-rejected')) return { icon: CalendarX2, iconColor: 'text-amber-500' };
+  if (kind.startsWith('onboarding-removed')) return { icon: CalendarX2, iconColor: 'text-muted-foreground' };
+  if (kind.startsWith('pg-announcement')) return { icon: Megaphone, iconColor: 'text-brand-teal' };
+  if (kind === 'chat') return { icon: MessageSquare, iconColor: 'text-brand-teal' };
+  if (type === 'SUCCESS') return { icon: CheckCircle2, iconColor: 'text-emerald-500' };
+  if (type === 'WARNING') return { icon: AlertTriangle, iconColor: 'text-amber-500' };
+  return { icon: Info, iconColor: 'text-brand-teal' };
+}
 
-const OWNER_NOTIFICATIONS: Notification[] = [
-  {
-    id: 'o1',
-    icon: CalendarCheck,
-    iconColor: 'text-brand-teal',
-    title: 'New booking request from Rahul',
-    description: 'Rahul Sharma wants to book a shared room in Green Valley PG.',
-    time: '15m ago',
-    read: false,
-  },
-  {
-    id: 'o2',
-    icon: IndianRupee,
-    iconColor: 'text-emerald-500',
-    title: 'Rent payment received - ₹9,000',
-    description: 'Priya Patel paid rent for Room 204, Sunrise PG for July 2025.',
-    time: '1h ago',
-    read: false,
-  },
-  {
-    id: 'o3',
-    icon: Wifi,
-    iconColor: 'text-amber-500',
-    title: 'Complaint raised: WiFi not working',
-    description: 'Tenant Amit in Room 108 reported internet connectivity issues.',
-    time: '3h ago',
-    read: false,
-  },
-  {
-    id: 'o4',
-    icon: UserCheck,
-    iconColor: 'text-brand-teal',
-    title: 'New tenant verified',
-    description: 'Sneha Gupta has completed KYC verification for Green Valley PG.',
-    time: '6h ago',
-    read: true,
-  },
-];
+/** Where should this notification take the user? Role-aware. */
+function targetViewFor(kind: string, role: string): string | null {
+  if (kind.startsWith('tenant-approval-needed') || kind.startsWith('tenant-joined')) return 'OWNER_TENANTS';
+  if (kind.startsWith('complaint')) return role === 'OWNER' ? 'OWNER_COMPLAINTS' : 'COMPLAINTS';
+  if (kind.startsWith('rent-received')) return 'OWNER_RENT';
+  if (kind.startsWith('rent-reminder') || kind.startsWith('onboarding-')) return role === 'OWNER' ? null : 'TENANT_MY_STAY';
+  if (kind === 'chat') return role === 'OWNER' ? 'OWNER_MESSAGES' : 'TENANT_MY_STAY';
+  return null;
+}
 
 export default function NotificationsPanel() {
-  const { currentRole, isLoggedIn, currentUser } = useAppStore();
-  const [notifications, setNotifications] = useState<Notification[]>(
-    currentRole === 'OWNER' ? OWNER_NOTIFICATIONS : TENANT_NOTIFICATIONS
-  );
+  const { currentRole, isLoggedIn, setCurrentView } = useAppStore();
+  const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   const fetchNotifications = useCallback(async () => {
-    if (!isLoggedIn || !currentUser?.id) return;
+    if (!isLoggedIn) return;
 
     setIsLoading(true);
     try {
-      const [bookingsRes, paymentsRes, complaintsRes, notifsRes] = await Promise.allSettled([
-        authFetch(`/api/bookings?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
-        authFetch(`/api/payments?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
-        authFetch(`/api/complaints?userId=${currentUser.id}`).then((r) => (r.ok ? r.json() : [])),
-        authFetch('/api/notifications').then((r) => (r.ok ? r.json() : null)),
-      ]);
+      const res = await authFetch('/api/notifications');
+      if (!res.ok) throw new Error('failed');
+      const json = await res.json();
+      const serverNotifs: ServerNotification[] = Array.isArray(json?.notifications) ? json.notifications : [];
 
-      const bookings = bookingsRes.status === 'fulfilled' ? (bookingsRes.value as any[]) : [];
-      const payments = paymentsRes.status === 'fulfilled' ? (paymentsRes.value as any[]) : [];
-      const complaints = complaintsRes.status === 'fulfilled' ? (complaintsRes.value as any[]) : [];
-      const serverNotifs = notifsRes.status === 'fulfilled' ? (notifsRes.value?.notifications || []) : [];
-
-      const dynamicNotifs: Notification[] = [];
-
-      // Real StayEg notifications (welcome, poll invites, interest receipts…)
-      serverNotifs.forEach((n: any) => {
-        dynamicNotifs.push({
-          id: `sys-${n.id}`,
-          icon: n.type === 'SUCCESS' ? CheckCircle2 : Bell,
-          iconColor: n.type === 'SUCCESS' ? 'text-emerald-500' : 'text-brand-teal',
+      const mapped: Notification[] = serverNotifs.map((n) => {
+        const cfg = kindConfig(String(n.data?.kind || ''), String(n.type || 'INFO'));
+        return {
+          id: n.id,
+          icon: cfg.icon,
+          iconColor: cfg.iconColor,
           title: n.title || 'StayEg update',
           description: n.message || '',
           time: formatTimeAgo(n.created_at),
-          read: !!n.is_read,
-        });
+          read: n.is_read === true,
+          kind: String(n.data?.kind || ''),
+        };
       });
 
-      // Tenant notifications from bookings
-      if (currentRole === 'TENANT') {
-        bookings.forEach((booking: any) => {
-          const statusLabel =
-            booking.status === 'CONFIRMED'
-              ? 'Confirmed'
-              : booking.status === 'ACTIVE'
-                ? 'Active'
-                : booking.status === 'CANCELLED'
-                  ? 'Cancelled'
-                  : 'Pending';
-          dynamicNotifs.push({
-            id: `booking-${booking.id}`,
-            icon: CalendarDays,
-            iconColor: booking.status === 'CONFIRMED' || booking.status === 'ACTIVE' ? 'text-brand-teal' : 'text-amber-500',
-            title: `Booking ${statusLabel}`,
-            description: `Your booking at ${booking.pg?.name || 'PG'} is ${statusLabel.toLowerCase()}.`,
-            time: formatTimeAgo(booking.created_at || booking.createdAt),
-            read: false,
-          });
-        });
-
-        // Tenant notifications from payments
-        payments.forEach((payment: any) => {
-          if (payment.status === 'FAILED') {
-            dynamicNotifs.push({
-              id: `payment-failed-${payment.id}`,
-              icon: AlertTriangle,
-              iconColor: 'text-red-500',
-              title: `Payment Failed - ₹${payment.amount?.toLocaleString('en-IN') || '0'}`,
-              description: `Your ${payment.type?.replace('_', ' ') || 'rent'} payment at ${payment.pg?.name || 'PG'} failed. Please retry.`,
-              time: formatTimeAgo(payment.created_at || payment.paidDate || payment.createdAt),
-              read: false,
-            });
-          } else if (payment.status === 'COMPLETED') {
-            dynamicNotifs.push({
-              id: `payment-completed-${payment.id}`,
-              icon: IndianRupee,
-              iconColor: 'text-emerald-500',
-              title: `Payment Received - ₹${payment.amount?.toLocaleString('en-IN') || '0'}`,
-              description: `Your ${payment.type?.replace('_', ' ') || 'rent'} payment for ${payment.pg?.name || 'PG'} has been processed.`,
-              time: formatTimeAgo(payment.created_at || payment.paidDate || payment.createdAt),
-              read: true,
-            });
-          } else if (payment.status === 'PENDING') {
-            dynamicNotifs.push({
-              id: `payment-pending-${payment.id}`,
-              icon: CreditCard,
-              iconColor: 'text-amber-500',
-              title: `Payment Due - ₹${payment.amount?.toLocaleString('en-IN') || '0'}`,
-              description: `${payment.type?.replace('_', ' ') || 'Rent'} payment${payment.dueDate ? ` due on ${new Date(payment.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''} for ${payment.pg?.name || 'PG'}.`,
-              time: formatTimeAgo(payment.created_at || payment.dueDate || payment.createdAt),
-              read: false,
-            });
-          }
-        });
-
-        // Tenant notifications from complaints
-        complaints.forEach((complaint: any) => {
-          const catIcon = complaint.category === 'MAINTENANCE' || complaint.category === 'CLEANLINESS' ? CheckCircle2 : MessageSquare;
-          const catColor =
-            complaint.status === 'RESOLVED' || complaint.status === 'CLOSED'
-              ? 'text-emerald-500'
-              : complaint.status === 'IN_PROGRESS'
-                ? 'text-amber-500'
-                : 'text-red-500';
-          const catTitle =
-            complaint.status === 'RESOLVED'
-              ? 'Resolved'
-              : complaint.status === 'CLOSED'
-                ? 'Closed'
-                : complaint.status === 'IN_PROGRESS'
-                  ? 'In Progress'
-                  : 'New';
-          dynamicNotifs.push({
-            id: `complaint-${complaint.id}`,
-            icon: catIcon,
-            iconColor: catColor,
-            title: `Complaint ${catTitle}: ${complaint.title || complaint.category}`,
-            description: complaint.description
-              ? complaint.description.slice(0, 80) + (complaint.description.length > 80 ? '...' : '')
-              : `Your ${complaint.category?.toLowerCase() || ''} complaint has been updated.`,
-            time: formatTimeAgo(complaint.createdAt || complaint.created_at),
-            read: complaint.status === 'RESOLVED' || complaint.status === 'CLOSED',
-          });
-        });
-
-        // Add welcome notification if user is new
-        if (currentUser?.createdAt) {
-          const daysSinceJoin = Math.floor(
-            (Date.now() - new Date(currentUser.createdAt).getTime()) / (1000 * 60 * 60 * 24)
-          );
-          if (daysSinceJoin < 7) {
-            dynamicNotifs.push({
-              id: 'welcome',
-              icon: Bell,
-              iconColor: 'text-brand-teal',
-              title: 'Welcome to StayEg!',
-              description: 'Explore PGs near you, manage bookings, and enjoy seamless payments.',
-              time: 'Just now',
-              read: true,
-            });
-          }
-        }
-      }
-
-      // Owner notifications from bookings
-      if (currentRole === 'OWNER') {
-        bookings.forEach((booking: any) => {
-          const statusLabel =
-            booking.status === 'CONFIRMED'
-              ? 'Confirmed'
-              : booking.status === 'ACTIVE'
-                ? 'Active'
-                : booking.status === 'PENDING'
-                  ? 'Pending Approval'
-                  : booking.status === 'CANCELLED'
-                    ? 'Cancelled'
-                    : 'Updated';
-          dynamicNotifs.push({
-            id: `booking-${booking.id}`,
-            icon: CalendarCheck,
-            iconColor: booking.status === 'PENDING' ? 'text-amber-500' : 'text-brand-teal',
-            title: `Booking ${statusLabel}`,
-            description: `${booking.user?.name || 'A tenant'} booked a ${booking.bed?.room?.roomType?.toLowerCase() || ''} room in ${booking.pg?.name || 'PG'}.`,
-            time: formatTimeAgo(booking.created_at || booking.createdAt),
-            read: booking.status !== 'PENDING',
-          });
-        });
-
-        // Owner notifications from payments
-        payments.forEach((payment: any) => {
-          if (payment.status === 'COMPLETED') {
-            dynamicNotifs.push({
-              id: `payment-received-${payment.id}`,
-              icon: IndianRupee,
-              iconColor: 'text-emerald-500',
-              title: `Payment Received - ₹${payment.amount?.toLocaleString('en-IN') || '0'}`,
-              description: `${payment.user?.name || 'Tenant'} paid for ${payment.pg?.name || 'PG'} (${payment.type?.replace('_', ' ') || 'rent'}).`,
-              time: formatTimeAgo(payment.created_at || payment.paidDate || payment.createdAt),
-              read: false,
-            });
-          }
-        });
-
-        // Owner notifications from complaints
-        complaints.forEach((complaint: any) => {
-          dynamicNotifs.push({
-            id: `complaint-${complaint.id}`,
-            icon: complaint.status === 'OPEN' ? AlertTriangle : MessageSquare,
-            iconColor: complaint.status === 'OPEN' ? 'text-red-500' : 'text-amber-500',
-            title: `Complaint: ${complaint.title || complaint.category}`,
-            description: `${complaint.user?.name || 'Tenant'} reported an issue in ${complaint.pg?.name || 'PG'}.`,
-            time: formatTimeAgo(complaint.createdAt || complaint.created_at),
-            read: complaint.status === 'RESOLVED' || complaint.status === 'CLOSED',
-          });
-        });
-
-        // Fetch analytics for owner
-        const analyticsRes = await authFetch(`/api/analytics?ownerId=${currentUser.id}`).then((r) =>
-          r.ok ? r.json() : null
-        );
-        if (analyticsRes) {
-          dynamicNotifs.push({
-            id: 'analytics',
-            icon: TrendingUp,
-            iconColor: 'text-brand-teal',
-            title: `Occupancy: ${analyticsRes.occupancyRate || 0}%`,
-            description: `${analyticsRes.activeBookings || 0} active bookings · ₹${(analyticsRes.monthlyRevenue || 0).toLocaleString('en-IN')} revenue this month.`,
-            time: 'Updated just now',
-            read: false,
-          });
-        }
-      }
-
-      // Sort by most recent first (unread first, then by position)
-      dynamicNotifs.sort((a, b) => {
+      // Unread first, then newest first.
+      mapped.sort((a, b) => {
         if (a.read !== b.read) return a.read ? 1 : -1;
         return 0;
       });
 
-      setNotifications(dynamicNotifs.length > 0 ? dynamicNotifs : (currentRole === 'OWNER' ? OWNER_NOTIFICATIONS : TENANT_NOTIFICATIONS));
+      setNotifications(mapped);
     } catch {
-      // Fallback to hardcoded notifications on error
-      setNotifications(currentRole === 'OWNER' ? OWNER_NOTIFICATIONS : TENANT_NOTIFICATIONS);
+      // Keep whatever we had — never show fake placeholder data.
     } finally {
       setIsLoading(false);
     }
-  }, [isLoggedIn, currentUser?.id, currentRole]);
+  }, [isLoggedIn]);
 
   useEffect(() => {
     fetchNotifications();
+    // Poll so new events (tenant joined, complaint filed, rent paid) appear live.
+    const interval = setInterval(fetchNotifications, 30_000);
+    return () => clearInterval(interval);
   }, [fetchNotifications]);
+
+  // Refresh when the popover opens so the list is always current.
+  useEffect(() => {
+    if (open) fetchNotifications();
+  }, [open, fetchNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -384,17 +172,25 @@ export default function NotificationsPanel() {
     }).catch(() => null);
   };
 
-  const handleMarkAsRead = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
-    if (id.startsWith('sys-')) {
-      authFetch('/api/notifications', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: id.slice(4) }),
-      }).catch(() => null);
+  const handleMarkAsRead = (n: Notification) => {
+    setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
+    authFetch('/api/notifications', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: n.id }),
+    }).catch(() => null);
+
+    // Navigate to the screen where the user can ACT on this notification.
+    const target = targetViewFor(n.kind, currentRole || '');
+    if (target) {
+      setOpen(false);
+      setCurrentView(target as Parameters<typeof setCurrentView>[0]);
     }
+  };
+
+  const openFullPanel = () => {
+    setOpen(false);
+    setCurrentView(currentRole === 'OWNER' ? 'OWNER_NOTIFICATIONS' : 'NOTIFICATIONS');
   };
 
   return (
@@ -416,8 +212,8 @@ export default function NotificationsPanel() {
                 transition={{ type: 'spring', stiffness: 500, damping: 25 }}
                 className="absolute -top-0.5 -right-0.5"
               >
-                <Badge className="h-4 min-w-4 px-1 text-[10px] bg-brand-teal border-brand-teal text-white flex items-center justify-center">
-                  {unreadCount}
+                <Badge className="h-4 min-w-4 px-1 text-[10px] bg-red-500 border-red-500 text-white flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
                 </Badge>
               </motion.span>
             )}
@@ -459,92 +255,94 @@ export default function NotificationsPanel() {
 
         {/* Notification list */}
         <ScrollArea className="max-h-80 sm:max-h-96">
-          <AnimatePresence initial={false}>
-            {isLoading ? (
-              <div className="divide-y divide-border/50">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-start gap-3 px-4 py-3">
-                    <Skeleton className="size-8 rounded-lg shrink-0" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-3/4" />
-                      <Skeleton className="h-3 w-full" />
-                      <Skeleton className="h-3 w-16" />
-                    </div>
+          {isLoading && notifications.length === 0 ? (
+            <div className="divide-y divide-border/50">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex items-start gap-3 px-4 py-3">
+                  <Skeleton className="size-8 rounded-lg shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-3 w-full" />
+                    <Skeleton className="h-3 w-16" />
                   </div>
-                ))}
-              </div>
-            ) : notifications.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="flex flex-col items-center justify-center py-10 px-4"
-              >
-                <div className="size-10 rounded-full bg-muted flex items-center justify-center mb-3">
-                  <Bell className="size-5 text-muted-foreground" />
                 </div>
-                <p className="text-sm text-muted-foreground">No notifications yet</p>
-              </motion.div>
-            ) : (
-              <div className="divide-y divide-border/50">
-                {notifications.map((notification) => {
-                  const Icon = notification.icon;
-                  return (
-                    <motion.button
-                      key={notification.id}
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.2 }}
-                      onClick={() => handleMarkAsRead(notification.id)}
-                      className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted cursor-pointer ${
-                        !notification.read
-                          ? 'border-l-2 border-brand-teal bg-brand-teal/[0.02]'
-                          : 'border-l-2 border-transparent'
+              ))}
+            </div>
+          ) : notifications.length === 0 ? (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="flex flex-col items-center justify-center py-10 px-4"
+            >
+              <div className="size-10 rounded-full bg-muted flex items-center justify-center mb-3">
+                <Bell className="size-5 text-muted-foreground" />
+              </div>
+              <p className="text-sm text-muted-foreground font-medium">No notifications yet</p>
+              <p className="text-xs text-muted-foreground/70 mt-1 text-center">
+                {currentRole === 'OWNER'
+                  ? 'When tenants join, complain or pay, it shows up here instantly.'
+                  : 'Rent reminders, approvals and replies show up here.'}
+              </p>
+            </motion.div>
+          ) : (
+            <div className="divide-y divide-border/50">
+              {notifications.map((notification) => {
+                const Icon = notification.icon;
+                return (
+                  <motion.button
+                    key={notification.id}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={() => handleMarkAsRead(notification)}
+                    className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted cursor-pointer ${
+                      !notification.read
+                        ? 'border-l-2 border-brand-teal bg-brand-teal/[0.02]'
+                        : 'border-l-2 border-transparent'
+                    }`}
+                  >
+                    {/* Icon */}
+                    <div
+                      className={`mt-0.5 size-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        notification.read ? 'bg-muted' : 'bg-brand-teal/10'
                       }`}
                     >
-                      {/* Icon */}
-                      <div
-                        className={`mt-0.5 size-8 rounded-lg flex items-center justify-center shrink-0 ${
-                          notification.read ? 'bg-muted' : 'bg-brand-teal/10'
+                      <Icon
+                        className={`size-4 ${
+                          notification.read ? 'text-muted-foreground' : notification.iconColor
                         }`}
-                      >
-                        <Icon
-                          className={`size-4 ${
-                            notification.read
-                              ? 'text-muted-foreground'
-                              : notification.iconColor
-                          }`}
-                        />
-                      </div>
+                      />
+                    </div>
 
-                      {/* Content */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <p
-                            className={`text-sm leading-snug ${
-                              notification.read
-                                ? 'text-muted-foreground font-normal'
-                                : 'text-foreground font-medium'
-                            }`}
-                          >
-                            {notification.title}
-                          </p>
-                          {!notification.read && (
-                            <span className="size-2 rounded-full bg-brand-teal shrink-0 mt-1.5" />
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
-                          {notification.description}
+                    {/* Content */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <p
+                          className={`text-sm leading-snug ${
+                            notification.read
+                              ? 'text-muted-foreground font-normal'
+                              : 'text-foreground font-medium'
+                          }`}
+                        >
+                          {notification.title}
                         </p>
-                        <p className="text-[11px] text-muted-foreground/70 mt-1">
-                          {notification.time}
-                        </p>
+                        {!notification.read && (
+                          <span className="size-2 rounded-full bg-brand-teal shrink-0 mt-1.5" />
+                        )}
                       </div>
-                    </motion.button>
-                  );
-                })}
-              </div>
-            )}
-          </AnimatePresence>
+                      <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+                        {notification.description}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground/70 mt-1">
+                        {notification.time}
+                      </p>
+                    </div>
+                    <ChevronRight className="size-3.5 text-muted-foreground/50 shrink-0 mt-1" aria-hidden="true" />
+                  </motion.button>
+                );
+              })}
+            </div>
+          )}
         </ScrollArea>
 
         <Separator />
@@ -554,6 +352,7 @@ export default function NotificationsPanel() {
           <Button
             variant="ghost"
             className="w-full text-sm text-brand-teal hover:text-brand-teal/80 hover:bg-brand-teal/10 h-8"
+            onClick={openFullPanel}
           >
             View all notifications
           </Button>

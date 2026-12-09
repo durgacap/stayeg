@@ -28,6 +28,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import { BADGE } from '@/lib/constants';
 
 // ---------------------------------------------------------------------------
@@ -254,11 +255,20 @@ export default function NotificationCenter() {
     if (!ownerId) return;
     setLoadingNotifs(true);
     try {
-      const res = await fetch(`/api/notifications?userId=${ownerId}`);
+      const res = await authFetch('/api/notifications');
       if (!res.ok) throw new Error();
       const json = await res.json();
-      setNotifications(json?.data?.notifications || []);
-      setUnreadCount(json?.data?.unreadCount || 0);
+      const rows = Array.isArray(json?.notifications) ? json.notifications : [];
+      setNotifications(rows.map((n: { id: string; title?: string; message?: string; type?: string; is_read?: boolean; created_at: string }) => ({
+        id: n.id,
+        userId: ownerId,
+        type: n.type || 'GENERAL',
+        title: n.title || 'StayEg update',
+        message: n.message || '',
+        read: n.is_read === true,
+        createdAt: n.created_at,
+      })));
+      setUnreadCount(json?.unread_count || 0);
     } catch {
       setInitialErrors(prev => [...prev, 'notifications']);
     } finally {
@@ -270,7 +280,7 @@ export default function NotificationCenter() {
     if (!ownerId) return;
     setLoadingHistory(true);
     try {
-      const res = await fetch(`/api/messages?senderId=${ownerId}`);
+      const res = await authFetch(`/api/messages?senderId=${ownerId}`);
       if (!res.ok) throw new Error();
       const json = await res.json();
       setSentMessages(Array.isArray(json?.data) ? json.data : []);
@@ -285,10 +295,10 @@ export default function NotificationCenter() {
     if (!ownerId) return;
     setLoadingTenants(true);
     try {
-      const res = await fetch(`/api/tenants?ownerId=${ownerId}&status=ACTIVE`);
+      const res = await authFetch(`/api/tenants?ownerId=${ownerId}&status=ACTIVE`);
       if (!res.ok) throw new Error();
       const json = await res.json();
-      const data = json?.data || [];
+      const data = Array.isArray(json) ? json : (json?.data || []);
       setTenants(Array.isArray(data) ? data : []);
     } catch {
       setInitialErrors(prev => [...prev, 'tenants']);
@@ -300,10 +310,10 @@ export default function NotificationCenter() {
   const fetchPGs = useCallback(async () => {
     if (!ownerId) return;
     try {
-      const res = await fetch(`/api/pgs?ownerId=${ownerId}`);
+      const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
       if (!res.ok) throw new Error();
       const json = await res.json();
-      const data = json?.data?.pgs || json?.data || [];
+      const data = Array.isArray(json) ? json : (json?.data?.pgs || json?.data || []);
       setPgs(Array.isArray(data) ? data : []);
     } catch {
       // silent
@@ -375,10 +385,10 @@ export default function NotificationCenter() {
   const handleMarkRead = async (notifId: string) => {
     if (!ownerId) return;
     try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
+      await authFetch('/api/notifications', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: ownerId, notificationIds: [notifId] }),
+        body: JSON.stringify({ id: notifId }),
       });
       setNotifications((prev) =>
         prev.map((n) => (n.id === notifId ? { ...n, read: true } : n)),
@@ -393,10 +403,10 @@ export default function NotificationCenter() {
     if (!ownerId) return;
     setMarkingRead(true);
     try {
-      await fetch('/api/notifications', {
-        method: 'PATCH',
+      await authFetch('/api/notifications', {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: ownerId }),
+        body: JSON.stringify({ markAll: true }),
       });
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
@@ -412,7 +422,7 @@ export default function NotificationCenter() {
     if (!ownerId || !notifToDelete) return;
     setDeletingNotif(notifToDelete.id);
     try {
-      await fetch(`/api/notifications?id=${notifToDelete.id}&userId=${ownerId}`, { method: 'DELETE' });
+      await authFetch(`/api/notifications?id=${notifToDelete.id}`, { method: 'DELETE' });
       setNotifications((prev) => prev.filter((n) => n.id !== notifToDelete.id));
       if (!notifToDelete.read) setUnreadCount((prev) => Math.max(0, prev - 1));
       showToast('Notification deleted');

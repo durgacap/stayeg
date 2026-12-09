@@ -488,6 +488,109 @@ export default function OwnerDashboard() {
         </motion.div>
       )}
 
+      {/* Action Hub — "what needs you today" */}
+      {attentionCount > 0 && (
+        <motion.div variants={sectionItem}>
+          <Card className="overflow-hidden border-amber-200/70 shadow-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-gradient-to-r from-amber-50/80 via-background to-red-50/60 px-4 sm:px-5 py-3.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
+                  <BellRing className="size-4 text-amber-600" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">What needs you today</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {attentionCount} {attentionCount === 1 ? 'item needs' : 'items need'} your action
+                  </p>
+                </div>
+              </div>
+              <Badge className="shrink-0 border border-amber-200 bg-amber-100 text-amber-700">{attentionCount}</Badge>
+            </div>
+            <div className="divide-y divide-border/70">
+              {pendingApprovals > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_TENANTS')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-100">
+                    <UserPlus className="size-4.5 text-sky-600" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {pendingApprovals} {pendingApprovals === 1 ? 'tenant is' : 'tenants are'} waiting for approval
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Approve move-ins to fill beds faster</span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-sky-200 bg-sky-50 text-sky-700">{pendingApprovals}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
+              {rentDue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_RENT')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
+                    <CalendarDays className="size-4.5 text-amber-600" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {rentDue.length} rent due / overdue
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">
+                      {rentDue.slice(0, 2).map((r: { tenantName: string; amount: number }) => `${r.tenantName} (${formatCurrency(r.amount)})`).join(', ')}
+                      {rentDue.length > 2 && ` +${rentDue.length - 2} more`}
+                    </span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-amber-200 bg-amber-50 text-amber-700">{rentDue.length}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
+              {slaBreachedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-100">
+                    <Timer className="size-4.5 text-red-600" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {slaBreachedCount} {slaBreachedCount === 1 ? 'complaint has' : 'complaints have'} crossed the SLA deadline
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Resolve these first — tenants are waiting too long</span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-red-200 bg-red-50 text-red-700">{slaBreachedCount}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
+              {openComplaints > slaBreachedCount && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10">
+                    <AlertTriangle className="size-4.5 text-destructive" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {openComplaints - slaBreachedCount} open {openComplaints - slaBreachedCount === 1 ? 'complaint' : 'complaints'} within SLA
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Requires your attention</span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-destructive/30 bg-destructive/5 text-destructive">{openComplaints - slaBreachedCount}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </Card>
+        </motion.div>
+      )}
+
       {/* Money Health — the owner opens the dashboard for this: money, not lists */}
       {!noPGs && (
         <motion.div variants={sectionItem}>
@@ -608,109 +711,6 @@ export default function OwnerDashboard() {
           </motion.button>
         ))}
       </motion.div>
-
-      {/* Action Hub — "what needs you today" */}
-      {attentionCount > 0 && (
-        <motion.div variants={sectionItem}>
-          <Card className="overflow-hidden border-amber-200/70 shadow-sm">
-            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-gradient-to-r from-amber-50/80 via-background to-red-50/60 px-4 sm:px-5 py-3.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
-                  <BellRing className="size-4 text-amber-600" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">What needs you today</p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {attentionCount} {attentionCount === 1 ? 'item needs' : 'items need'} your action
-                  </p>
-                </div>
-              </div>
-              <Badge className="shrink-0 border border-amber-200 bg-amber-100 text-amber-700">{attentionCount}</Badge>
-            </div>
-            <div className="divide-y divide-border/70">
-              {pendingApprovals > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentView('OWNER_TENANTS')}
-                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
-                >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-100">
-                    <UserPlus className="size-4.5 text-sky-600" aria-hidden="true" />
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-semibold text-foreground">
-                      {pendingApprovals} {pendingApprovals === 1 ? 'tenant is' : 'tenants are'} waiting for approval
-                    </span>
-                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Approve move-ins to fill beds faster</span>
-                  </span>
-                  <Badge variant="outline" className="shrink-0 border-sky-200 bg-sky-50 text-sky-700">{pendingApprovals}</Badge>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                </button>
-              )}
-              {rentDue.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentView('OWNER_RENT')}
-                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
-                >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-amber-200 bg-amber-100">
-                    <CalendarDays className="size-4.5 text-amber-600" aria-hidden="true" />
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-semibold text-foreground">
-                      {rentDue.length} rent due / overdue
-                    </span>
-                    <span className="block text-xs text-muted-foreground truncate mt-0.5">
-                      {rentDue.slice(0, 2).map((r: { tenantName: string; amount: number }) => `${r.tenantName} (${formatCurrency(r.amount)})`).join(', ')}
-                      {rentDue.length > 2 && ` +${rentDue.length - 2} more`}
-                    </span>
-                  </span>
-                  <Badge variant="outline" className="shrink-0 border-amber-200 bg-amber-50 text-amber-700">{rentDue.length}</Badge>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                </button>
-              )}
-              {slaBreachedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
-                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
-                >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-100">
-                    <Timer className="size-4.5 text-red-600" aria-hidden="true" />
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-semibold text-foreground">
-                      {slaBreachedCount} {slaBreachedCount === 1 ? 'complaint has' : 'complaints have'} crossed the SLA deadline
-                    </span>
-                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Resolve these first — tenants are waiting too long</span>
-                  </span>
-                  <Badge variant="outline" className="shrink-0 border-red-200 bg-red-50 text-red-700">{slaBreachedCount}</Badge>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                </button>
-              )}
-              {openComplaints > slaBreachedCount && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
-                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
-                >
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10">
-                    <AlertTriangle className="size-4.5 text-destructive" aria-hidden="true" />
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-semibold text-foreground">
-                      {openComplaints - slaBreachedCount} open {openComplaints - slaBreachedCount === 1 ? 'complaint' : 'complaints'} within SLA
-                    </span>
-                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Requires your attention</span>
-                  </span>
-                  <Badge variant="outline" className="shrink-0 border-destructive/30 bg-destructive/5 text-destructive">{openComplaints - slaBreachedCount}</Badge>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </Card>
-        </motion.div>
-      )}
 
       {/* Revenue Trend + Recent Activity */}
       {!noPGs && (

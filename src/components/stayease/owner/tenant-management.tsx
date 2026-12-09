@@ -34,6 +34,7 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { BADGE, TEXT_COLOR } from '@/lib/constants';
+import TenantProfilePopup, { type TenantPopupAction, type TenantRow } from '@/components/stayease/owner/tenant-profile-popup';
 
 // Owner↔tenant live chat thread (lazy chunk)
 const ChatThread = dynamic(() => import('@/components/stayease/chat/chat-thread'), { ssr: false });
@@ -121,6 +122,8 @@ export default function TenantManagement() {
   const [rentForm, setRentForm] = useState({ rentAmount: '', rentDueDay: '5' });
   const [kycDetail, setKycDetail] = useState<KycDetail | null>(null);
   const [kycLoading, setKycLoading] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileTenant, setProfileTenant] = useState<TenantRow | null>(null);
 
   const [form, setForm] = useState(emptyForm);
   const [moveTarget, setMoveTarget] = useState({ roomId: '', bedId: '' });
@@ -351,6 +354,29 @@ export default function TenantManagement() {
     setSelectedTenantId(id);
     setCurrentView('OWNER_TENANT_DETAIL');
   };
+
+  /** Smart popup profile — the default way to view a tenant (no page jump). */
+  const openProfilePopup = (t: TenantRecord) => {
+    setProfileTenant(t);
+    setProfileOpen(true);
+  };
+
+  /** Route an action chosen inside the profile popup to the existing dialogs. */
+  const handlePopupAction = (a: TenantPopupAction, t: TenantRow) => {
+    const rec = t as TenantRecord;
+    const bookingKey = t.bookingId || t.booking_id;
+    switch (a) {
+      case 'chat': setSelectedTenant(rec); setChatOpen(true); break;
+      case 'move': openMoveDialog(rec); break;
+      case 'notes': openNoteDialog(rec); break;
+      case 'rent': openRentDialog(rec); break;
+      case 'kyc': openKycDialog(rec); break;
+      case 'delete': setSelectedTenant(rec); setDeleteOpen(true); break;
+      case 'approve': approvalMutation.mutate({ bookingId: bookingKey, approve: true }); break;
+      case 'decline': approvalMutation.mutate({ bookingId: bookingKey, approve: false }); break;
+      case 'full': openTenantDetail(rec); break;
+    }
+  };
   const openMoveDialog = (t: TenantRecord) => { setSelectedTenant(t); setMoveTarget({ roomId: '', bedId: '' }); setMoveOpen(true); };
   const openNoteDialog = (t: TenantRecord) => { setSelectedTenant(t); setTenantNote(t.notes || ''); setNoteOpen(true); };
   const openRentDialog = (t: TenantRecord) => { setSelectedTenant(t); setRentForm({ rentAmount: t.rentAmount != null ? String(t.rentAmount) : '', rentDueDay: String(t.rentDueDay || 5) }); setRentOpen(true); };
@@ -544,6 +570,7 @@ export default function TenantManagement() {
                         </button>
                       </th>
                     ))}
+                    <th className="px-3 py-2.5 text-left font-medium text-muted-foreground whitespace-nowrap">Contact</th>
                     <th className="px-3 py-2.5 text-right font-medium text-muted-foreground">Quick actions</th>
                   </tr>
                 </thead>
@@ -556,7 +583,7 @@ export default function TenantManagement() {
                       <tr
                         key={bookingKey}
                         className={`border-b last:border-0 hover:bg-muted/40 cursor-pointer transition-colors ${isPending ? 'bg-amber-50/50' : ''}`}
-                        onClick={() => openTenantDetail(tenant)}
+                        onClick={() => openProfilePopup(tenant)}
                       >
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -589,6 +616,31 @@ export default function TenantManagement() {
                         </td>
                         <td className="px-3 py-2.5">{followUpChip(tenant) || <span className="text-muted-foreground text-xs">—</span>}</td>
                         <td className="px-3 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{tenant.joinedAt ? formatDate(tenant.joinedAt) : '—'}</td>
+                        <td className="px-3 py-2.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                          {tenant.phone ? (
+                            <div className="flex items-center gap-1.5">
+                              <a
+                                href={`tel:${tenant.phone.replace(/\D/g, '')}`}
+                                className="flex items-center gap-1.5 text-sm font-semibold text-foreground hover:text-brand-teal transition-colors"
+                                title="Call tenant"
+                              >
+                                <Phone className="size-3.5 text-emerald-600" />{tenant.phone}
+                              </a>
+                              <a
+                                href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1.5 rounded-md bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
+                                title="WhatsApp"
+                                aria-label={`WhatsApp ${tenant.name || 'tenant'}`}
+                              >
+                                <MessageSquare className="size-3.5" />
+                              </a>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">No number</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1">
                             {isPending ? (
@@ -603,7 +655,7 @@ export default function TenantManagement() {
                                   <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                                 )}
                                 <button onClick={() => openRentDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
-                                <button onClick={() => openTenantDetail(tenant)} className="p-2 rounded-lg bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" title="Open full profile"><ChevronRight className="size-3.5" /></button>
+                                <button onClick={() => openProfilePopup(tenant)} className="p-2 rounded-lg bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" title="Open full profile"><ChevronRight className="size-3.5" /></button>
                               </>
                             )}
                           </div>
@@ -626,10 +678,10 @@ export default function TenantManagement() {
               <motion.div key={bookingKey} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.03 }}>
                 <Card
                   className={`hover:shadow-md hover:border-brand-teal/40 cursor-pointer transition-all ${isPending ? 'border-amber-300 bg-amber-50/40' : ''}`}
-                  onClick={() => openTenantDetail(tenant)}
+                  onClick={() => openProfilePopup(tenant)}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTenantDetail(tenant); } }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfilePopup(tenant); } }}
                   title="Open tenant profile"
                   aria-label={`Open profile of ${tenant.name || 'tenant'}`}
                 >
@@ -646,7 +698,9 @@ export default function TenantManagement() {
                           {kycBadge(tenant.kycStatus)}
                         </div>
                         <div className="flex items-center gap-3 mt-1 text-sm text-muted-foreground flex-wrap">
-                          {tenant.phone && <span className="flex items-center gap-1"><Phone className="size-3" />{tenant.phone}</span>}
+                          {tenant.phone && (
+                            <a href={`tel:${tenant.phone.replace(/\D/g, '')}`} onClick={(e) => e.stopPropagation()} className="flex items-center gap-1 text-emerald-700 font-medium" title="Call tenant"><Phone className="size-3" />{tenant.phone}</a>
+                          )}
                           {tenant.pgName && <span>{tenant.pgName}</span>}
                           {tenant.roomCode && <span className="flex items-center gap-1"><BedDouble className="size-3" />Room {tenant.roomCode}-{tenant.bedNumber != null ? `#${tenant.bedNumber}` : '?'}{tenant.floor != null ? ` · F${tenant.floor}` : ''}</span>}
                           {!isPending && <span className={`font-medium ${TEXT_COLOR.greenLight}`}>{typeof tenant.rentAmount === 'number' && !isNaN(tenant.rentAmount) ? `${formatCurrency(tenant.rentAmount)}/mo` : 'Rent not set'}</span>}
@@ -665,11 +719,6 @@ export default function TenantManagement() {
                             {tenant.phone && (
                               <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                             )}
-                            <button onClick={(e) => { e.stopPropagation(); openKycDialog(tenant); }} className="p-2 rounded-lg bg-violet-100 text-violet-700 hover:bg-violet-200 transition-colors" title="KYC details"><ShieldCheck className="size-3.5" /></button>
-                            <button onClick={(e) => { e.stopPropagation(); openRentDialog(tenant); }} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
-                            <button onClick={(e) => { e.stopPropagation(); openNoteDialog(tenant); }} className="p-2 rounded-lg bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors" title="Notes"><StickyNote className="size-3.5" /></button>
-                            <button onClick={(e) => { e.stopPropagation(); openMoveDialog(tenant); }} className="p-2 rounded-lg bg-sky-100 text-sky-700 hover:bg-sky-200 transition-colors" title="Move bed"><ArrowRightLeft className="size-3.5" /></button>
-                            <button onClick={(e) => { e.stopPropagation(); setSelectedTenant(tenant); setDeleteOpen(true); }} className="p-2 rounded-lg bg-red-100 text-red-700 hover:bg-red-200 transition-colors" title="Remove"><Trash2 className="size-3.5" /></button>
                           </>
                         )}
                         <ChevronRight className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
@@ -683,6 +732,14 @@ export default function TenantManagement() {
           </div>
         </div>
       )}
+
+      {/* Smart tenant profile popup — row tap shows the profile in place */}
+      <TenantProfilePopup
+        tenant={profileTenant}
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        onAction={handlePopupAction}
+      />
 
       {/* Live chat dialog */}
       <Dialog open={chatOpen} onOpenChange={setChatOpen}>

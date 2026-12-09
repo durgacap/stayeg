@@ -6,6 +6,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabase, isSupabaseReady } from '@/lib/supabase';
 import { getWhatsAppLink } from '@/lib/whatsapp';
 import { requireSessionWithRole } from '@/lib/api-auth';
+import { ledgerInsert } from '@/lib/directory-ledger';
+import { notifyUser } from '@/lib/user-notifications';
 
 // Valid recipient types
 const VALID_RECIPIENT_TYPES = ['individual', 'by_pg', 'all'] as const;
@@ -183,14 +185,23 @@ export async function POST(request: NextRequest) {
       const personalizedMessage = replaceTemplateVars(message, { name: tenant.name, pgName: resolvedPgName });
 
       if (channel === 'in_app' || channel === 'both') {
-        await supabase.from('message_logs').insert({
-          sender_id: senderId,
-          recipient_id: tenant.id,
-          pg_id: pgId || null,
+        // Ledger record for the owner's Sent History (message_logs table does not exist)
+        await ledgerInsert('MESSAGE_LOG', senderId, {
+          senderId,
+          recipientId: tenant.id,
+          recipientName: tenant.name || '',
+          recipientPhone: tenant.phone || '',
+          pgId: pgId || null,
+          pgName: resolvedPgName || null,
           channel: 'IN_APP',
-          content: `[${title}] ${personalizedMessage}`,
+          title: title.trim(),
+          content: personalizedMessage,
           status: 'SENT',
+          isBulk: false,
+          recipientCount: 1,
         });
+        // Real in-app delivery: lands in the tenant's notification inbox
+        await notifyUser(tenant.id, title.trim() || 'Message from your PG owner', personalizedMessage, 'INFO', { kind: 'chat', pgId: pgId || null });
         inAppCount++;
       }
 
@@ -198,13 +209,19 @@ export async function POST(request: NextRequest) {
         const waLink = getWhatsAppLink(tenant.phone || '', personalizedMessage);
         whatsappLinks.push({ name: tenant.name, phone: tenant.phone || '', link: waLink });
         whatsappCount++;
-        await supabase.from('message_logs').insert({
-          sender_id: senderId,
-          recipient_id: tenant.id,
-          pg_id: pgId || null,
+        await ledgerInsert('MESSAGE_LOG', senderId, {
+          senderId,
+          recipientId: tenant.id,
+          recipientName: tenant.name || '',
+          recipientPhone: tenant.phone || '',
+          pgId: pgId || null,
+          pgName: resolvedPgName || null,
           channel: 'WHATSAPP',
-          content: `[${title}] ${personalizedMessage}`,
+          title: title.trim(),
+          content: personalizedMessage,
           status: 'SENT',
+          isBulk: false,
+          recipientCount: 1,
         });
       }
     }

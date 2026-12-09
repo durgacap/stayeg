@@ -77,6 +77,7 @@ const MenuManagement = dynamic(() => import('@/components/stayease/owner/menu-ma
 const InventoryManagement = dynamic(() => import('@/components/stayease/owner/inventory-management').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ExpenseDiary = dynamic(() => import('@/components/stayease/owner/expense-diary').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const Announcements = dynamic(() => import('@/components/stayease/owner/announcements').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const NotificationCenter = dynamic(() => import('@/components/stayease/owner/notification-center').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OpsSettings = dynamic(() => import('@/components/stayease/owner/ops-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 // BizMeals Company OS — internal staff console (role STAFF gets it full-screen)
@@ -216,6 +217,7 @@ const DEEPLINK_VIEWS = new Set([
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_MESSAGES', 'OWNER_SUPPORT', 'OWNER_PROFILE',
   'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES', 'OWNER_ANNOUNCEMENTS', 'OWNER_PG_SETTINGS',
   'OWNER_TENANT_DETAIL',
+  'OWNER_NOTIFICATIONS',
   // Tenant QR scanner — reachable from the Home quick action AND shareable links
   'QR_SCAN',
 ] as AppView[]);
@@ -335,7 +337,7 @@ function TopHeader() {
         <div className="flex shrink-0 items-center gap-1">
           {isLoggedIn ? (
             <>
-              <div className="hidden sm:flex"><NotificationsPanel /></div>
+              <NotificationsPanel />
               <button onClick={() => setCurrentView('PROFILE')} aria-label="Open profile">
                 <Avatar className="size-8 cursor-pointer ring-2 ring-transparent hover:ring-brand-teal/40 transition-all">
                   <AvatarImage src={currentUser?.avatar} alt={currentUser?.name || 'Profile avatar'} />
@@ -487,6 +489,7 @@ function MainContent() {
         case 'OWNER_QR': return <QROnboarding />;
         case 'OWNER_MESSAGES': return <ChatBoard />;
         case 'OWNER_SUPPORT': return <OwnerContactSupport />;
+        case 'OWNER_NOTIFICATIONS': return <NotificationCenter />;
         case 'OWNER_PROFILE': return <OwnerProfile />;
         case 'OWNER_MENU': return <MenuManagement />;
         case 'OWNER_INVENTORY': return <InventoryManagement />;

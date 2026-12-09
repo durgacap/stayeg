@@ -17,6 +17,7 @@ import {
   markNotificationsRead,
   notifyUser,
 } from '@/lib/user-notifications';
+import { ledgerDelete } from '@/lib/directory-ledger';
 
 // GET /api/notifications — List user's notifications
 export async function GET(request: NextRequest) {
@@ -83,5 +84,33 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     console.error('PUT /api/notifications error:', error);
     return NextResponse.json({ error: 'Failed to update notification' }, { status: 500 });
+  }
+}
+
+// DELETE /api/notifications?id=<notification id> — delete one of MY notifications
+export async function DELETE(request: NextRequest) {
+  try {
+    const authResult = await requireSession(request);
+    if ('error' in authResult) return authResult.error;
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+    if (!id) {
+      return NextResponse.json({ error: 'id query parameter required' }, { status: 400 });
+    }
+
+    // Ownership check: the notification row must belong to the caller.
+    const mine = await fetchUserNotifications(authResult.user.id, 200);
+    const target = mine.find((n) => n.id === id);
+    if (!target) {
+      return NextResponse.json({ error: 'Notification not found' }, { status: 404 });
+    }
+
+    const ok = await ledgerDelete(id);
+    if (!ok) return NextResponse.json({ error: 'Failed to delete notification' }, { status: 500 });
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    console.error('DELETE /api/notifications error:', error);
+    return NextResponse.json({ error: 'Failed to delete notification' }, { status: 500 });
   }
 }
