@@ -29,6 +29,7 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { staggerContainer, staggerItem, fadeIn, slideUp } from '@/lib/animations';
+import OwnerChatCard from '@/components/stayease/chat/owner-chat-card';
 import type { ComplaintCategory, ComplaintPriority } from '@/lib/types';
 
 // ---------------------------------------------------------------------------

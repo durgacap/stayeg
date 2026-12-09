@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole, assertPgOwnership } from '@/lib/api-auth';
 import { notifyUser } from '@/lib/user-notifications';
+import { computeSla } from '@/lib/sla';
 
 export async function GET(request: NextRequest) {
   try {
@@ -46,7 +47,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch complaints' }, { status: 500 });
     }
 
-    return NextResponse.json(complaints || []);
+    // SLA enrichment: every open complaint carries its resolution deadline,
+    // breach and escalation state (same math as the dashboard).
+    const enriched = (complaints || []).map((c: Record<string, unknown>) => ({
+      ...c,
+      sla: computeSla({
+        createdAt: (c.created_at as string) || '',
+        priority: c.priority as string,
+        status: c.status as string,
+      }),
+    }));
+
+    return NextResponse.json(enriched);
   } catch (error) {
     console.error('Error fetching complaints:', error);
     return NextResponse.json({ error: 'Failed to fetch complaints' }, { status: 500 });

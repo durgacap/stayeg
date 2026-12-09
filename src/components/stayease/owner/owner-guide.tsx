@@ -3,7 +3,7 @@
 import { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Building2, BedDouble, CreditCard, IndianRupee,
+  Building2, BedDouble, CreditCard, IndianRupee, Wallet,
   MessageSquare, CheckCircle2, ChevronLeft, ChevronRight, X,
   Sparkles, Users, BarChart3, Wrench, Star, ArrowRight,
 } from 'lucide-react';
@@ -53,10 +53,18 @@ const STEPS = [
     tip: 'Average PG owner saves 5 hours/week on rent collection',
   },
   {
+    icon: Wallet,
+    title: 'Know Your Money Health',
+    highlight: 'Collection Rate & Dues Aging',
+    description: 'The Money Health card shows what you collected vs what you should collect this month, and how long each overdue rent has been pending — so you chase the right tenant first.',
+    gradient: 'from-emerald-600 to-teal-500',
+    tip: 'Owners who track dues aging collect 30% faster',
+  },
+  {
     icon: MessageSquare,
     title: 'Handle Complaints Fast',
-    highlight: 'Real-Time Ticket System',
-    description: 'Tenants report issues instantly. Set priority levels — Low, Medium, High, or Urgent. Assign vendors automatically. Track resolution time and keep everyone happy.',
+    highlight: 'SLA Deadlines & Escalation',
+    description: 'Tenants report issues instantly. Every complaint gets a resolution deadline based on priority — Urgent 4h, High 24h, Medium 48h, Low 72h. Overdue complaints escalate automatically so nothing slips.',
     gradient: 'from-brand-teal to-brand-sage',
     tip: 'Resolve complaints 60% faster with StayEg',
   },

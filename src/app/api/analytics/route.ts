@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
     // ----------------------------------------------------------------
     let totalTenants = 0;
     let activeTenants = 0;
+    let pendingApprovals = 0;
 
     if (pgIds.length > 0) {
       const bookingsRes = await supabase
@@ -64,6 +65,8 @@ export async function GET(request: NextRequest) {
         bookings.filter((b: { status: string }) => ['ACTIVE', 'CONFIRMED'].includes(b.status))
           .map((b: { user_id: string }) => b.user_id)
       ).size;
+      // Tenants waiting in the QR / join approval queue
+      pendingApprovals = bookings.filter((b: { status: string }) => b.status === 'PENDING').length;
     }
 
     // ----------------------------------------------------------------
@@ -75,11 +78,12 @@ export async function GET(request: NextRequest) {
     let monthlyRevenue = 0;
     let pendingPayments = 0;
     let pendingAmount = 0;
+    let collectedThisMonth = 0;
 
     if (pgIds.length > 0) {
       const paymentsRes = await supabase
         .from('payments')
-        .select('amount, status, created_at')
+        .select('amount, status, created_at, type')
         .in('pg_id', pgIds);
 
       const payments = paymentsRes.data ?? [];
@@ -91,10 +95,31 @@ export async function GET(request: NextRequest) {
         )
         .reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
 
+      // Rent actually collected this month (rent payments only)
+      collectedThisMonth = payments
+        .filter((p: { status: string; type: string; created_at: string }) =>
+          p.status === 'COMPLETED' && p.type === 'RENT' && p.created_at?.startsWith(currentMonth)
+        )
+        .reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+
       // Pending payments
       const pendingRecs = payments.filter((p: { status: string }) => p.status === 'PENDING');
       pendingPayments = pendingRecs.length;
       pendingAmount = pendingRecs.reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+    }
+
+    // Expected monthly rent = sum of every active booking's bed price
+    let expectedMonthly = 0;
+    if (pgIds.length > 0) {
+      const expectedRes = await supabase
+        .from('bookings')
+        .select('beds:bed_id (price)')
+        .in('pg_id', pgIds)
+        .in('status', ['ACTIVE', 'CONFIRMED']);
+      expectedMonthly = (expectedRes.data ?? []).reduce(
+        (sum: number, b: { beds?: { price?: number } | null }) => sum + (Number(b.beds?.price) || 0),
+        0
+      );
     }
 
     // ----------------------------------------------------------------
@@ -306,6 +331,36 @@ export async function GET(request: NextRequest) {
     }
 
     // ----------------------------------------------------------------
+    // 8. Dues aging buckets (from the rentDue rows above) — the money
+    //    health view: how much is overdue and how badly.
+    // ----------------------------------------------------------------
+    const emptyBucket = { count: 0, amount: 0 };
+    const duesAging = {
+      upcoming: { ...emptyBucket },
+      days1_15: { ...emptyBucket },
+      days16_30: { ...emptyBucket },
+      days31plus: { ...emptyBucket },
+      overdueCount: 0,
+      overdueAmount: 0,
+    };
+    if (rentDue.length > 0) {
+      for (const r of rentDue) {
+        const bucket = { count: duesAging.upcoming.count + 1, amount: duesAging.upcoming.amount + (r.amount || 0) };
+        if (r.status !== 'OVERDUE') {
+          duesAging.upcoming = bucket;
+          continue;
+        }
+        const overdueDays = Math.max(0, now.getDate() - r.dueDay);
+        duesAging.overdueCount += 1;
+        duesAging.overdueAmount += r.amount || 0;
+        const target = overdueDays <= 15 ? duesAging.days1_15 : overdueDays <= 30 ? duesAging.days16_30 : duesAging.days31plus;
+        target.count += 1;
+        target.amount += r.amount || 0;
+      }
+    }
+    const collectionRate = expectedMonthly > 0 ? Math.min(100, Math.round((collectedThisMonth / expectedMonthly) * 100)) : expectedMonthly === 0 ? 100 : 0;
+
+    // ----------------------------------------------------------------
     // Response
     // ----------------------------------------------------------------
     return NextResponse.json({
@@ -318,7 +373,12 @@ export async function GET(request: NextRequest) {
       occupancyRate,
       totalTenants,
       activeTenants,
+      pendingApprovals,
       monthlyRevenue,
+      collectedThisMonth,
+      expectedMonthly,
+      collectionRate,
+      duesAging,
       pendingPayments,
       pendingAmount,
       openComplaints,

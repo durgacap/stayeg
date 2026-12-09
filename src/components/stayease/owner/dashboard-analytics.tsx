@@ -6,7 +6,7 @@ import { motion, type Variants } from 'framer-motion';
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BedDouble, BellRing,
   BookOpen, Building2, CalendarDays, ChevronRight, Clock, CreditCard, Crown,
-  IndianRupee, MessageSquare, Phone, QrCode, Sparkles, TrendingUp, UserCog, Users,
+  IndianRupee, MessageSquare, Phone, QrCode, Sparkles, Timer, TrendingUp, UserCog, UserPlus, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
+import { computeSla } from '@/lib/sla';
 import LockedFeatureCard from '@/components/stayease/locked-feature';
 import { locksForSurface } from '@/lib/feature-locks';
 
@@ -141,12 +142,36 @@ export default function OwnerDashboard() {
     (c: { status: string }) => c.status === 'OPEN' || c.status === 'IN_PROGRESS'
   ).length || 0;
 
+  /* Money Health + Action Hub inputs (same SLA math as the complaints API). */
+  const pendingApprovals = analytics?.pendingApprovals || 0;
+  const slaBreachedCount = useMemo(
+    () =>
+      (complaints || []).filter((c: { status: string; priority: string; created_at?: string }) => {
+        if (c.status !== 'OPEN' && c.status !== 'IN_PROGRESS') return false;
+        return computeSla({ createdAt: c.created_at || '', priority: c.priority, status: c.status }).breached;
+      }).length,
+    [complaints]
+  );
+
   const isLoading = analyticsLoading || pgsLoading;
   const noPGs = Array.isArray(ownerPGs) && ownerPGs.length === 0;
 
   const rentDue = analytics?.rentDue || [];
   const recentActivity = analytics?.recentActivity || [];
-  const attentionCount = rentDue.length + openComplaints;
+  const attentionCount = rentDue.length + openComplaints + pendingApprovals; // SLA-breached are a subset of open complaints — count them once
+
+  /* Money Health — collection rate vs expected rent and dues aging. */
+  const collectedThisMonth = analytics?.collectedThisMonth || 0;
+  const expectedMonthly = analytics?.expectedMonthly || 0;
+  const collectionRate = Math.min(100, Math.max(0, Math.round(analytics?.collectionRate || 0)));
+  const hasRentExpected = expectedMonthly > 0;
+  const rateDisplay = hasRentExpected ? `${collectionRate}%` : '—';
+  const duesAging = analytics?.duesAging || { upcoming: { count: 0, amount: 0 }, days1_15: { count: 0, amount: 0 }, days16_30: { count: 0, amount: 0 }, days31plus: { count: 0, amount: 0 }, overdueCount: 0, overdueAmount: 0 };
+  const agingChips: Array<{ label: string; bucket: { count: number; amount: number }; tone: string }> = [
+    { label: '1-15 days', bucket: duesAging.days1_15, tone: 'border-amber-200 bg-amber-50 text-amber-700' },
+    { label: '16-30 days', bucket: duesAging.days16_30, tone: 'border-orange-200 bg-orange-50 text-orange-700' },
+    { label: '30+ days', bucket: duesAging.days31plus, tone: 'border-red-200 bg-red-50 text-red-700' },
+  ];
 
   /* Hero copy — warm greeting based on the time of day. */
   const ownerFirstName = (currentUser?.name || 'Owner').trim().split(/\s+/)[0];
@@ -463,6 +488,77 @@ export default function OwnerDashboard() {
         </motion.div>
       )}
 
+      {/* Money Health — the owner opens the dashboard for this: money, not lists */}
+      {!noPGs && (
+        <motion.div variants={sectionItem}>
+          <Card className="overflow-hidden border-border/60">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-gradient-to-r from-emerald-50/70 via-background to-amber-50/50 px-4 sm:px-5 py-3.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-100">
+                  <Wallet className="size-4 text-emerald-600" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">Money Health</p>
+                  <p className="text-xs text-muted-foreground truncate">This month&apos;s rent collections vs expected</p>
+                </div>
+              </div>
+              {duesAging.overdueCount > 0 ? (
+                <Badge className="shrink-0 border border-red-200 bg-red-100 text-red-700">{formatCurrency(duesAging.overdueAmount)} overdue</Badge>
+              ) : (
+                <Badge className="shrink-0 border border-emerald-200 bg-emerald-50 text-emerald-700">All on track</Badge>
+              )}
+            </div>
+            <CardContent className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
+              {/* Collection rate */}
+              <div className="space-y-3">
+                <div className="flex items-end justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-medium text-muted-foreground">Collection rate</p>
+                    <p className="text-2xl font-bold tracking-tight text-foreground">{rateDisplay}</p>
+                  </div>
+                  <p className="text-xs text-muted-foreground text-right">
+                    {formatCurrency(collectedThisMonth)} collected<br />of {formatCurrency(expectedMonthly)} expected
+                  </p>
+                </div>
+                <div className="h-2.5 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuenow={hasRentExpected ? collectionRate : 0} aria-valuemin={0} aria-valuemax={100} aria-label="Collection rate">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: hasRentExpected ? `${collectionRate}%` : '0%' }}
+                    transition={{ duration: 0.8, ease: 'easeOut', delay: 0.2 }}
+                    className={`h-full rounded-full ${collectionRate >= 80 ? 'bg-gradient-to-r from-emerald-500 to-green-500' : collectionRate >= 50 ? 'bg-gradient-to-r from-amber-400 to-amber-500' : 'bg-gradient-to-r from-red-400 to-red-500'}`}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>Upcoming: {duesAging.upcoming.count} ({formatCurrency(duesAging.upcoming.amount)})</span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentView('OWNER_RENT')}
+                    className="inline-flex items-center gap-1 font-semibold text-brand-teal hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal/40 rounded-sm"
+                  >
+                    Collect Rent <ChevronRight className="size-3" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              {/* Dues aging — how badly overdue the money is */}
+              <div className="space-y-2.5">
+                <p className="text-[11px] font-medium text-muted-foreground">Overdue dues aging</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {agingChips.map((chip) => (
+                    <div key={chip.label} className={`rounded-xl border px-2.5 py-2 text-center ${chip.bucket.count > 0 ? chip.tone : 'border-border/60 bg-muted/40 text-muted-foreground'}`}>
+                      <p className="text-xs font-bold truncate">{formatCurrency(chip.bucket.amount)}</p>
+                      <p className="text-[10px] mt-0.5">{chip.bucket.count} &middot; {chip.label}</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Older dues first — long-pending rent is the hardest to collect.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
       {/* Metric Cards */}
       {!noPGs && statCards.length > 0 && (
         <motion.div variants={staggerContainer} className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
@@ -513,7 +609,7 @@ export default function OwnerDashboard() {
         ))}
       </motion.div>
 
-      {/* Needs attention — unified alerts */}
+      {/* Action Hub — "what needs you today" */}
       {attentionCount > 0 && (
         <motion.div variants={sectionItem}>
           <Card className="overflow-hidden border-amber-200/70 shadow-sm">
@@ -523,7 +619,7 @@ export default function OwnerDashboard() {
                   <BellRing className="size-4 text-amber-600" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">Needs attention</p>
+                  <p className="text-sm font-semibold text-foreground">What needs you today</p>
                   <p className="text-xs text-muted-foreground truncate">
                     {attentionCount} {attentionCount === 1 ? 'item needs' : 'items need'} your action
                   </p>
@@ -532,6 +628,25 @@ export default function OwnerDashboard() {
               <Badge className="shrink-0 border border-amber-200 bg-amber-100 text-amber-700">{attentionCount}</Badge>
             </div>
             <div className="divide-y divide-border/70">
+              {pendingApprovals > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_TENANTS')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-100">
+                    <UserPlus className="size-4.5 text-sky-600" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {pendingApprovals} {pendingApprovals === 1 ? 'tenant is' : 'tenants are'} waiting for approval
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Approve move-ins to fill beds faster</span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-sky-200 bg-sky-50 text-sky-700">{pendingApprovals}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
               {rentDue.length > 0 && (
                 <button
                   type="button"
@@ -554,7 +669,26 @@ export default function OwnerDashboard() {
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
                 </button>
               )}
-              {openComplaints > 0 && (
+              {slaBreachedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('OWNER_COMPLAINTS')}
+                  className="group flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-red-200 bg-red-100">
+                    <Timer className="size-4.5 text-red-600" aria-hidden="true" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-sm font-semibold text-foreground">
+                      {slaBreachedCount} {slaBreachedCount === 1 ? 'complaint has' : 'complaints have'} crossed the SLA deadline
+                    </span>
+                    <span className="block text-xs text-muted-foreground truncate mt-0.5">Resolve these first — tenants are waiting too long</span>
+                  </span>
+                  <Badge variant="outline" className="shrink-0 border-red-200 bg-red-50 text-red-700">{slaBreachedCount}</Badge>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
+                </button>
+              )}
+              {openComplaints > slaBreachedCount && (
                 <button
                   type="button"
                   onClick={() => setCurrentView('OWNER_COMPLAINTS')}
@@ -565,11 +699,11 @@ export default function OwnerDashboard() {
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-semibold text-foreground">
-                      {openComplaints} open {openComplaints === 1 ? 'complaint' : 'complaints'}
+                      {openComplaints - slaBreachedCount} open {openComplaints - slaBreachedCount === 1 ? 'complaint' : 'complaints'} within SLA
                     </span>
                     <span className="block text-xs text-muted-foreground truncate mt-0.5">Requires your attention</span>
                   </span>
-                  <Badge variant="outline" className="shrink-0 border-destructive/30 bg-destructive/5 text-destructive">{openComplaints}</Badge>
+                  <Badge variant="outline" className="shrink-0 border-destructive/30 bg-destructive/5 text-destructive">{openComplaints - slaBreachedCount}</Badge>
                   <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
                 </button>
               )}

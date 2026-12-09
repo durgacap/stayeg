@@ -740,8 +740,17 @@ export default function StayeGApp() {
             const t = setTimeout(() => setShowSetupWizard(true), 500);
             return () => clearTimeout(t);
           }
-          // Owner already has PGs — never show the wizard again
-          try { localStorage.setItem('stayeg_owner_setup_done', '1'); } catch { /* noop */ }
+          // Owner already has PGs — never show the wizard again, and open the
+          // animated owner guide now. (Setting the flag here cannot re-trigger
+          // the guide effect above — its dependencies do not change — so the
+          // guide must be opened from this side, sequenced after the fetch.)
+          try {
+            localStorage.setItem('stayeg_owner_setup_done', '1');
+            if (!localStorage.getItem('stayeg_owner_guide_seen')) {
+              localStorage.setItem('stayeg_owner_guide_seen', '1');
+              setTimeout(() => setShowOwnerGuide(true), 600);
+            }
+          } catch { /* noop */ }
           return undefined;
         })
         .catch(() => null);

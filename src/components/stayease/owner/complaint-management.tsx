@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle, Check, Loader2, MessageSquare, Clock, ArrowRight,
-  UserPlus, Filter, ChevronRight,
+  UserPlus, Filter, ChevronRight, Timer,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
+import { computeSla, slaSeverity, type SlaInfo } from '@/lib/sla';
 import { STATUSES, BADGE, CARD_BG, TEXT_COLOR } from '@/lib/constants';
 
 const PRIORITY_CONFIG: Record<string, { color: string; bg: string; dot: string }> = {
@@ -116,7 +117,17 @@ export default function ComplaintManagement() {
   };
 
   const filtered = useMemo(() => {
-    let result = complaints || [];
+    let result = (complaints || []).map((c: Record<string, unknown>) => {
+      const raw = (c as { created_at?: string; createdAt?: string; priority?: string; status?: string });
+      return {
+        ...c,
+        sla: (c.sla as SlaInfo | undefined) || computeSla({
+          createdAt: raw.created_at || raw.createdAt || '',
+          priority: raw.priority,
+          status: raw.status,
+        }),
+      };
+    });
     if (activeTab !== 'all') {
       result = result.filter((c: { status: string }) => c.status === activeTab);
     }
@@ -126,8 +137,17 @@ export default function ComplaintManagement() {
     if (filterCategory !== 'all') {
       result = result.filter((c: { category: string }) => c.category === filterCategory);
     }
-    return result;
+    // SLA discipline: most-breached first, then closest to deadline.
+    return [...result].sort((a: { sla: SlaInfo }, b: { sla: SlaInfo }) =>
+      slaSeverity(b.sla) - slaSeverity(a.sla) || a.sla.remainingHours - b.sla.remainingHours
+    );
   }, [complaints, activeTab, filterPriority, filterCategory]);
+
+  const breachedCount = (complaints || []).filter((c: { status: string; priority?: string; created_at?: string; createdAt?: string; sla?: SlaInfo }) => {
+    if (c.status !== 'OPEN' && c.status !== 'IN_PROGRESS') return false;
+    const sla = c.sla || computeSla({ createdAt: c.created_at || c.createdAt || '', priority: c.priority, status: c.status });
+    return sla.breached;
+  }).length;
 
   const openCount = (complaints || []).filter((c: { status: string }) => c.status === 'OPEN').length;
   const inProgressCount = (complaints || []).filter((c: { status: string }) => c.status === 'IN_PROGRESS').length;
@@ -158,11 +178,12 @@ export default function ComplaintManagement() {
       </div>
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
         {[
           { label: 'Total', count: (complaints || []).length, bg: 'bg-muted', color: 'text-foreground' },
           { label: 'Open', count: openCount, bg: CARD_BG.red, color: TEXT_COLOR.red },
           { label: 'In Progress', count: inProgressCount, bg: CARD_BG.yellow, color: TEXT_COLOR.yellow },
+          { label: 'SLA Breached', count: breachedCount, bg: breachedCount > 0 ? 'bg-red-100' : 'bg-muted', color: breachedCount > 0 ? 'text-red-700' : 'text-muted-foreground' },
           { label: 'Resolved/Closed', count: resolvedCount + closedCount, bg: CARD_BG.green, color: TEXT_COLOR.green },
         ].map((card, i) => (
           <motion.div key={card.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
@@ -208,13 +229,15 @@ export default function ComplaintManagement() {
             ) : (
               <div className="space-y-3 mt-2">
                 <AnimatePresence>
-                  {filtered.map((c: { id: string; title: string; description?: string; category: string; priority: string; status: string; user?: { name: string; avatar?: string }; pgId: string; createdAt: string; resolution?: string; assignedTo?: string }, index: number) => {
+                  {filtered.map((c: { id: string; title: string; description?: string; category: string; priority: string; status: string; user?: { name: string; avatar?: string }; pgId: string; created_at?: string; createdAt?: string; resolution?: string; assignedTo?: string; sla: SlaInfo }, index: number) => {
                     const pConfig = priorityConfig(c.priority);
                     const nextActions = statusFlow(c.status);
                     const isUrgent = c.priority === 'URGENT';
+                    const isOpenState = c.status === 'OPEN' || c.status === 'IN_PROGRESS';
+                    const sla = c.sla;
                     return (
                       <motion.div key={c.id} initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04 }}>
-                        <Card className={`hover:shadow-md transition-all ${isUrgent ? 'border-red-200' : ''}`}>
+                        <Card className={`hover:shadow-md transition-all ${isUrgent ? 'border-red-200' : ''} ${sla.escalated ? 'border-red-300 ring-1 ring-red-200' : ''}`}>
                           <CardContent className="p-4">
                             <div className="flex items-start gap-3">
                               <div className={`size-3 rounded-full mt-1.5 shrink-0 ${pConfig.dot}`} />
@@ -224,15 +247,33 @@ export default function ComplaintManagement() {
                                   <Badge className={`${statusColor(c.status)} text-[10px]`}>{statusLabel(c.status)}</Badge>
                                   <Badge className={`${pConfig.bg} ${pConfig.color} text-[10px]`}>{c.priority}</Badge>
                                   <Badge variant="outline" className="text-[10px]">{c.category}</Badge>
+                                  {isOpenState && (
+                                    <Badge
+                                      className={`text-[10px] inline-flex items-center gap-1 ${
+                                        sla.escalated ? 'bg-red-600 text-white' :
+                                        sla.breached ? 'bg-red-100 text-red-700' :
+                                        sla.remainingHours < 12 ? 'bg-amber-100 text-amber-700' :
+                                        'bg-muted text-muted-foreground'
+                                      }`}
+                                    >
+                                      <Timer className="size-3" aria-hidden="true" />
+                                      SLA: {sla.label}
+                                    </Badge>
+                                  )}
                                 </div>
                                 <div className="flex items-center gap-2 mt-1.5 text-sm text-muted-foreground flex-wrap">
                                   <span>{c.user?.name || 'Tenant'}</span>
                                   <span>&bull;</span>
                                   <span>{pgNameMap[c.pgId] || 'PG'}</span>
                                   <span>&bull;</span>
-                                  <span className="flex items-center gap-1"><Clock className="size-3" />{formatDate(c.createdAt)}</span>
+                                  <span className="flex items-center gap-1"><Clock className="size-3" />{formatDate(c.created_at || c.createdAt || '')}</span>
                                   {c.assignedTo && <span>&bull; Assigned</span>}
                                 </div>
+                                {isOpenState && sla.breached && (
+                                  <p className="text-xs text-red-600 mt-1.5 font-medium">
+                                    Past the {sla.slaHours}h resolution target for {c.priority.toLowerCase()} priority. Resolve first to keep tenants happy.
+                                  </p>
+                                )}
                                 {c.description && (
                                   <p className="text-sm text-muted-foreground mt-2 line-clamp-2">{c.description}</p>
                                 )}
