@@ -1,7 +1,8 @@
 import { supabase } from '@/lib/supabase';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
-import { rentMonthOf } from '@/lib/rent';
+import { rentMonthOf, ensureMonthRentRecord } from '@/lib/rent';
+import { notifyUser } from '@/lib/user-notifications';
 
 // GET /api/rent-records?tenantId=...&pgId=...&ownerId=...&month=...&status=...
 // Enriched contract: month (derived from due/paid/created), tenant {id,name,phone},
@@ -124,6 +125,9 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/rent-records — Create a rent payment record
+//   { userId, pgId, amount, month?, dueDay?, status?, method?, notes? }  — single record
+//   { generateMonth: 'YYYY-MM', pgId? }                                  — Rent Run: one PENDING
+//     record for EVERY active tenant of the owner's PGs (idempotent per tenant).
 export async function POST(request: NextRequest) {
   try {
     const authResult = await requireSession(request);
@@ -132,10 +136,72 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { userId, pgId, month, amount, status, method, notes, dueDay } = body;
 
+    // ── Rent Run: generate the month for every active tenant at once ──
+    if (body?.generateMonth && authResult.user.role !== 'TENANT') {
+      const genMonth = /^\d{4}-\d{2}$/.test(String(body.generateMonth))
+        ? String(body.generateMonth)
+        : new Date().toISOString().slice(0, 7);
+
+      // Owner's PGs (optionally narrowed to one)
+      let pgScope: string[] = [];
+      if (pgId) {
+        const { data: pg } = await supabase.from('pgs').select('owner_id').eq('id', pgId).single();
+        if (!pg || (pg as { owner_id?: string }).owner_id !== authResult.user.id) {
+          return NextResponse.json({ error: 'Forbidden: PG does not belong to you' }, { status: 403 });
+        }
+        pgScope = [pgId];
+      } else {
+        const { data: pgs } = await supabase.from('pgs').select('id').eq('owner_id', authResult.user.id);
+        pgScope = (pgs ?? []).map((p: { id: string }) => p.id);
+      }
+      if (pgScope.length === 0) return NextResponse.json({ created: 0, skipped: 0, missingRent: 0 });
+
+      // Active bookings across those PGs
+      const { data: bookings } = await supabase
+        .from('bookings')
+        .select('id, user_id, pg_id, bed_id, bed:beds(price), pg:pgs(name)')
+        .in('pg_id', pgScope)
+        .in('status', ['ACTIVE', 'CONFIRMED']);
+
+      let created = 0;
+      let skipped = 0;
+      let missingRent = 0;
+      const monthLabel = new Date(genMonth + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      for (const b of (bookings ?? []) as Record<string, any>[]) {
+        const bedPrice = Number((b.bed as { price?: number } | null)?.price) || 0;
+        if (bedPrice <= 0) { missingRent++; continue; }
+        const id = await ensureMonthRentRecord({
+          userId: String(b.user_id),
+          pgId: String(b.pg_id),
+          amount: bedPrice,
+          month: genMonth,
+        });
+        if (id) {
+          created++;
+          try {
+            const pgName = (b.pg as { name?: string } | null)?.name || 'your PG';
+            await notifyUser(
+              String(b.user_id),
+              `Rent due for ${monthLabel}`,
+              `Your rent of ₹${bedPrice} for ${monthLabel} at ${pgName} is due. Pay directly to the PG owner — the owner confirms it in the app.`,
+              'INFO',
+              { kind: 'rent-due', pgId: b.pg_id, month: genMonth, amount: bedPrice }
+            );
+          } catch { /* notifications never block the run */ }
+        } else {
+          skipped++;
+        }
+      }
+      return NextResponse.json({ created, skipped, missingRent, month: genMonth }, { status: 201 });
+    }
+
     // TENANT can only create rent records for themselves
     const recordUserId = authResult.user.role === 'TENANT' ? authResult.user.id : userId;
     // Only OWNER can create with status PAID/COMPLETED
-    const recordStatus = (authResult.user.role === 'TENANT') ? 'PENDING' : (status || 'PENDING');
+    // NOTE: the payments table's status check constraint only accepts
+    // COMPLETED (never 'PAID') — normalize before insert.
+    const rawStatus = (authResult.user.role === 'TENANT') ? 'PENDING' : (status || 'PENDING');
+    const recordStatus = rawStatus === 'PAID' ? 'COMPLETED' : rawStatus;
 
     if (!recordUserId || !pgId || !amount) {
       return NextResponse.json({ error: 'userId, pgId, and amount required' }, { status: 400 });
@@ -176,6 +242,18 @@ export async function POST(request: NextRequest) {
       console.error('POST /api/rent-records error:', error.message);
       return NextResponse.json({ error: 'Failed to create rent record' }, { status: 500 });
     }
+
+    // Tenant knows a rent entry was created for them
+    try {
+      const monthLabel = new Date(targetMonth + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      await notifyUser(
+        String(recordUserId),
+        `Rent due for ${monthLabel}`,
+        `Your rent of ₹${Math.max(0, Number(amount) || 0)} for ${monthLabel} is due on day ${day}.`,
+        'INFO',
+        { kind: 'rent-due', pgId, month: targetMonth, amount: Number(amount) || 0 }
+      );
+    } catch { /* non-fatal */ }
 
     return NextResponse.json(record, { status: 201 });
   } catch (error) {
@@ -245,10 +323,13 @@ export async function PUT(request: NextRequest) {
     }
 
     const updateData: Record<string, unknown> = {};
-    if (status) updateData.status = status;
+    // Normalize 'PAID' → 'COMPLETED' — the payments status check constraint
+    // rejects 'PAID', and the UI has historically sent PAID here.
+    const normalizedStatus = status === 'PAID' ? 'COMPLETED' : status;
+    if (normalizedStatus) updateData.status = normalizedStatus;
     if (method) updateData.method = method;
     if (notes !== undefined) updateData.notes = notes || null;
-    if ((status === 'PAID' || status === 'COMPLETED')) {
+    if ((normalizedStatus === 'PAID' || normalizedStatus === 'COMPLETED')) {
       updateData.paid_date = new Date().toISOString();
     }
 
@@ -262,6 +343,23 @@ export async function PUT(request: NextRequest) {
     if (error) {
       console.error('PUT /api/rent-records error:', error.message);
       return NextResponse.json({ error: 'Failed to update rent record' }, { status: 500 });
+    }
+
+    // Tenant is told their payment was recorded — no silent confirmations
+    const rec = record as Record<string, unknown> | null;
+    if (rec && (normalizedStatus === 'PAID' || normalizedStatus === 'COMPLETED')) {
+      try {
+        const monthLabel = rentMonthOf(rec)
+          ? new Date(rentMonthOf(rec) + '-01').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+          : 'this month';
+        await notifyUser(
+          String(rec.user_id || ''),
+          `Rent received — ₹${Number(rec.amount) || 0}`,
+          `Your ${monthLabel} rent of ₹${Number(rec.amount) || 0} was recorded as paid (${String(method || 'cash')}). Thank you!`,
+          'SUCCESS',
+          { kind: 'rent-paid', paymentId: String(rec.id || id), pgId: rec.pg_id }
+        );
+      } catch { /* non-fatal */ }
     }
 
     return NextResponse.json(record);

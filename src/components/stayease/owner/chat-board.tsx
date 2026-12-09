@@ -179,6 +179,7 @@ export default function ChatBoard() {
               otherUserId={active.id}
               otherName={active.name}
               otherSub={`${active.pgName}${active.bedNumber != null ? ` · bed #${active.bedNumber}` : ''} · ${active.phone || ''}`}
+              otherPhone={active.phone}
               onBack={() => setMobileThreadOpen(false)}
               className="h-[70vh]"
             />

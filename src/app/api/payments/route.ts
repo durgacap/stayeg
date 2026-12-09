@@ -74,6 +74,27 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) throw error;
+
+    // Tenant-submitted rent receipt → the owner must be told so they can confirm it
+    if (authResult.user.role === 'TENANT' && paymentStatus === 'PENDING' && (type || 'RENT') === 'RENT') {
+      try {
+        const { data: pgRow } = await supabase.from('pgs').select('owner_id, name').eq('id', pgId).single();
+        const owner = pgRow as { owner_id?: string; name?: string } | null;
+        const tenantName = authResult.user.name || 'A tenant';
+        const monthLabel = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+        if (owner?.owner_id) {
+          const { notifyUser } = await import('@/lib/user-notifications');
+          await notifyUser(
+            String(owner.owner_id),
+            `Rent receipt submitted — ₹${amount}`,
+            `${tenantName} submitted a rent receipt of ₹${amount} for ${monthLabel} at ${owner.name || 'your PG'}. Open Rent → Pay to confirm it.`,
+            'WARNING',
+            { kind: 'rent-receipt-submitted', pgId, paymentId: (payment as { id?: string }).id, tenantId: String(paymentUserId) }
+          );
+        }
+      } catch { /* notifications never block a payment */ }
+    }
+
     return NextResponse.json(payment, { status: 201 });
   } catch (error) {
     console.error('Error creating payment:', error);

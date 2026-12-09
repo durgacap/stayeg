@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Send, Loader2, ArrowLeft, MessageCircle } from 'lucide-react';
+import { Send, Loader2, ArrowLeft, MessageCircle, Phone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { authFetch } from '@/lib/api-client';
@@ -26,6 +26,7 @@ export default function ChatThread({
   otherUserId,
   otherName,
   otherSub,
+  otherPhone,
   onBack,
   className,
 }: {
@@ -33,6 +34,7 @@ export default function ChatThread({
   otherUserId: string;
   otherName: string;
   otherSub?: string;
+  otherPhone?: string | null;
   onBack?: () => void;
   className?: string;
 }) {
@@ -110,6 +112,15 @@ export default function ChatThread({
     return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
   };
 
+  /* WhatsApp escape hatch — continue the same conversation outside the app
+     when either side prefers WhatsApp. Real number from the profile, never faked. */
+  const waPhone = (otherPhone || '').replace(/\D/g, '');
+  const openWhatsApp = () => {
+    if (!waPhone) return;
+    const text = encodeURIComponent(`Hi ${(otherName || '').split(' ')[0]}, this is about your stay — from StayEg chat.`);
+    window.open(`https://wa.me/${waPhone}?text=${text}`, '_blank');
+  };
+
   return (
     <div className={`flex flex-col h-full min-h-0 rounded-2xl border border-border bg-card overflow-hidden ${className || ''}`}>
       {/* Header */}
@@ -126,6 +137,19 @@ export default function ChatThread({
           <p className="text-sm font-semibold text-foreground truncate">{otherName || 'Chat'}</p>
           {otherSub && <p className="text-xs text-muted-foreground truncate">{otherSub}</p>}
         </div>
+        {waPhone && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0 h-8 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+            onClick={openWhatsApp}
+            aria-label={`Open WhatsApp chat with ${otherName}`}
+            title="Continue on WhatsApp"
+          >
+            <Phone className="size-3.5 mr-1.5" aria-hidden="true" />
+            <span className="text-xs hidden sm:inline">WhatsApp</span>
+          </Button>
+        )}
         <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground shrink-0">
           <span className="relative flex size-1.5">
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />

@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
   IndianRupee, Check, Loader2, Filter, CalendarDays, CreditCard,
-  Download, Phone, AlertTriangle, TrendingUp, Banknote, Receipt, BellRing, Plus,
+  Download, Phone, AlertTriangle, TrendingUp, Banknote, Receipt, BellRing, Plus, Wand2,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -140,6 +140,27 @@ export default function RentManagement() {
     onError: (e) => toast.error(e instanceof Error ? e.message : 'Failed to create record'),
   });
 
+  // Rent Run — one click gives EVERY active tenant their PENDING rent record
+  // for the selected month (bed price drives the amount; idempotent per tenant).
+  const generateMonthMutation = useMutation({
+    mutationFn: async () => {
+      const body: Record<string, unknown> = { generateMonth: filterMonth };
+      if (filterPG !== 'all') body.pgId = filterPG;
+      const res = await authFetch('/api/rent-records', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Rent run failed'); }
+      return res.json() as Promise<{ created: number; skipped: number; missingRent: number }>;
+    },
+    onSuccess: (d) => {
+      queryClient.invalidateQueries({ queryKey: ['owner-rent-records'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
+      const parts = [`${d.created} record${d.created === 1 ? '' : 's'} created`];
+      if (d.skipped > 0) parts.push(`${d.skipped} already existed`);
+      if (d.missingRent > 0) parts.push(`${d.missingRent} tenant(s) have no bed price set`);
+      toast.success(`Rent run done — ${parts.join(', ')}`);
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : 'Rent run failed'),
+  });
+
   const filteredRecords = useMemo(() => {
     let result: RentRecordRow[] = records;
     if (filterPG !== 'all') result = result.filter((r: RentRecordRow) => r.tenant?.pg?.id === filterPG);
@@ -208,6 +229,9 @@ export default function RentManagement() {
           <p className="text-muted-foreground mt-1">Track and collect rent payments</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button className="bg-gradient-to-r from-brand-deep to-brand-teal text-white" onClick={() => generateMonthMutation.mutate()} disabled={generateMonthMutation.isPending}>
+            {generateMonthMutation.isPending ? <Loader2 className="size-4 mr-2 animate-spin" /> : <Wand2 className="size-4 mr-2" />} Generate This Month
+          </Button>
           <Button variant="outline" onClick={() => setAddRecordOpen(true)}>
             <Plus className="size-4 mr-2" /> Add Record
           </Button>
@@ -280,7 +304,7 @@ export default function RentManagement() {
             <div className="py-12 text-center text-muted-foreground">
               <CreditCard className="size-10 mx-auto mb-2 opacity-50" />
               <p>No rent records for {monthLabel}</p>
-              <p className="text-xs mt-1">Records are auto-created when tenants are added</p>
+              <p className="text-xs mt-1">Tap “Generate This Month” above — every active tenant gets their rent entry instantly.</p>
             </div>
           ) : (
             <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">

@@ -4,6 +4,7 @@ import { requireSession } from '@/lib/api-auth';
 import { signToken } from '@/lib/jwt';
 import { verifyPassword } from '@/lib/password';
 import { getPgOpsSettings } from '@/lib/pg-ops';
+import { ensureMonthRentRecord } from '@/lib/rent';
 import { notifyUser } from '@/lib/user-notifications';
 import {
   setAuthPassword,
@@ -532,6 +533,35 @@ export async function POST(
     // Mark the bed occupied so nobody else can take it
     if (assignedBed) {
       await supabase.from('beds').update({ status: 'OCCUPIED' }).eq('id', assignedBed.id);
+    }
+
+    // ── Rent tracking starts NOW (auto-approve stays only) ──────────────
+    // Every active tenant gets this month's PENDING rent record immediately —
+    // the owner's Rent page shows who owes what without any manual setup.
+    if (bookingStatus === 'ACTIVE') {
+      try {
+        const ops = await getPgOpsSettings(pgId);
+        let amount = 0;
+        if (assignedBed) {
+          const { data: bedRow } = await supabase
+            .from('beds')
+            .select('price')
+            .eq('id', assignedBed.id)
+            .single();
+          amount = Number((bedRow as { price?: number } | null)?.price) || 0;
+        }
+        if (!amount && Number(pg.price) > 0) amount = Number(pg.price);
+        if (amount > 0) {
+          await ensureMonthRentRecord({
+            userId: String(user.id),
+            pgId,
+            amount,
+            dueDay: ops.rentDueDay,
+          });
+        }
+      } catch (e) {
+        console.error('QR join rent record failed (non-fatal):', e);
+      }
     }
 
     // Owner notifications — the owner must KNOW what is happening on their PG

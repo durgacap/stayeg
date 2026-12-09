@@ -8,7 +8,7 @@ import {
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
   UsersRound, ChevronRight, ChevronDown, IndianRupee, QrCode, UserCog,
-  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2, MessageCircle,
+  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2, MessageCircle, Bell,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -79,6 +79,7 @@ const ExpenseDiary = dynamic(() => import('@/components/stayease/owner/expense-d
 const Announcements = dynamic(() => import('@/components/stayease/owner/announcements').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const NotificationCenter = dynamic(() => import('@/components/stayease/owner/notification-center').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const OpsSettings = dynamic(() => import('@/components/stayease/owner/ops-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+const WhatsAppSettings = dynamic(() => import('@/components/stayease/owner/whatsapp-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 // BizMeals Company OS — internal staff console (role STAFF gets it full-screen)
 const HQConsole = dynamic(() => import('@/components/stayease/hq/console').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -168,6 +169,8 @@ const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
     items: [
       { view: 'OWNER_ANNOUNCEMENTS', label: 'Announcements', icon: Megaphone },
       { view: 'OWNER_MESSAGES', label: 'Messages', icon: MessageCircle },
+      { view: 'OWNER_WHATSAPP', label: 'WhatsApp', icon: MessageCircle },
+      { view: 'OWNER_NOTIFICATIONS', label: 'Notifications', icon: Bell },
       { view: 'OWNER_EXPENSES', label: 'Expense Diary', icon: NotebookPen },
       { view: 'OWNER_PG_SETTINGS', label: 'PG Settings', icon: Settings2 },
       { view: 'OWNER_QR', label: 'QR Check-in', icon: QrCode },
@@ -216,6 +219,7 @@ const DEEPLINK_VIEWS = new Set([
   'OWNER_DASHBOARD', 'OWNER_PGS', 'OWNER_ROOMS', 'OWNER_TENANTS', 'OWNER_RENT',
   'OWNER_VENDORS', 'OWNER_WORKERS', 'OWNER_COMPLAINTS', 'OWNER_QR', 'OWNER_MESSAGES', 'OWNER_SUPPORT', 'OWNER_PROFILE',
   'OWNER_MENU', 'OWNER_INVENTORY', 'OWNER_EXPENSES', 'OWNER_ANNOUNCEMENTS', 'OWNER_PG_SETTINGS',
+  'OWNER_WHATSAPP',
   'OWNER_TENANT_DETAIL',
   'OWNER_NOTIFICATIONS',
   // Tenant QR scanner — reachable from the Home quick action AND shareable links
@@ -459,7 +463,7 @@ function MainContent() {
     if (currentView === 'CONTACT') return <ContactPage />;
     if (currentView === 'REFUND_POLICY') return <RefundPolicyPage />;
 
-    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_TENANT_DETAIL','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_MESSAGES','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
+    const PROTECTED = new Set(['BOOKING','MY_BOOKINGS','PAYMENTS','COMPLAINTS','NEARBY','PROFILE','QR_SCAN','OWNER_DASHBOARD','OWNER_PGS','OWNER_ROOMS','OWNER_TENANTS','OWNER_TENANT_DETAIL','OWNER_RENT','OWNER_VENDORS','OWNER_WORKERS','OWNER_COMPLAINTS','OWNER_QR','OWNER_MESSAGES','OWNER_SUPPORT','OWNER_PROFILE','OWNER_MENU','OWNER_INVENTORY','OWNER_EXPENSES','OWNER_ANNOUNCEMENTS','OWNER_PG_SETTINGS','OWNER_WHATSAPP','ADMIN_DASHBOARD','TENANT_HOME','TENANT_EXPLORE','TENANT_MY_STAY','TENANT_SUPPORT','TENANT_PROFILE','MY_STAY']);
 
     if (!isLoggedIn && PROTECTED.has(currentView)) {
       return (
@@ -496,6 +500,7 @@ function MainContent() {
         case 'OWNER_EXPENSES': return <ExpenseDiary />;
         case 'OWNER_ANNOUNCEMENTS': return <Announcements />;
         case 'OWNER_PG_SETTINGS': return <OpsSettings />;
+        case 'OWNER_WHATSAPP': return <WhatsAppSettings />;
         case 'PROFILE': return <ProfilePage />;
         // Owners can browse the public surfaces too (footer links, discovery)
         case 'LANDING': return <HeroSection />;

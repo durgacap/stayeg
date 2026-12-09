@@ -751,6 +751,7 @@ export default function TenantManagement() {
               otherUserId={selectedTenant.id}
               otherName={selectedTenant.name || 'Tenant'}
               otherSub={`${selectedTenant.pgName || ''}${selectedTenant.bedNumber != null ? ` · bed #${selectedTenant.bedNumber}` : ''}`}
+              otherPhone={selectedTenant.phone || null}
               className="h-[65vh] border-0 rounded-none"
             />
           )}

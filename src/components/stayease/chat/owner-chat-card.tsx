@@ -77,6 +77,7 @@ export default function OwnerChatCard({ currentUserId }: { currentUserId: string
             otherUserId={owner.id}
             otherName={owner.name}
             otherSub="Your PG Owner"
+            otherPhone={owner.phone}
             className="h-[320px] rounded-xl border border-border/60"
           />
         )}

@@ -786,6 +786,7 @@ export function TenantDetail() {
                   otherUserId={data.tenant.id}
                   otherName={data.tenant.name || 'Tenant'}
                   otherSub={data.pg?.name}
+                  otherPhone={data.tenant.phone || null}
                   className="h-[380px]"
                 />
               </div>

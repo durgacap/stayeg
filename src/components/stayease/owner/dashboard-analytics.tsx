@@ -77,6 +77,15 @@ interface QuickAction {
   run: () => void;
 }
 
+interface DashNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
+}
+
 /** Tiny sparkline-style accent for stat cards. Uses real data when provided. */
 function AccentBars({ points, className }: { points?: number[]; className?: string }) {
   const bars = (() => {
@@ -138,6 +147,18 @@ export default function OwnerDashboard() {
     enabled: ownerPgIds.length > 0,
   });
 
+  /* Owner notifications — recorded events (tenant joined, rent paid, approvals) */
+  const { data: notifData } = useQuery({
+    queryKey: ['owner-dash-notifications', ownerId],
+    queryFn: async () => {
+      const res = await authFetch('/api/notifications');
+      if (!res.ok) throw new Error('Failed to fetch notifications');
+      return res.json() as Promise<{ notifications: DashNotification[]; unread_count: number }>;
+    },
+    enabled: !!ownerId,
+    refetchInterval: 30000,
+  });
+
   const openComplaints = complaints?.filter(
     (c: { status: string }) => c.status === 'OPEN' || c.status === 'IN_PROGRESS'
   ).length || 0;
@@ -159,6 +180,24 @@ export default function OwnerDashboard() {
   const rentDue = analytics?.rentDue || [];
   const recentActivity = analytics?.recentActivity || [];
   const attentionCount = rentDue.length + openComplaints + pendingApprovals; // SLA-breached are a subset of open complaints — count them once
+
+  /* Notification strip — the owner must SEE what was recorded, not hunt for it */
+  const ownerNotifications = useMemo(() => (notifData?.notifications || []).slice(0, 3), [notifData]);
+  const unreadNotifications = notifData?.unread_count || 0;
+  const notifTimeLabel = (iso: string) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+    if (diffMin < 1) return 'just now';
+    if (diffMin < 60) return `${diffMin}m ago`;
+    if (diffMin < 1440) return `${Math.floor(diffMin / 60)}h ago`;
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  };
+  const notifTone = (type: string) =>
+    type === 'SUCCESS' ? 'border-emerald-200 bg-emerald-100 text-emerald-600'
+    : type === 'WARNING' ? 'border-amber-200 bg-amber-100 text-amber-600'
+    : type === 'ERROR' ? 'border-red-200 bg-red-100 text-red-600'
+    : 'border-sky-200 bg-sky-100 text-sky-600';
 
   /* Money Health — collection rate vs expected rent and dues aging. */
   const collectedThisMonth = analytics?.collectedThisMonth || 0;
@@ -484,6 +523,68 @@ export default function OwnerDashboard() {
               </Button>
               <p className="mt-3 text-xs text-muted-foreground">Free forever plan · 1 year free for founding owners</p>
             </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
+      {/* Notification strip — recorded events land here (always visible) */}
+      {!noPGs && (
+        <motion.div variants={sectionItem}>
+          <Card className="overflow-hidden border-border/60">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 sm:px-5 py-3.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="relative flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted">
+                  <BellRing className="size-4 text-brand-teal" aria-hidden="true" />
+                  {unreadNotifications > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center border-2 border-card">
+                      {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                    </span>
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">Notifications</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {unreadNotifications > 0 ? `${unreadNotifications} unread` : 'All caught up'}
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="shrink-0 text-xs"
+                onClick={() => setCurrentView('OWNER_NOTIFICATIONS')}
+              >
+                View all <ChevronRight className="size-3.5 ml-0.5" aria-hidden="true" />
+              </Button>
+            </div>
+            {ownerNotifications.length === 0 ? (
+              <div className="px-4 sm:px-5 py-4 text-xs text-muted-foreground">
+                No notifications yet. When tenants join via QR, pay rent or raise issues, everything shows up here.
+              </div>
+            ) : (
+              <div className="divide-y divide-border/70">
+                {ownerNotifications.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => setCurrentView('OWNER_NOTIFICATIONS')}
+                    className="group flex w-full items-start gap-3 px-4 sm:px-5 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-teal/40"
+                  >
+                    <span className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border ${notifTone(n.type)}`} aria-hidden="true">
+                      <BellRing className="size-3.5" />
+                    </span>
+                    <span className="flex-1 min-w-0">
+                      <span className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground truncate">{n.title}</span>
+                        {!n.is_read && <span className="size-1.5 rounded-full bg-red-500 shrink-0" aria-label="unread" />}
+                        <span className="text-[10px] text-muted-foreground shrink-0">{notifTimeLabel(n.created_at)}</span>
+                      </span>
+                      <span className="block text-xs text-muted-foreground line-clamp-2 mt-0.5">{n.message}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </Card>
         </motion.div>
       )}
