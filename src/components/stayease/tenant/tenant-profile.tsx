@@ -164,6 +164,12 @@ export default function TenantProfile() {
   const [myInterests, setMyInterests] = useState<MyInterestRow[] | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+
+  // ── Rate the App (real submission to /api/app-feedback) ──
+  const [rateOpen, setRateOpen] = useState(false);
+  const [rateStars, setRateStars] = useState(5);
+  const [rateText, setRateText] = useState('');
+  const [rateSubmitting, setRateSubmitting] = useState(false);
   const [notifications, setNotifications] = useState(true);
   const [emailUpdates, setEmailUpdates] = useState(true);
 
@@ -231,6 +237,49 @@ export default function TenantProfile() {
   const openInterestListing = (directoryId: string) => {
     setSelectedDirectoryId(directoryId);
     setCurrentView('PG_DIRECTORY_DETAIL');
+  };
+
+  // ── Rate the App: POST /api/app-feedback (real ledger row) ──
+  const submitRating = async () => {
+    setRateSubmitting(true);
+    try {
+      const res = await authFetch('/api/app-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'UX_DESIGN',
+          rating: rateStars,
+          message: rateText.trim() || `App rated ${rateStars}/5 from Profile`,
+        }),
+      });
+      if (!res.ok) throw new Error('Could not submit your rating');
+      setRateOpen(false);
+      setRateText('');
+      toast.success(`Thanks for rating StayEg ${rateStars}/5! Your feedback shapes the roadmap.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not submit your rating');
+    } finally {
+      setRateSubmitting(false);
+    }
+  };
+
+  // ── Share with Friends: native share with clipboard fallback ──
+  const shareApp = async () => {
+    const shareData = {
+      title: 'StayEg — Find Your PG Home',
+      text: 'I use StayEg to find and manage PG stays in Bangalore — free booking, zero brokerage, real 2,400+ PGs. Try it:',
+      url: typeof window !== 'undefined' ? window.location.origin : 'https://stayeg.in',
+    };
+    try {
+      if (typeof navigator !== 'undefined' && 'share' in navigator) {
+        await navigator.share(shareData);
+        return;
+      }
+      await navigator.clipboard.writeText(`${shareData.text} ${shareData.url}`);
+      toast.success('Invite link copied — share it with your friends!');
+    } catch {
+      toast.info('Sharing cancelled');
+    }
   };
 
   const user = currentUser;
@@ -873,18 +922,18 @@ export default function TenantProfile() {
             <h3 className="text-sm font-bold text-foreground mb-1">More</h3>
             <Separator className="mb-1" />
             {[
-              { icon: PlayCircle, label: 'Animated User Guide', view: 'TENANT_GUIDE' as AppView },
-              { icon: MessageSquareHeart, label: 'Feedback & Suggestions', view: 'FEEDBACK' as AppView },
-              { icon: BarChart3, label: "What's Next — Feature Polls", view: 'POLLS' as AppView },
-              { icon: HelpCircle, label: 'Help & FAQ', view: 'TENANT_SUPPORT' as AppView },
-              { icon: Star, label: 'Rate the App', view: null },
-              { icon: Share2, label: 'Share with Friends', view: null },
-              { icon: FileText, label: 'Terms of Service', view: 'TERMS' as AppView },
-              { icon: Lock, label: 'Privacy Policy', view: 'PRIVACY' as AppView },
+              { icon: PlayCircle, label: 'Animated User Guide', view: 'TENANT_GUIDE' as AppView, onClick: undefined },
+              { icon: MessageSquareHeart, label: 'Feedback & Suggestions', view: 'FEEDBACK' as AppView, onClick: undefined },
+              { icon: BarChart3, label: "What's Next — Feature Polls", view: 'POLLS' as AppView, onClick: undefined },
+              { icon: HelpCircle, label: 'Help & FAQ', view: 'TENANT_SUPPORT' as AppView, onClick: undefined },
+              { icon: Star, label: 'Rate the App', view: null, onClick: () => setRateOpen(true) },
+              { icon: Share2, label: 'Share with Friends', view: null, onClick: () => void shareApp() },
+              { icon: FileText, label: 'Terms of Service', view: 'TERMS' as AppView, onClick: undefined },
+              { icon: Lock, label: 'Privacy Policy', view: 'PRIVACY' as AppView, onClick: undefined },
             ].map((item) => (
               <button
                 key={item.label}
-                onClick={() => item.view && setCurrentView(item.view)}
+                onClick={() => { if (item.onClick) item.onClick(); else if (item.view) setCurrentView(item.view); }}
                 className="w-full flex items-center gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
@@ -1183,6 +1232,55 @@ export default function TenantProfile() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ---- Rate the App dialog (submits to /api/app-feedback) ---- */}
+      <Dialog open={rateOpen} onOpenChange={setRateOpen}>
+        <DialogContent className="max-w-[90vw] sm:max-w-sm rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base flex items-center gap-2">
+              <Star className="size-4 text-amber-500 fill-amber-500" /> Rate StayEg
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Your rating goes straight to the product team — it decides what we build next.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 mt-1">
+            <div className="flex items-center justify-center gap-2" role="radiogroup" aria-label="Rating">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  role="radio"
+                  aria-checked={rateStars === n}
+                  aria-label={`${n} star${n === 1 ? '' : 's'}`}
+                  onClick={() => setRateStars(n)}
+                  className="p-1 transition-transform hover:scale-110 active:scale-95"
+                >
+                  <Star
+                    className={`size-8 ${n <= rateStars ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground/40'}`}
+                  />
+                </button>
+              ))}
+            </div>
+            <p className="text-center text-xs font-medium text-muted-foreground">
+              {rateStars === 5 ? 'Love it! Tell us what works best' : rateStars >= 3 ? 'Good — what can we improve?' : 'Sorry! Tell us what went wrong'}
+            </p>
+            <Textarea
+              value={rateText}
+              onChange={(e) => setRateText(e.target.value.slice(0, 500))}
+              placeholder="Optional — share details about your experience"
+              className="min-h-[72px] text-sm rounded-xl"
+              aria-label="Your feedback"
+            />
+            <Button
+              className="w-full h-10 rounded-xl bg-gradient-to-r from-brand-deep to-brand-teal text-white text-sm font-medium"
+              onClick={submitRating}
+              disabled={rateSubmitting}
+            >
+              {rateSubmitting ? <Loader2 className="size-4 animate-spin" /> : `Submit ${rateStars}-star rating`}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   ChevronDown, ChevronUp, ShieldCheck, Star, FileText, Search,
   UtensilsCrossed, Shirt, Wifi, Snowflake, Zap, BookOpen,
   Sparkles, Eye, KeyRound, DoorOpen, Bell, Users, Heart, XCircle, PartyPopper,
+  MessageCircle, Images, Headphones,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -95,7 +96,7 @@ const HOUSE_RULES = [
 // Component
 // ---------------------------------------------------------------------------
 export default function TenantMyStay() {
-  const { currentUser, setCurrentView } = useAppStore();
+  const { currentUser, setCurrentView, setSelectedDirectoryId } = useAppStore();
   const [loading, setLoading] = useState(true);
   const [bookings, setBookings] = useState<StayBooking[]>([]);
   const [payments, setPayments] = useState<StayPayment[]>([]);
@@ -113,6 +114,18 @@ export default function TenantMyStay() {
   const [menuEntries, setMenuEntries] = useState<MenuEntry[]>([]);
   const [residentOps, setResidentOps] = useState<ResidentOps | null>(null);
   const [showWifi, setShowWifi] = useState(false);
+
+  // ── PG profile + owner contact (via /api/chat?mode=my-owner) ──
+  const [ownerInfo, setOwnerInfo] = useState<{ id: string; name: string; phone: string | null; avatar: string | null } | null>(null);
+  const [showFullPayments, setShowFullPayments] = useState(false);
+
+  // Open the full PG profile (photos, facilities, food, reviews, map) — the
+  // booking's pg_id always resolves through /api/pg-directory/[id].
+  const openPgProfile = useCallback((pgId?: string | null) => {
+    if (!pgId) return;
+    setSelectedDirectoryId(pgId);
+    setCurrentView('PG_DIRECTORY_DETAIL');
+  }, [setSelectedDirectoryId, setCurrentView]);
 
   // Load the tenant's bookings (all statuses) + payments for the current stay
   const load = useCallback(async () => {
@@ -136,22 +149,45 @@ export default function TenantMyStay() {
       }
 
       // Resident extras (menu + property info) — non-fatal if unavailable
-      if (active && ['ACTIVE', 'CONFIRMED'].includes(active.status)) {
+      if (active) {
+        // Resolve the PG owner for the contact card (name + phone). The chat
+        // API resolves owners for PENDING bookings too — a tenant waiting for
+        // confirmation still needs to reach the PG. Unclaimed directory PGs
+        // resolve to the StayEg platform actor.
         try {
-          const mres = await authFetch('/api/owner/menu?tenantView=1');
-          if (mres.ok) {
-            const mdata = await mres.json();
-            setMenuEntries(Array.isArray(mdata?.entries) ? mdata.entries : []);
+          const own = await authFetch('/api/chat?mode=my-owner');
+          if (own.ok) {
+            const oj = await own.json().catch(() => null);
+            if (oj?.success && oj?.data) {
+              setOwnerInfo({ id: String(oj.data.id), name: String(oj.data.name || 'PG Owner'), phone: oj.data.phone || null, avatar: oj.data.avatar || null });
+            } else {
+              setOwnerInfo(null);
+            }
           }
-          const ores = await authFetch('/api/owner/ops-settings?tenantView=1');
-          if (ores.ok) {
-            const odata = await ores.json();
-            setResidentOps(odata?.settings || null);
-          }
-        } catch { /* extras are optional */ }
+        } catch { setOwnerInfo(null); }
+
+        // Menu + WiFi/rules are resident-only extras (ACTIVE/CONFIRMED)
+        if (['ACTIVE', 'CONFIRMED'].includes(active.status)) {
+          try {
+            const mres = await authFetch('/api/owner/menu?tenantView=1');
+            if (mres.ok) {
+              const mdata = await mres.json();
+              setMenuEntries(Array.isArray(mdata?.entries) ? mdata.entries : []);
+            }
+            const ores = await authFetch('/api/owner/ops-settings?tenantView=1');
+            if (ores.ok) {
+              const odata = await ores.json();
+              setResidentOps(odata?.settings || null);
+            }
+          } catch { /* extras are optional */ }
+        } else {
+          setMenuEntries([]);
+          setResidentOps(null);
+        }
       } else {
         setMenuEntries([]);
         setResidentOps(null);
+        setOwnerInfo(null);
       }
     } catch {
       setBookings([]);
@@ -177,7 +213,7 @@ export default function TenantMyStay() {
   );
 
   const pendingPayments = payments.filter((p) => p.status === 'PENDING' && p.type === 'RENT');
-  const completedPayments = payments.filter((p) => p.status === 'COMPLETED' && p.type === 'RENT').slice(-3);
+  const completedPayments = payments.filter((p) => p.status === 'COMPLETED' && p.type === 'RENT');
   const nextDue = pendingPayments[0];
 
   // Cancel a FREE booking (allowed while pending/confirmed)
@@ -339,6 +375,16 @@ export default function TenantMyStay() {
                 </div>
               </div>
 
+              {/* Tap anywhere on the card (or the CTA below) to open the full
+                  PG profile — photos, facilities, food, reviews, location. */}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label={`View full profile of ${currentBooking.pg?.name || 'your PG'}`}
+                onClick={() => openPgProfile(currentBooking.pg_id)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPgProfile(currentBooking.pg_id); }}
+                className="cursor-pointer"
+              >
               <CardContent className="p-4 space-y-3">
                 {/* Room & Bed info */}
                 <div className="grid grid-cols-2 gap-3">
@@ -384,6 +430,85 @@ export default function TenantMyStay() {
                   >
                     Plans changed? Cancel this booking (free, one tap)
                   </button>
+                )}
+                </CardContent>
+              </div>
+              <div className="px-4 pb-4 -mt-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openPgProfile(currentBooking.pg_id)}
+                  className="w-full h-9 rounded-xl text-brand-teal border-brand-teal/30 hover:bg-brand-teal/5 text-xs font-medium"
+                >
+                  <Images className="size-3.5 mr-1.5" /> View PG profile, photos &amp; reviews
+                  <ChevronRight className="size-3.5 ml-1" />
+                </Button>
+              </div>
+            </Card>
+          </motion.div>
+
+          {/* ---- Your PG Owner / Contact ---- */}
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.12 }}
+          >
+            <Card className="border-border/50 shadow-sm">
+              <CardContent className="p-4">
+                <h3 className="text-sm font-bold text-foreground mb-2.5 flex items-center gap-1.5">
+                  <Headphones className="size-4 text-brand-teal" /> Your PG Contact
+                </h3>
+                {ownerInfo ? (
+                  <div className="flex items-center gap-3">
+                    <div className="size-10 rounded-full bg-brand-teal/10 flex items-center justify-center shrink-0 font-bold text-brand-teal">
+                      {ownerInfo.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-foreground truncate">
+                        {ownerInfo.id === 'admin-1' || /^admin/i.test(ownerInfo.name)
+                          ? 'StayEg Platform Team'
+                          : ownerInfo.name}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {ownerInfo.id === 'admin-1' || /^admin/i.test(ownerInfo.name)
+                          ? 'StayEg-managed PG — we coordinate with the owner for you'
+                          : 'PG Owner / Manager'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {ownerInfo.phone && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 rounded-lg text-xs text-brand-teal border-brand-teal/30 hover:bg-brand-teal/5 px-2.5"
+                          onClick={() => { window.location.href = `tel:${ownerInfo.phone}`; }}
+                        >
+                          <Phone className="size-3.5 mr-1" /> Call
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        className="h-8 rounded-lg text-xs bg-gradient-to-r from-brand-deep to-brand-teal text-white px-2.5"
+                        onClick={() => setCurrentView('TENANT_SUPPORT')}
+                      >
+                        <MessageCircle className="size-3.5 mr-1" /> Chat
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Owner contact unlocks once your booking is confirmed.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 shrink-0 rounded-lg text-xs text-brand-teal border-brand-teal/30 hover:bg-brand-teal/5"
+                      onClick={() => setCurrentView('TENANT_SUPPORT')}
+                    >
+                      <MessageCircle className="size-3.5 mr-1" /> Support
+                    </Button>
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -456,21 +581,46 @@ export default function TenantMyStay() {
                   </div>
                 )}
 
-                {/* Recent payments */}
+                {/* Payment history — full, expandable (was capped at 3) */}
                 {completedPayments.length > 0 && (
-                  <div className="mt-3 space-y-1.5">
-                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Recent Payments</p>
-                    {completedPayments.map((p) => (
-                      <div key={p.id} className="flex items-center justify-between py-1.5">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="size-3 text-green-500" />
-                          <span className="text-xs text-foreground">
-                            {p.paid_date ? format(parseISO(p.paid_date), 'dd MMM') : '—'}
-                          </span>
+                  <div className="mt-3">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        Payment History ({completedPayments.length})
+                      </p>
+                      {completedPayments.length > 3 && (
+                        <button
+                          onClick={() => setShowFullPayments((v) => !v)}
+                          className="text-[10px] font-semibold text-brand-teal hover:underline"
+                        >
+                          {showFullPayments ? 'Show less' : `Show all ${completedPayments.length}`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      {(showFullPayments ? completedPayments : completedPayments.slice(0, 3)).map((p) => (
+                        <div key={p.id} className="flex items-center justify-between py-1.5 border-b border-border/30 last:border-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <CheckCircle2 className="size-3 text-green-500 shrink-0" />
+                            <span className="text-xs text-foreground shrink-0">
+                              {p.paid_date ? format(parseISO(p.paid_date), 'dd MMM yyyy') : '—'}
+                            </span>
+                            {p.method && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground shrink-0">
+                                {p.method === 'UPI' ? 'UPI' : p.method === 'CASH' ? 'Cash' : p.method === 'BANK_TRANSFER' ? 'Bank' : 'Card'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-medium text-foreground shrink-0">₹{p.amount.toLocaleString('en-IN')}</span>
                         </div>
-                        <span className="text-xs font-medium text-foreground">₹{p.amount.toLocaleString('en-IN')}</span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-border/40">
+                      <span className="text-[10px] text-muted-foreground">Total paid to date</span>
+                      <span className="text-xs font-bold text-foreground">
+                        ₹{completedPayments.reduce((s, p) => s + (p.amount || 0), 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -586,17 +736,22 @@ export default function TenantMyStay() {
                 {pastBookings.slice(0, 6).map((b) => {
                   const meta = STATUS_META[b.status] || STATUS_META.COMPLETED;
                   return (
-                    <div key={b.id} className="flex items-center justify-between gap-2 py-2 border-b border-border/40 last:border-0">
+                    <button
+                      key={b.id}
+                      onClick={() => openPgProfile(b.pg_id)}
+                      className="w-full flex items-center justify-between gap-2 py-2 border-b border-border/40 last:border-0 text-left hover:bg-muted/30 rounded-lg px-1 -mx-1 transition-colors"
+                      aria-label={`View PG profile of ${b.pg?.name || 'past stay'}`}
+                    >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-foreground truncate">{b.pg?.name || 'PG'}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          Move-in: {b.check_in_date ? format(parseISO(b.check_in_date), 'dd MMM yyyy') : '—'}
+                          Move-in: {b.check_in_date ? format(parseISO(b.check_in_date), 'dd MMM yyyy') : '—'} · tap to view PG
                         </p>
                       </div>
                       <Badge className={`${meta.badgeClass} text-[9px] px-1.5 py-0 border-0 shrink-0`} variant="secondary">
                         {meta.label}
                       </Badge>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -663,13 +818,16 @@ export default function TenantMyStay() {
             <h3 className="text-sm font-bold text-foreground mb-3">Quick Actions</h3>
             <div className="grid grid-cols-3 gap-2.5">
               {[
+                { label: 'My PG Profile', icon: Images, action: () => openPgProfile(currentBooking?.pg_id), color: 'text-brand-teal bg-brand-teal-light' },
+                { label: 'Chat Owner', icon: MessageCircle, view: 'TENANT_SUPPORT' as AppView, color: 'text-violet-600 bg-violet-50' },
                 { label: 'Raise Issue', icon: AlertTriangle, view: 'TENANT_SUPPORT' as AppView, color: 'text-amber-600 bg-amber-50' },
                 { label: 'Emergency', icon: Phone, view: 'TENANT_SUPPORT' as AppView, color: 'text-red-600 bg-red-50' },
-                { label: 'Explore PGs', icon: Search, view: 'TENANT_EXPLORE' as AppView, color: 'text-brand-teal bg-brand-teal-light' },
+                { label: 'Explore PGs', icon: Search, view: 'TENANT_EXPLORE' as AppView, color: 'text-emerald-600 bg-emerald-50' },
+                { label: 'Pay Rent', icon: CreditCard, action: () => openPayDialog(bedPrice), color: 'text-amber-600 bg-amber-50' },
               ].map((action) => (
                 <button
                   key={action.label}
-                  onClick={() => setCurrentView(action.view)}
+                  onClick={() => ('action' in action && action.action ? action.action() : action.view && setCurrentView(action.view))}
                   className="flex flex-col items-center gap-1.5 py-3 rounded-xl hover:bg-muted/30 transition-colors"
                 >
                   <div className={`size-9 rounded-lg ${action.color} flex items-center justify-center`}>

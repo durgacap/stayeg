@@ -8,7 +8,7 @@ import {
   User, Menu, Building2, LayoutDashboard, BedDouble,
   Users, Wallet, Wrench, HardHat, AlertTriangle, LogIn, LogOut,
   UsersRound, ChevronRight, ChevronDown, IndianRupee, QrCode, UserCog,
-  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2, MessageCircle, Bell,
+  UtensilsCrossed, Package, Megaphone, NotebookPen, Settings2, MessageCircle, Bell, MapPin,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -180,6 +180,18 @@ const OWNER_MORE_GROUPS: { title: string; items: OwnerNavItem[] }[] = [
   },
 ];
 const OWNER_MORE_ALL: OwnerNavItem[] = OWNER_MORE_GROUPS.flatMap((g) => g.items);
+
+/**
+ * Tenant "Discover" destinations — surfaces that exist and render for
+ * logged-in tenants but have no bottom-nav slot. Exposed in the sheet menu
+ * so they never become orphaned after login.
+ */
+const TENANT_DISCOVER_NAV: OwnerNavItem[] = [
+  { view: 'COMMUNITY', label: 'Community', icon: UsersRound },
+  { view: 'BLOG_LIST', label: 'Blog & Guides', icon: BookOpen },
+  { view: 'NEARBY', label: 'Nearby Services', icon: MapPin },
+  { view: 'PRICING', label: 'Pricing', icon: IndianRupee },
+];
 const OWNER_MOBILE_NAV = [
   { view: 'OWNER_DASHBOARD' as const, label: 'Dashboard', icon: LayoutDashboard },
   { view: 'OWNER_PGS' as const, label: 'PGs', icon: Building2 },
@@ -395,11 +407,27 @@ function TopHeader() {
                     ))}
                   </>
                 ) : (
-                  navItems.map((item) => (
-                    <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
-                      <item.icon className="size-5" />{item.label}
-                    </button>
-                  ))
+                  <>
+                    {navItems.map((item) => (
+                      <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+                        <item.icon className="size-5" />{item.label}
+                      </button>
+                    ))}
+                    {/* Logged-in tenants: keep the broader StayEg surfaces
+                        reachable. Without these the Community feed, blog and
+                        nearby-services views become orphaned after login. */}
+                    {isLoggedIn && (
+                      <>
+                        <Separator className="my-2" />
+                        <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">Discover</div>
+                        {TENANT_DISCOVER_NAV.map((item) => (
+                          <button key={item.view} onClick={() => { setCurrentView(item.view); setMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${currentView === item.view ? 'bg-brand-teal/10 text-brand-teal' : 'text-muted-foreground hover:bg-muted'}`}>
+                            <item.icon className="size-5" />{item.label}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </>
                 )}
                 {isLoggedIn && (<><Separator className="my-2" /><button onClick={() => { logout(); setMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-destructive hover:bg-destructive/10"><LogOut className="size-5" />Logout</button></>)}
                 <Separator className="my-2" />

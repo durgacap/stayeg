@@ -9,7 +9,7 @@ import {
   ChevronRight, IndianRupee, Clock, Building2, Star, MapPin,
   ArrowRight, Home, Bell, HelpCircle,
   ShieldCheck, BedDouble,
-  BarChart3, IdCard, ScanLine,
+  BarChart3, IdCard, ScanLine, UsersRound,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -132,6 +132,7 @@ export default function TenantHome() {
     { label: 'Scan PG QR', icon: ScanLine, view: 'QR_SCAN' as AppView, color: 'bg-amber-100 text-amber-700' },
     { label: 'Search PGs', icon: Search, view: 'TENANT_EXPLORE' as AppView, color: 'bg-brand-teal/10 text-brand-teal' },
     { label: 'My Bookings', icon: Home, view: 'TENANT_MY_STAY' as AppView, color: 'bg-green-100 text-green-700' },
+    { label: 'Community', icon: UsersRound, view: 'COMMUNITY' as AppView, color: 'bg-sky-100 text-sky-700' },
     { label: "What's Next", icon: BarChart3, view: 'POLLS' as AppView, color: 'bg-violet-100 text-violet-700' },
     { label: 'Suggest', icon: MessageSquare, view: 'FEEDBACK' as AppView, color: 'bg-rose-100 text-rose-700' },
   ];
@@ -208,7 +209,7 @@ export default function TenantHome() {
         variants={staggerContainer}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-4 gap-2.5"
+        className="grid grid-cols-3 md:grid-cols-6 gap-2.5"
       >
         {quickActions.map((action) => (
           <motion.button
