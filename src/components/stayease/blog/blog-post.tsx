@@ -252,6 +252,25 @@ export default function BlogPostPage() {
             <h3 className="text-lg font-semibold tracking-tight pt-1">{b.text}</h3>
           </Reveal>
         );
+      case 'image':
+        return (
+          <Reveal key={i}>
+            <figure className="my-6 rounded-2xl overflow-hidden border border-border/60 bg-card">
+              <img
+                src={b.src}
+                alt={b.alt}
+                loading="lazy"
+                className="w-full aspect-[16/9] object-cover"
+              />
+              {(b.caption || b.credit) && (
+                <figcaption className="px-4 py-2.5 text-xs text-muted-foreground flex items-center justify-between gap-3">
+                  <span>{b.caption}</span>
+                  {b.credit && <span className="shrink-0 opacity-70">{b.credit}</span>}
+                </figcaption>
+              )}
+            </figure>
+          </Reveal>
+        );
       case 'list':
         return (
           <Reveal key={i}>

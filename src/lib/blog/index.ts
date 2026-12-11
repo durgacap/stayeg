@@ -35,8 +35,28 @@ import { ownerVoicesRentChase } from './posts/owner-voices-rent-chase';
 import { ownerVoicesVendorsSoftware } from './posts/owner-voices-vendors-software';
 import { tenantVoicesBookingNightmare } from './posts/tenant-voices-booking-nightmare';
 import { tenantVoicesMaintenanceCommunity } from './posts/tenant-voices-maintenance-community';
+import { karnatakaRentAct2025DepositTruth } from './posts/karnataka-rent-act-2025-deposit-truth';
+import { bangalorePgRentReport2026 } from './posts/bangalore-pg-rent-report-2026';
+import { pgScamStoriesBangalore2026 } from './posts/pg-scam-stories-bangalore-2026';
+import { zeroDepositPgLivingBangalore } from './posts/zero-deposit-pg-living-bangalore';
+import { womenSafePgBangalore2026 } from './posts/women-safe-pg-bangalore-2026';
+import { aiIsRunningBangalorePgs2026 } from './posts/ai-is-running-bangalore-pgs-2026';
+import { bangalorePgNeighborhoodShowdown2026 } from './posts/bangalore-pg-neighborhood-showdown-2026';
+import { rentPaymentsCreditScoreIndia } from './posts/rent-payments-credit-score-india';
+import { colivingMarketBoom2031 } from './posts/coliving-market-boom-2031';
+import { pgOwnerComplianceSurvivalGuide2026 } from './posts/pg-owner-compliance-survival-guide-2026';
 
 export const ALL_POSTS: BlogPostData[] = [
+  karnatakaRentAct2025DepositTruth,
+  bangalorePgRentReport2026,
+  pgScamStoriesBangalore2026,
+  zeroDepositPgLivingBangalore,
+  womenSafePgBangalore2026,
+  aiIsRunningBangalorePgs2026,
+  bangalorePgNeighborhoodShowdown2026,
+  rentPaymentsCreditScoreIndia,
+  colivingMarketBoom2031,
+  pgOwnerComplianceSurvivalGuide2026,
   founderLetterWhyStayegExists,
   ownerVoicesAgencyTrap,
   ownerVoicesRentChase,

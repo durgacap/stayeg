@@ -12,6 +12,7 @@ export type BlogBlock =
   | { kind: 'lead'; text: string }
   | { kind: 'h2'; text: string }
   | { kind: 'h3'; text: string }
+  | { kind: 'image'; src: string; alt: string; caption?: string; credit?: string }
   | { kind: 'list'; title?: string; items: string[]; ordered?: boolean }
   | { kind: 'quote'; text: string; attribution?: string }
   | { kind: 'callout'; variant: 'tip' | 'info' | 'warning' | 'success'; title: string; text: string }
