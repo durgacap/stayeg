@@ -45,8 +45,28 @@ import { bangalorePgNeighborhoodShowdown2026 } from './posts/bangalore-pg-neighb
 import { rentPaymentsCreditScoreIndia } from './posts/rent-payments-credit-score-india';
 import { colivingMarketBoom2031 } from './posts/coliving-market-boom-2031';
 import { pgOwnerComplianceSurvivalGuide2026 } from './posts/pg-owner-compliance-survival-guide-2026';
+import { stayBookingAppBangaloreStayeg } from './posts/stay-booking-app-bangalore-stayeg';
+import { bangaloreNotForBeginnersPgCheatCode } from './posts/bangalore-not-for-beginners-pg-cheat-code';
+import { pgNearTechParksBangalore2026 } from './posts/pg-near-tech-parks-bangalore-2026';
+import { couplesPgBangaloreHonestGuide2026 } from './posts/couples-pg-bangalore-honest-guide-2026';
+import { pgFoodGuideBangalore2026 } from './posts/pg-food-guide-bangalore-2026';
+import { shortTermStayBangalore2026 } from './posts/short-term-stay-bangalore-2026';
+import { pgBudgetRealityCheckBangalore2026 } from './posts/pg-budget-reality-check-bangalore-2026';
+import { bestWayFindPgBangaloreComparison2026 } from './posts/best-way-find-pg-bangalore-comparison-2026';
+import { tenantEscalationPlaybookBangalore2026 } from './posts/tenant-escalation-playbook-bangalore-2026';
+import { januaryPgMovingSeasonBangalore2026 } from './posts/january-pg-moving-season-bangalore-2026';
 
 export const ALL_POSTS: BlogPostData[] = [
+  bestWayFindPgBangaloreComparison2026,
+  tenantEscalationPlaybookBangalore2026,
+  januaryPgMovingSeasonBangalore2026,
+  pgNearTechParksBangalore2026,
+  couplesPgBangaloreHonestGuide2026,
+  pgFoodGuideBangalore2026,
+  shortTermStayBangalore2026,
+  pgBudgetRealityCheckBangalore2026,
+  stayBookingAppBangaloreStayeg,
+  bangaloreNotForBeginnersPgCheatCode,
   karnatakaRentAct2025DepositTruth,
   bangalorePgRentReport2026,
   pgScamStoriesBangalore2026,
