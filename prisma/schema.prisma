@@ -239,3 +239,24 @@ model OwnerProfile {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 }
+
+// ────────────────────────────────────────────────────────────
+// AI Agent Team — shared task board managed by the PM agent
+// (Captain Aarya) and the founder. Local SQLite; operational
+// internal-tool data, intentionally kept out of Supabase.
+// ────────────────────────────────────────────────────────────
+model AiTeamTask {
+  id        String   @id @default(cuid())
+  title     String
+  details   String   @default("")
+  assignee  String   @default("captain") // agent id, e.g. "captain", "backend"
+  priority  String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status    String   @default("TODO") // TODO, IN_PROGRESS, BLOCKED, DONE
+  dueDate   String? // ISO date string
+  createdBy String   @default("founder") // "founder" | agent id
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([assignee])
+}

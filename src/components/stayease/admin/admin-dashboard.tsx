@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import dynamic from 'next/dynamic';
 import {
   Shield, Check, X, AlertTriangle, Building2, Users, BarChart3, Search,
-  Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck, FileCheck,
+  Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck, FileCheck, Bot,
 } from 'lucide-react';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
@@ -35,10 +35,18 @@ const HQConsole = dynamic(() => import('@/components/stayease/hq/console'), {
   ),
 });
 
+// AI Agent Team HQ — 12 always-on AI teammates (lazy chunk)
+const AgentTeamHub = dynamic(() => import('@/components/stayease/ai-team/agent-team-hub'), {
+  ssr: false,
+  loading: () => (
+    <div className="py-16 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
+  ),
+});
+
 export default function AdminDashboard() {
   const { showToast } = useAppStore();
   const queryClient = useQueryClient();
-  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval' | 'claims' | 'hq'>('overview');
+  const [activeSection, setActiveSection] = useState<'overview' | 'owner-approval' | 'claims' | 'hq' | 'ai-team'>('overview');
   const [filterStatus, setFilterStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [detailPG, setDetailPG] = useState<any>(null);
@@ -131,6 +139,7 @@ export default function AdminDashboard() {
           { key: 'claims' as const, label: 'PG Claims', icon: FileCheck },
           { key: 'owner-approval' as const, label: 'Owner Approvals', icon: UserCheck },
           { key: 'hq' as const, label: 'Company HQ', icon: Building2 },
+          { key: 'ai-team' as const, label: 'AI Team', icon: Bot },
         ]).map((tab) => (
           <button
             key={tab.key}
@@ -156,6 +165,9 @@ export default function AdminDashboard() {
 
       {/* BizMeals Company OS — CRM/HR/projects/marketing/payroll/accounts */}
       {activeSection === 'hq' && <HQConsole />}
+
+      {/* AI Agent Team — 12 always-on expert agents (chat, tasks, telegram, free tools) */}
+      {activeSection === 'ai-team' && <AgentTeamHub />}
 
       {/* PG Verification Section */}
       {activeSection === 'overview' && (

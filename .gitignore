@@ -77,3 +77,5 @@ scripts/env-local.env
 tool-results/
 
 scripts/env-self.env
+mini-services/telegram-agent-bridge/config.json
+mini-services/telegram-agent-bridge/bridge.log
