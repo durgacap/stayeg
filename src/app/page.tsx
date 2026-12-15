@@ -199,7 +199,10 @@ const OWNER_MOBILE_NAV = [
   { view: 'OWNER_COMPLAINTS' as const, label: 'Alerts', icon: AlertTriangle },
 ];
 
-const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD']);
+// ADMIN_DASHBOARD renders its own complete Company OS shell (brand block,
+// command bar, notifications, account menu) — the public marketing header on
+// top of it was a confusing duplicate with a second Login/Logout row.
+const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'ADMIN_DASHBOARD']);
 
 /**
  * Deep-link intent captured ONCE at module load — BEFORE the bootstrap effect
@@ -797,12 +800,20 @@ export default function StayeGApp() {
 
   // Pre-hydration gate: server and first client render produce the SAME shell
   // (store rehydrates only after mount), guaranteeing zero hydration mismatch.
+  // Branded splash — a bare blue square read as "broken page", so this now
+  // looks intentional: logo + wordmark + spinner.
   if (!hydrated) {
     return (
-      <div className="min-h-[100dvh] flex items-center justify-center bg-background" aria-busy="true">
-        <div className="flex flex-col items-center gap-3">
-          <div className="size-12 rounded-2xl bg-gradient-to-br from-brand-deep to-brand-teal animate-pulse" />
-          <div className="h-3 w-28 rounded-full bg-muted animate-pulse" />
+      <div className="min-h-[100dvh] flex items-center justify-center bg-background" aria-busy="true" aria-label="StayEg is loading">
+        <div className="flex flex-col items-center gap-4">
+          <div className="size-14 rounded-2xl bg-gradient-to-br from-brand-deep to-brand-teal flex items-center justify-center shadow-lg shadow-brand-deep/20">
+            <Building2 className="size-7 text-white" />
+          </div>
+          <div className="text-center">
+            <p className="text-lg font-bold text-foreground">Stay<span className="text-brand-teal">Eg</span></p>
+            <p className="text-xs text-muted-foreground mt-0.5">Loading your workspace…</p>
+          </div>
+          <div className="size-5 rounded-full border-2 border-muted-foreground/20 border-t-brand-teal animate-spin" />
         </div>
       </div>
     );

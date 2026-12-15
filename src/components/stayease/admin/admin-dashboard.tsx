@@ -28,7 +28,7 @@ import {
   Eye, Loader2, Star, MapPin, BadgeCheck, UserCheck, FileCheck, Bot,
   LayoutDashboard, Activity, RefreshCw, LifeBuoy, TrendingUp,
   Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, Inbox,
-  Radio, Zap, Clock, ArrowUpRight, ArrowUpDown,
+  Radio, Zap, Clock, ArrowUpRight, ArrowUpDown, LogOut, ChevronDown,
 } from 'lucide-react';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
@@ -44,6 +44,10 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet';
@@ -67,6 +71,11 @@ const AgentTeamHub = dynamic(() => import('@/components/stayease/ai-team/agent-t
   loading: () => (
     <div className="py-16 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
   ),
+});
+
+// Notifications bell (live popover, shared with the main app header)
+const NotificationsPanel = dynamic(() => import('@/components/stayease/notifications-panel'), {
+  ssr: false,
 });
 
 // ────────────────────────────────────────────────────────────
@@ -375,7 +384,7 @@ function useClaimAction() {
 // ────────────────────────────────────────────────────────────
 
 export default function AdminDashboard() {
-  const { currentUser } = useAppStore();
+  const { currentUser, logout } = useAppStore();
   const queryClient = useQueryClient();
 
   const [section, setSection] = useState<SectionKey>('overview');
@@ -613,18 +622,26 @@ export default function AdminDashboard() {
               />
             </div>
 
-            {/* Live status */}
+            {/* Live status — reflects the Auto toggle so the switch has a
+                visible effect (live pulse vs. paused) */}
             <div className="ml-auto md:ml-0 flex items-center gap-2 sm:gap-3 shrink-0">
-              <div className="hidden sm:flex items-center gap-2 rounded-full border bg-card px-3 py-1.5" title="Platform snapshot">
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
-                  <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-                </span>
-                <span className="text-xs font-medium text-foreground">Live</span>
-                <span className="text-[10px] text-muted-foreground">updated {updatedAgo}</span>
+              <div
+                className={cn('hidden sm:flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 transition-colors', !autoRefresh && 'opacity-70')}
+                title={autoRefresh ? 'Live — refreshing every 20 seconds' : 'Auto-refresh paused — data updates only on refresh'}
+              >
+                {autoRefresh ? (
+                  <span className="relative flex size-2">
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
+                    <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+                  </span>
+                ) : (
+                  <Clock className="size-3 text-muted-foreground" />
+                )}
+                <span className="text-xs font-medium text-foreground">{autoRefresh ? 'Live' : 'Paused'}</span>
+                <span className="text-[10px] text-muted-foreground">{autoRefresh ? `updated ${updatedAgo}` : 'auto-off'}</span>
               </div>
 
-              <div className="hidden sm:flex items-center gap-1.5">
+              <div className="hidden sm:flex items-center gap-1.5" title={autoRefresh ? 'Auto-refresh is ON — click to pause' : 'Auto-refresh is OFF — click to resume live updates'}>
                 <Switch checked={autoRefresh} onCheckedChange={setAutoRefresh} aria-label="Toggle auto refresh" />
                 <span className="text-[11px] text-muted-foreground font-medium">Auto</span>
               </div>
@@ -633,15 +650,41 @@ export default function AdminDashboard() {
                 <RefreshCw className={cn('size-3.5', (isFetching || isLoading) && 'animate-spin')} />
               </Button>
 
-              <div className="flex items-center gap-2 pl-1 border-l">
-                <div className="size-8 rounded-full bg-gradient-to-br from-brand-deep to-brand-teal text-white flex items-center justify-center text-xs font-bold shrink-0">
-                  {(currentUser?.name || 'A').charAt(0).toUpperCase()}
-                </div>
-                <div className="hidden xl:block leading-tight">
-                  <p className="text-xs font-semibold text-foreground truncate max-w-28">{currentUser?.name || 'Admin'}</p>
-                  <p className="text-[10px] text-muted-foreground">Founder access</p>
-                </div>
-              </div>
+              {/* Notifications — same live bell as the main app */}
+              <NotificationsPanel />
+
+              {/* Account menu — the OS-level user control (logout lives here,
+                  NOT in a duplicated public header above the dashboard) */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    className="flex items-center gap-2 pl-1 pr-1 sm:pr-2 border-l cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-teal/40"
+                    aria-label="Account menu"
+                  >
+                    <div className="size-8 rounded-full bg-gradient-to-br from-brand-deep to-brand-teal text-white flex items-center justify-center text-xs font-bold shrink-0">
+                      {(currentUser?.name || 'A').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="hidden xl:block leading-tight text-left">
+                      <p className="text-xs font-semibold text-foreground truncate max-w-28">{currentUser?.name || 'Admin'}</p>
+                      <p className="text-[10px] text-muted-foreground">Founder access</p>
+                    </div>
+                    <ChevronDown className="hidden sm:block size-3.5 text-muted-foreground" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={8} className="w-56">
+                  <DropdownMenuLabel className="py-2">
+                    <p className="text-sm font-semibold text-foreground truncate">{currentUser?.name || 'Admin'}</p>
+                    <p className="text-xs text-muted-foreground truncate font-normal">{currentUser?.email || 'admin@stayease.in'}</p>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={logout}
+                    className="gap-2 text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/40"
+                  >
+                    <LogOut className="size-4" />Log out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </header>
