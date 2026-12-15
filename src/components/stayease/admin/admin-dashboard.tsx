@@ -84,6 +84,25 @@ const NotificationsPanel = dynamic(() => import('@/components/stayease/notificat
 
 type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team';
 
+const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team'];
+
+// The active section survives reloads: stored in sessionStorage AND mirrored
+// to ?tab= in the URL so a refresh, a deep link or a stray reload always
+// restores the module the founder was actually working in (never silently
+// jumps back to Mission Control).
+const SECTION_STORAGE_KEY = 'stayeg-admin-section';
+
+function readInitialSection(): SectionKey {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && SECTION_KEYS.includes(tab as SectionKey)) return tab as SectionKey;
+    const saved = sessionStorage.getItem(SECTION_STORAGE_KEY);
+    if (saved && SECTION_KEYS.includes(saved as SectionKey)) return saved as SectionKey;
+  } catch { /* storage unavailable — default is fine */ }
+  return 'overview';
+}
+
 interface PgRow {
   id: string;
   name: string;
@@ -387,7 +406,8 @@ export default function AdminDashboard() {
   const { currentUser, logout } = useAppStore();
   const queryClient = useQueryClient();
 
-  const [section, setSection] = useState<SectionKey>('overview');
+  // Restored from ?tab= (deep link) or sessionStorage — never silently resets
+  const [section, setSection] = useState<SectionKey>(readInitialSection);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -446,6 +466,18 @@ export default function AdminDashboard() {
   const navigate = (key: SectionKey) => {
     setSection(key);
     setMobileNav(false);
+    // Mirror the active module to sessionStorage + URL so reloads restore it
+    try {
+      sessionStorage.setItem(SECTION_STORAGE_KEY, key);
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'ADMIN_DASHBOARD');
+      url.searchParams.set('tab', key);
+      window.history.replaceState(
+        { ...(window.history.state || {}), stayegView: 'ADMIN_DASHBOARD' },
+        '',
+        `${url.pathname}?${url.searchParams.toString()}`
+      );
+    } catch { /* noop */ }
   };
 
   const openDetail = (pg: PgRow) => {
@@ -614,7 +646,7 @@ export default function AdminDashboard() {
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  if (section !== 'verification' && e.target.value) setSection('verification');
+                  if (section !== 'verification' && e.target.value) navigate('verification');
                 }}
                 placeholder="Search PGs..."
                 className="pl-8 h-9 bg-muted/50 border-transparent focus-visible:bg-background"
@@ -650,8 +682,9 @@ export default function AdminDashboard() {
                 <RefreshCw className={cn('size-3.5', (isFetching || isLoading) && 'animate-spin')} />
               </Button>
 
-              {/* Notifications — same live bell as the main app */}
-              <NotificationsPanel />
+              {/* Notifications — same live bell as the main app; clicks route
+                  inside the admin OS instead of switching app views */}
+              <NotificationsPanel onAdminNavigate={navigate} />
 
               {/* Account menu — the OS-level user control (logout lives here,
                   NOT in a duplicated public header above the dashboard) */}
@@ -671,11 +704,35 @@ export default function AdminDashboard() {
                     <ChevronDown className="hidden sm:block size-3.5 text-muted-foreground" />
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" sideOffset={8} className="w-56">
+                <DropdownMenuContent align="end" sideOffset={8} className="w-60">
                   <DropdownMenuLabel className="py-2">
-                    <p className="text-sm font-semibold text-foreground truncate">{currentUser?.name || 'Admin'}</p>
-                    <p className="text-xs text-muted-foreground truncate font-normal">{currentUser?.email || 'admin@stayease.in'}</p>
+                    <div className="flex items-center gap-2.5">
+                      <div className="size-9 rounded-full bg-gradient-to-br from-brand-deep to-brand-teal text-white flex items-center justify-center text-xs font-bold shrink-0">
+                        {(currentUser?.name || 'A').charAt(0).toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{currentUser?.name || 'Admin'}</p>
+                        <p className="text-[11px] text-muted-foreground truncate font-normal">{currentUser?.email || 'admin@stayease.in'}</p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="mt-2 border-brand-teal/40 text-brand-teal bg-brand-teal/5 text-[10px] font-medium">
+                      Founder access
+                    </Badge>
                   </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <p className="px-2 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Go to</p>
+                  <DropdownMenuItem onClick={() => navigate('overview')} className="gap-2">
+                    <LayoutDashboard className="size-4" />Mission Control
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('verification')} className="gap-2">
+                    <BadgeCheck className="size-4" />PG Verification
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('hq')} className="gap-2">
+                    <Building2 className="size-4" />Company HQ
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('ai-team')} className="gap-2">
+                    <Bot className="size-4" />AI Team
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={logout}

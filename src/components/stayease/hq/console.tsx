@@ -60,7 +60,7 @@ const SECTIONS: { key: SectionKey; label: string; icon: typeof LayoutDashboard; 
   { key: 'employees', label: 'HR Team', icon: ContactRound },
   { key: 'payroll', label: 'Payroll', icon: Wallet },
   { key: 'vendors', label: 'Vendors', icon: Truck },
-  { key: 'accounts', label: 'Accounts & Logins', icon: ShieldCheck, adminOnly: true },
+  { key: 'accounts', label: 'Staff Accounts', icon: ShieldCheck, adminOnly: true },
 ];
 
 const SECTION_TITLES: Record<SectionKey, { title: string; subtitle: string }> = {
@@ -76,7 +76,7 @@ const SECTION_TITLES: Record<SectionKey, { title: string; subtitle: string }> = 
   employees: { title: 'HR — Team', subtitle: 'Team directory' },
   payroll: { title: 'Payroll', subtitle: 'Monthly salary register' },
   vendors: { title: 'Vendors', subtitle: 'Who BizMeals buys from' },
-  accounts: { title: 'Accounts & Logins', subtitle: 'Create and manage staff logins' },
+  accounts: { title: 'Staff Accounts', subtitle: "Create and manage your team's login accounts" },
 };
 
 // ── API helpers ──────────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ export default function HQConsole() {
               <Building2 className="size-5 text-white" />
             </div>
             <div>
-              <h1 className="text-xl md:text-2xl font-bold text-foreground">BizMeals Company OS</h1>
+              <h2 className="text-xl md:text-2xl font-bold text-foreground">BizMeals Company OS</h2>
               <p className="text-xs md:text-sm text-muted-foreground">StayEg HQ — run the whole company from one place</p>
             </div>
           </div>
@@ -435,11 +435,11 @@ function Overview({ staffNames, onGoSection }: { staffNames: string[]; onGoSecti
           <CardContent className="p-5">
             <p className="font-semibold text-foreground">Welcome to your Company OS</p>
             <p className="text-sm text-muted-foreground mt-1">
-              Start simple: 1) read the Playbook once, 2) create your team logins under Accounts, 3) add your first leads in CRM. The dashboard will start showing what needs attention today.
+              Start simple: 1) read the Playbook once, 2) create your team accounts under Staff Accounts, 3) add your first leads in CRM. The dashboard will start showing what needs attention today.
             </p>
             <div className="flex flex-wrap gap-2 mt-3">
               <Button size="sm" variant="outline" onClick={() => onGoSection('playbook')}><BookOpen className="size-3.5 mr-1" /> Read Playbook</Button>
-              {staffNames.length === 0 && <Button size="sm" variant="outline" onClick={() => onGoSection('accounts')}><UserPlus className="size-3.5 mr-1" /> Create logins</Button>}
+              {staffNames.length === 0 && <Button size="sm" variant="outline" onClick={() => onGoSection('accounts')}><UserPlus className="size-3.5 mr-1" /> Create staff account</Button>}
               <Button size="sm" className="bg-gradient-to-r from-brand-deep to-brand-teal text-white" onClick={() => onGoSection('leads')}><TrendingUp className="size-3.5 mr-1" /> Add first lead</Button>
             </div>
           </CardContent>
@@ -836,7 +836,7 @@ function AccountsView({ showToast, isAdmin }: { showToast: (msg: string) => void
         <p className="text-sm text-muted-foreground">Every teammate gets their own login. STAFF see the Company OS; ADMIN also manage accounts.</p>
         {isAdmin && (
           <Button onClick={() => setCreateOpen(true)} className="shrink-0 bg-gradient-to-r from-brand-deep to-brand-teal text-white">
-            <UserPlus className="size-4 mr-1" /> Create login
+            <UserPlus className="size-4 mr-1" /> Create account
           </Button>
         )}
       </div>
@@ -898,7 +898,7 @@ function AccountsView({ showToast, isAdmin }: { showToast: (msg: string) => void
       {/* Create login dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-lg max-h-[88vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Create a staff login</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Create a staff account</DialogTitle></DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
             {([
               ['name', 'Full name', 'text', true],
@@ -943,7 +943,7 @@ function AccountsView({ showToast, isAdmin }: { showToast: (msg: string) => void
           <div className="flex gap-2 pt-1">
             <Button variant="outline" className="flex-1" onClick={() => setCreateOpen(false)}>Cancel</Button>
             <Button className="flex-1 bg-gradient-to-r from-brand-deep to-brand-teal text-white" disabled={!createFormFieldsFilled || saving} onClick={createAccount}>
-              {saving && <Loader2 className="size-4 mr-1 animate-spin" />} Create login
+              {saving && <Loader2 className="size-4 mr-1 animate-spin" />} Create account
             </Button>
           </div>
         </DialogContent>

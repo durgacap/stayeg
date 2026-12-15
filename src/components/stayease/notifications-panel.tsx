@@ -1,13 +1,18 @@
 'use client';
 
 /**
- * NotificationsPanel — the bell in the top header (owner + tenant).
+ * NotificationsPanel — the bell in the top header (owner + tenant + admin).
  *
  * v2: REAL notifications only. Every item comes from the server ledger
  * (`/api/notifications`, backed by activity_log USER_NOTIFICATION rows) —
  * the old hardcoded demo notifications (fake tenants, fake payments) are
  * gone. Clicking a notification marks it read AND navigates to the right
  * screen, so the bell is an action inbox, not a decoration.
+ *
+ * v3 (admin OS): pass `onAdminNavigate` when mounted inside the Admin
+ * Dashboard. Then clicks route to the matching ADMIN module instead of
+ * switching app views (which do nothing for ADMIN) and the "View all"
+ * footer (an owner/tenant-only screen) is hidden.
  */
 
 import { useState, useEffect, useCallback } from 'react';
@@ -105,7 +110,7 @@ function targetViewFor(kind: string, role: string): string | null {
   return null;
 }
 
-export default function NotificationsPanel() {
+export default function NotificationsPanel({ onAdminNavigate }: { onAdminNavigate?: (section: string) => void } = {}) {
   const { currentRole, isLoggedIn, setCurrentView } = useAppStore();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [open, setOpen] = useState(false);
@@ -180,6 +185,22 @@ export default function NotificationsPanel() {
       body: JSON.stringify({ id: n.id }),
     }).catch(() => null);
 
+    // Admin OS: route inside the admin dashboard to the module that can act
+    // on this notification (app views like OWNER_TENANTS do nothing for ADMIN).
+    if (onAdminNavigate) {
+      const kind = n.kind;
+      const target = kind.includes('claim') ? 'claims'
+        : (kind.includes('owner') || kind.includes('signup')) ? 'owner-approval'
+        : (kind.includes('ticket') || kind.includes('complaint') || kind.includes('support')) ? 'hq'
+        : (kind.includes('pg') || kind.includes('listing') || kind.includes('approval')) ? 'verification'
+        : null;
+      if (target) {
+        setOpen(false);
+        onAdminNavigate(target);
+      }
+      return;
+    }
+
     // Navigate to the screen where the user can ACT on this notification.
     const target = targetViewFor(n.kind, currentRole || '');
     if (target) {
@@ -190,6 +211,7 @@ export default function NotificationsPanel() {
 
   const openFullPanel = () => {
     setOpen(false);
+    if (onAdminNavigate) return; // no full notifications screen inside the admin OS
     setCurrentView(currentRole === 'OWNER' ? 'OWNER_NOTIFICATIONS' : 'NOTIFICATIONS');
   };
 
@@ -345,18 +367,22 @@ export default function NotificationsPanel() {
           )}
         </ScrollArea>
 
-        <Separator />
+        {!onAdminNavigate && (
+          <>
+            <Separator />
 
-        {/* Footer */}
-        <div className="px-4 py-2.5">
-          <Button
-            variant="ghost"
-            className="w-full text-sm text-brand-teal hover:text-brand-teal/80 hover:bg-brand-teal/10 h-8"
-            onClick={openFullPanel}
-          >
-            View all notifications
-          </Button>
-        </div>
+            {/* Footer */}
+            <div className="px-4 py-2.5">
+              <Button
+                variant="ghost"
+                className="w-full text-sm text-brand-teal hover:text-brand-teal/80 hover:bg-brand-teal/10 h-8"
+                onClick={openFullPanel}
+              >
+                View all notifications
+              </Button>
+            </div>
+          </>
+        )}
       </PopoverContent>
     </Popover>
   );

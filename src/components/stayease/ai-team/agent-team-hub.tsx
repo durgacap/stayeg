@@ -1620,7 +1620,7 @@ export default function AgentTeamHub() {
         {/* Chat panel */}
         <Card className="flex flex-col overflow-hidden">
           <CardHeader className="pb-3 px-4">
-            <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-3 min-w-0">
                 <AgentAvatar agent={agent} size="lg" />
                 <div className="min-w-0">
@@ -1628,23 +1628,25 @@ export default function AgentTeamHub() {
                   <p className="text-xs text-muted-foreground truncate">{agent.role} — {agent.tagline}</p>
                 </div>
               </div>
-              <Select value={language} onValueChange={setLanguage}>
-                <SelectTrigger className="w-[130px] h-9" aria-label="Reply language"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {LANGUAGES.map((l) => <SelectItem key={l.code} value={l.code}>{l.label} ({l.native})</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <Button
-                variant={voiceOn ? 'default' : 'outline'}
-                size="sm"
-                className={`h-9 ${voiceOn ? 'bg-brand-teal hover:bg-brand-teal/90 text-white' : ''}`}
-                onClick={() => setVoiceOn((v) => !v)}
-                title={voiceOn ? 'Voice replies ON — agent speaks every answer' : 'Voice replies OFF — click to hear agents speak'}
-                aria-label="Toggle voice replies"
-                aria-pressed={voiceOn}
-              >
-                {voiceOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Select value={language} onValueChange={setLanguage}>
+                  <SelectTrigger className="w-[130px] h-9" aria-label="Reply language"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {LANGUAGES.map((l) => <SelectItem key={l.code} value={l.code}>{l.label} ({l.native})</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant={voiceOn ? 'default' : 'outline'}
+                  size="sm"
+                  className={`h-9 ${voiceOn ? 'bg-brand-teal hover:bg-brand-teal/90 text-white' : ''}`}
+                  onClick={() => setVoiceOn((v) => !v)}
+                  title={voiceOn ? 'Voice replies ON — agent speaks every answer' : 'Voice replies OFF — click to hear agents speak'}
+                  aria-label="Toggle voice replies"
+                  aria-pressed={voiceOn}
+                >
+                  {voiceOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+                </Button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5 pt-2">
               {agent.tools.length > 0

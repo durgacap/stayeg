@@ -214,7 +214,7 @@ export const PLAYBOOK: PlaybookSection[] = [
     points: [
       { head: 'One number that matters', body: 'Live PGs on StayEg with at least one bookable bed. Every team feeds it: Sales fills CRM, Onboarding pushes owners to Live, Marketing fills the top of the funnel, Support keeps tenants from leaving.' },
       { head: 'Single source of truth', body: 'Google Sheets caused version chaos. This Company OS is now the only place: leads, clients, tasks, payroll, tickets. If it is not in the system, it officially does not exist.' },
-      { head: 'Small teams, clear owners', body: 'Every lead, task, project and ticket has exactly one named owner. Two owners = no owner. Use Accounts to give every teammate a login so actions are attributable.' },
+      { head: 'Small teams, clear owners', body: 'Every lead, task, project and ticket has exactly one named owner. Two owners = no owner. Use Staff Accounts to give every teammate a login so actions are attributable.' },
     ],
   },
   {
@@ -272,7 +272,7 @@ export const PLAYBOOK: PlaybookSection[] = [
     intro: 'Hire slowly, pay on time, document everything. The HR Team + Payroll modules are your register.',
     points: [
       { head: 'First 10 hires', body: 'Priority order for StayEg: 1 onboarding/sales field person, 1 support, 1 content/marketing, 1 tech (part-time is fine), then BPO delivery staff per client contract.' },
-      { head: 'Every hire gets a login', body: 'Accounts → Create account. Department + designation create the HR row automatically. Role STAFF sees the Company OS but not account management; ADMIN is for founders/leads only.' },
+      { head: 'Every hire gets a login', body: 'Staff Accounts → Create account. Department + designation create the HR row automatically. Role STAFF sees the Company OS but not account management; ADMIN is for founders/leads only.' },
       { head: 'Payroll on the 1st', body: 'Create the month\u2019s payroll entries on the 1st, pay by the 3rd-5th, mark Paid with the date. Salary paid late is the fastest way to lose good people.' },
       { head: 'Exit = status change', body: 'When someone leaves, set Notice Period then Exited — deactivate their login the same day. Keep the row for history.' },
     ],

@@ -604,10 +604,13 @@ export default function StayeGApp() {
     try { useAppStore.persist.rehydrate(); } catch { /* noop */ }
     try {
       const v = useAppStore.getState().currentView;
+      // Preserve ?tab= (admin dashboard module deep link) across the rewrite
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      const tabSuffix = tabParam ? `&tab=${encodeURIComponent(tabParam)}` : '';
       window.history.replaceState(
         { stayegView: v },
         '',
-        `${window.location.pathname}?view=${encodeURIComponent(v)}`
+        `${window.location.pathname}?view=${encodeURIComponent(v)}${tabSuffix}`
       );
     } catch { /* noop */ }
     const t = setTimeout(() => setHydrated(true), 0);

@@ -149,7 +149,7 @@ export default function OwnerApproval() {
                 <Shield className="size-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-foreground">Owner Approval</h1>
+                <h2 className="text-xl sm:text-2xl font-bold text-foreground">Owner Approvals</h2>
                 <p className="text-sm text-muted-foreground">Review and manage PG Owner signups</p>
               </div>
             </div>
