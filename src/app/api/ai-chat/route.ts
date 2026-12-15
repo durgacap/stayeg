@@ -17,6 +17,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
+import { llmChatComplete } from '@/lib/ai/llm';
+
+// Allow the tool loop enough time on serverless hosts like Vercel.
+export const maxDuration = 60;
 
 const BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
 const MAX_ITERATIONS = 5;
@@ -499,9 +503,6 @@ export async function POST(request: NextRequest) {
     const context = body?.context === 'tenant' ? 'tenant' : 'owner';
     const authHeader = request.headers.get('authorization') || '';
 
-    const ZAI = (await import('z-ai-web-dev-sdk')).default;
-    const zai = await ZAI.create();
-
     // ── Tenant context: single call, no tools ──
     if (context === 'tenant') {
       const messages: ChatMessage[] = [
@@ -511,8 +512,7 @@ export async function POST(request: NextRequest) {
       if (messages.length === 1) {
         return NextResponse.json({ error: 'messages must contain at least one user message' }, { status: 400 });
       }
-      const completion = await zai.chat.completions.create({ messages, thinking: { type: 'disabled' } });
-      const reply = String(completion?.choices?.[0]?.message?.content || '').trim() || FALLBACK_TEXT[lang];
+      const reply = (await llmChatComplete(messages)).trim() || FALLBACK_TEXT[lang];
       return NextResponse.json({ success: true, reply });
     }
 
@@ -540,8 +540,7 @@ export async function POST(request: NextRequest) {
     let unparseable = 0;
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
-      const completion = await zai.chat.completions.create({ messages, thinking: { type: 'disabled' } });
-      const content = String(completion?.choices?.[0]?.message?.content || '');
+      const content = await llmChatComplete(messages);
       const turn = extractJson(content);
 
       if (!turn) {

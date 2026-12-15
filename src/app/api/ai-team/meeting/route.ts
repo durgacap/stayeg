@@ -21,6 +21,10 @@ import { requireSession } from '@/lib/api-auth';
 import { prisma } from '@/lib/prisma';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getAgent, languageInstruction, AGENTS } from '@/lib/ai-team/agents';
+import { llmChatComplete } from '@/lib/ai/llm';
+
+// Meetings run several agent turns sequentially — allow time on serverless hosts.
+export const maxDuration = 60;
 
 const MAX_PARTICIPANTS = 4;
 const MAX_STATEMENTS_CHARS = 9000;
@@ -108,8 +112,6 @@ export async function POST(request: NextRequest) {
   // Sequential statements — each agent sees what teammates already said.
   const statements: { agentId: string; name: string; role: string; reply: string }[] = [];
   let transcriptText = '';
-  const ZAI = (await import('z-ai-web-dev-sdk')).default;
-  const zai = await ZAI.create();
 
   for (const id of ids) {
     const agent = getAgent(id);
@@ -134,11 +136,7 @@ export async function POST(request: NextRequest) {
     };
     let reply = '';
     try {
-      const completion = await zai.chat.completions.create({
-        messages: [system, user],
-        thinking: { type: 'disabled' },
-      });
-      reply = String(completion?.choices?.[0]?.message?.content || '').trim();
+      reply = await llmChatComplete([system, user]);
     } catch (e) {
       console.error('ai-team meeting (participant) error:', e);
     }
@@ -171,11 +169,7 @@ export async function POST(request: NextRequest) {
       content: `AGENDA: ${agenda}\n\nMEETING TRANSCRIPT:\n${statements.map((s) => `${s.name} (${s.role}): ${s.reply}`).join('\n\n')}\n\nGive the coordination summary now.`,
     };
     try {
-      const completion = await zai.chat.completions.create({
-        messages: [system, user],
-        thinking: { type: 'disabled' },
-      });
-      summary = String(completion?.choices?.[0]?.message?.content || '').trim().slice(0, 3000);
+      summary = (await llmChatComplete([system, user])).slice(0, 3000);
     } catch (e) {
       console.error('ai-team meeting (moderator) error:', e);
     }

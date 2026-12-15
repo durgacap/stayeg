@@ -31,6 +31,10 @@ import { prisma } from '@/lib/prisma';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getAgent, languageInstruction, AGENTS, type AgentToolName } from '@/lib/ai-team/agents';
 import { freeToolsCatalogText } from '@/lib/ai-team/free-tools';
+import { llmChatComplete, llmWebSearch } from '@/lib/ai/llm';
+
+// Allow long agent turns (tool loop) on serverless hosts like Vercel.
+export const maxDuration = 60;
 
 const BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
 const MAX_ITERATIONS = 6;
@@ -114,14 +118,16 @@ async function toolWebSearch(args: Record<string, unknown>): Promise<Record<stri
   const query = str(args.query).trim();
   if (!query) return { ok: false, error: 'query is required' };
   try {
-    const ZAI = (await import('z-ai-web-dev-sdk')).default;
-    const zai = await ZAI.create();
     const recency = num(args.recency_days) > 0 ? num(args.recency_days) : undefined;
-    const results = await zai.functions.invoke('web_search', { query: query.slice(0, 300), num: 6, recency_days: recency });
-    const items = asArray(results).slice(0, 6).map((r) => ({
-      title: str(r.name), url: str(r.url), snippet: str(r.snippet).slice(0, 220), date: str(r.date), source: str(r.host_name),
-    }));
-    return { ok: true, query, results: items };
+    const items = await llmWebSearch(query, recency);
+    return {
+      ok: true,
+      query,
+      results: items.map((r) => ({
+        title: r.title, url: r.url, snippet: r.snippet, date: r.date, source: r.source,
+      })),
+      note: items.length === 0 ? 'No results found — answer from your own knowledge instead.' : undefined,
+    };
   } catch (e) {
     return { ok: false, error: `web_search failed: ${e instanceof Error ? e.message : 'unknown'}` };
   }
@@ -590,17 +596,10 @@ export async function POST(request: NextRequest) {
     ].join('\n\n'),
   };
 
-  const ZAI = (await import('z-ai-web-dev-sdk')).default;
-  const zai = await ZAI.create();
-
   // Tool-less agents: single direct call, no JSON protocol.
   if (agent.tools.length === 0) {
     try {
-      const completion = await zai.chat.completions.create({
-        messages: [system, ...history],
-        thinking: { type: 'disabled' },
-      });
-      const reply = String(completion?.choices?.[0]?.message?.content || '').trim();
+      const reply = await llmChatComplete([system, ...history]);
       if (!reply) return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
       return NextResponse.json({ success: true, reply, agent: { id: agent.id, name: agent.name, role: agent.role } });
     } catch (e) {
@@ -617,10 +616,9 @@ export async function POST(request: NextRequest) {
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let content = '';
     try {
-      const completion = await zai.chat.completions.create({ messages, thinking: { type: 'disabled' } });
-      content = String(completion?.choices?.[0]?.message?.content || '');
+      content = await llmChatComplete(messages);
     } catch (e) {
-      console.error('ai-team chat (loop) SDK error:', e);
+      console.error('ai-team chat (loop) LLM error:', e);
       return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
     }
 
