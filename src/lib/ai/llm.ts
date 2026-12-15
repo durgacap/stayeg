@@ -56,8 +56,30 @@ function geminiApiKey(): string {
 }
 
 function geminiModel(): string {
-  return (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  // Default follows Google's current recommendation for NEW accounts —
+  // older names (gemini-2.5-flash) get retired over time.
+  return (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
 }
+
+/**
+ * Google retires model names over time, so the brain tries several names and
+ * automatically moves to the next one if a model is no longer available.
+ */
+function geminiModelCandidates(): string[] {
+  const chain = [geminiModel(), 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of chain) {
+    if (m && !seen.has(m)) {
+      seen.add(m);
+      out.push(m);
+    }
+  }
+  return out;
+}
+
+// Remember which model answered, so later calls skip retired names (fast on warm servers).
+let geminiWorkingModel: string | null = null;
 
 async function zaiClient(): Promise<ZaiClient> {
   const mod = (await import('z-ai-web-dev-sdk')) as unknown as {
@@ -102,7 +124,7 @@ interface GeminiPayload {
  * Our convention: the FIRST non-user message is the system prompt
  * (routes send it as role 'assistant'), everything else is dialog.
  */
-function toGeminiPayload(messages: LlmMessage[]): GeminiPayload {
+function toGeminiPayload(model: string, messages: LlmMessage[]): GeminiPayload {
   const clean = messages
     .map((m) => ({ role: String(m.role), content: String(m.content || '').trim() }))
     .filter((m) => m.content.length > 0);
@@ -128,12 +150,12 @@ function toGeminiPayload(messages: LlmMessage[]): GeminiPayload {
     contents.push({ role: 'user', parts: [{ text: 'Please respond.' }] });
   }
 
-  const model = geminiModel();
   const generationConfig: Record<string, unknown> = {
     temperature: 0.75,
     maxOutputTokens: 4096,
   };
-  // Keep 2.5 flash fast and inside free-tier limits: no thinking budget.
+  // Only the 2.5 flash family accepts thinkingBudget:0 — newer models use
+  // their own defaults and reject this field.
   if (/gemini-2\.5-flash/.test(model)) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
@@ -143,12 +165,8 @@ function toGeminiPayload(messages: LlmMessage[]): GeminiPayload {
   return payload;
 }
 
-async function geminiChatComplete(messages: LlmMessage[]): Promise<string> {
-  const key = geminiApiKey();
-  if (!key) throw new Error('GEMINI_API_KEY is not configured');
-
-  const model = geminiModel();
-  const payload = toGeminiPayload(messages);
+async function geminiGenerate(key: string, model: string, messages: LlmMessage[]): Promise<string> {
+  const payload = toGeminiPayload(model, messages);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), LLM_TIMEOUT_MS);
@@ -183,6 +201,52 @@ async function geminiChatComplete(messages: LlmMessage[]): Promise<string> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function geminiChatComplete(messages: LlmMessage[]): Promise<string> {
+  const key = geminiApiKey();
+  if (!key) throw new Error('GEMINI_API_KEY is not configured');
+
+  const candidates = geminiWorkingModel ? [geminiWorkingModel] : geminiModelCandidates();
+  const problems: string[] = [];
+  let terminal = '';
+
+  for (const model of candidates) {
+    try {
+      const text = await geminiGenerate(key, model, messages);
+      geminiWorkingModel = model; // remember for subsequent calls
+      return text;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'unknown error';
+      problems.push(msg);
+      // Terminal problems — switching model names cannot fix these:
+      if (/location is not supported/i.test(msg)) {
+        terminal = `gemini: ${msg} (server region blocked by Google free API)`;
+        break;
+      }
+      if (/API key not valid|API_KEY_INVALID/i.test(msg)) {
+        terminal = `gemini: ${msg}`;
+        break;
+      }
+      // Model-level problems (retired / unavailable) — try the next model name.
+    }
+  }
+
+  geminiWorkingModel = null; // cache stale — reset
+  throw new Error(terminal || `gemini failed -> ${problems.join(' | ')}`);
+}
+
+// ────────────────────────────────────────────────────────────
+// Diagnostics (used by /api/health — reports status, never secrets)
+// ────────────────────────────────────────────────────────────
+
+export function aiBrainStatus(): Record<string, unknown> {
+  const hasKey = geminiApiKey().length > 0;
+  return {
+    workspace_brain: 'zai (built-in, free)',
+    live_brain: hasKey ? `gemini ready (${geminiModel()})` : 'not configured — add GEMINI_API_KEY in hosting env vars',
+    gemini_key_present: hasKey,
+  };
 }
 
 // ────────────────────────────────────────────────────────────
