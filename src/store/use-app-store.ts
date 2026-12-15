@@ -164,7 +164,7 @@ export const useAppStore = create<AppState>()(
         if (token) {
           saveAuthToken(token);
         }
-        const view: AppView = user.role === 'OWNER' ? 'OWNER_DASHBOARD' : user.role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'TENANT_HOME';
+        const view: AppView = user.role === 'OWNER' ? 'OWNER_DASHBOARD' : user.role === 'ADMIN' ? 'ADMIN_DASHBOARD' : user.role === 'VENDOR' ? 'VENDOR_DASHBOARD' : 'TENANT_HOME';
         set({ 
           isLoggedIn: true, 
           isGuest: false, 

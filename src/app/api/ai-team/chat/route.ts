@@ -26,7 +26,7 @@ import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
 import { prisma } from '@/lib/prisma';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { getAgent, languageInstruction, type AgentToolName } from '@/lib/ai-team/agents';
+import { getAgent, languageInstruction, AGENTS, type AgentToolName } from '@/lib/ai-team/agents';
 import { freeToolsCatalogText } from '@/lib/ai-team/free-tools';
 
 const BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
@@ -42,7 +42,7 @@ const FALLBACK_TEXT: Record<string, string> = {
 };
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-const TEAM_IDS = ['captain', 'cto', 'backend', 'data', 'devjunior', 'qa', 'bughunter', 'support', 'onboarding', 'intern', 'toolscout'];
+const TEAM_IDS = AGENTS.map((a) => a.id);
 
 const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
@@ -268,7 +268,7 @@ export async function POST(request: NextRequest) {
   const agentId = String(body?.agentId || '');
   const agent = getAgent(agentId);
   if (!agent) {
-    return NextResponse.json({ error: `unknown agentId. Valid: captain, cto, backend, data, devjunior, qa, bughunter, support, onboarding, intern, toolscout` }, { status: 400 });
+    return NextResponse.json({ error: `unknown agentId. Valid: ${TEAM_IDS.join(', ')}` }, { status: 400 });
   }
   const langRaw = String(body?.language || 'auto');
   const lang = ['en', 'hi', 'te', 'kn'].includes(langRaw) ? langRaw : 'auto';
@@ -321,8 +321,9 @@ export async function POST(request: NextRequest) {
     role: 'assistant',
     content: [
       agent.systemPrompt,
-      `Your current duty: ${agent.role} — responsibilities: ${agent.responsibilities.join('; ')}.`,
+      `Your current duty: ${agent.role} — responsibilities: ${agent.responsibilities.join('; ')}.${agent.experience ? ` ${agent.experience}` : ''}${agent.parent ? ` You report to ${getAgent(agent.parent)?.name || agent.parent} and coordinate with them daily.` : ''}`,
       `Available tools: ${agent.tools.length > 0 ? agent.tools.join(', ') : 'NONE (answer directly from your own expertise)'}.`,
+      `TEAMMATES: ${AGENTS.map((a) => `${a.name} (${a.role})`).join('; ')}. You are a real team — when a question belongs to another teammate's specialty, say so and what you would hand to them.`,
       `LANGUAGE: ${languageInstruction(lang)}`,
       channelRule,
       `Today is ${new Date().toISOString().slice(0, 10)} (IST). The human you are talking to is the founder (or a team member they authorised) — address them naturally, never call them by your own name.`,

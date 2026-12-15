@@ -38,14 +38,23 @@ const TEAM = {
   captain: 'Captain Aarya — Chief of Staff & PM',
   cto: 'Vikram Rao — Virtual CTO',
   backend: 'Ravi Kumar — Senior Backend Engineer',
+  devops: 'Imran Khan — Deployment & Uptime (reports to CTO)',
+  apisupport: 'Devi Sri — API Support Engineer (reports to Ravi)',
   data: 'Meera Iyer — Data Scientist',
   devjunior: 'Divya — Junior Developer (Fresher)',
   qa: 'Arjun Patel — QA & Test Lead',
+  automation: 'Tanvi Desai — Automation Test Engineer (reports to Arjun)',
   bughunter: 'Priya Sharma — Bug Hunter & UX Auditor',
+  marketing: 'Ananya Menon — Growth Marketing Lead',
+  seo: 'Gaurav Singh — SEO/AEO Specialist (reports to Ananya)',
+  content: 'Sneha Rao — Content Writer (reports to Ananya)',
+  sales: 'Karthik Suresh — Sales & Partnerships Lead',
+  leadgen: 'Farhan Ali — Lead Research Analyst (reports to Karthik)',
   support: 'Kavya Reddy — Customer Support Lead',
   onboarding: 'Suresh Naidu — Owner Onboarding Specialist',
   intern: 'Rohit — Research & Content Intern',
   toolscout: 'Nova — Free AI Tools Explorer',
+  hr: 'Lakshmi Prasad — HR & People Ops Lead',
 };
 
 const LANG_NAMES = { en: 'English', hi: 'Hindi', te: 'Telugu', kn: 'Kannada', auto: 'Auto (match user)' };
@@ -210,7 +219,7 @@ async function createTask(title) {
 
 function welcomeText() {
   return [
-    'StayEg AI Team at your service — 11 expert agents, 24/7, free.',
+    'StayEg AI Team at your service — 20 expert agents, 24/7, free.',
     '',
     'Commands:',
     '/agents — meet the team',
