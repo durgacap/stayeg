@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * StayEg AI Team HQ — the founder's console for the 12-agent AI team.
+ * StayEg AI Team HQ — the founder's console for the 24-agent AI team.
  *
  * Panels:
  *  - Roster (left): every agent with role, tagline, online status
@@ -9,6 +9,8 @@
  *  - Task Board: shared board the PM agent (Captain Aarya) manages
  *  - Telegram: connect a free bot so owners/tenants/founder reach the team 24/7
  *  - Free Tools: Nova's curated zero-cost AI tools catalog
+ *  - Standing Orders: founder SOPs every agent obeys
+ *  - Projects: programs, sub-projects and tasks with agent assignments
  *
  * Zero cost: agents run on the built-in AI SDK; Telegram uses the free Bot API.
  */
@@ -23,6 +25,8 @@ import {
   XCircle, RefreshCw, Clock, ChevronRight, Rocket, Users2, KeyRound,
   Megaphone, Handshake, Users, CloudCog, PlugZap, FlaskConical, TrendingUp, PenTool,
   Compass, Volume2, VolumeX, Mic, Presentation, Phone,
+  Sparkles, Settings2, Crosshair, FolderKanban, BookOpenCheck, Upload, Plus,
+  ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,6 +70,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   Crown, BrainCircuit, ServerCog, LineChart, Sprout, ShieldCheck,
   SearchCheck, Headset, DoorOpen, GraduationCap, Telescope,
   Megaphone, Handshake, TrendingUp, PenTool, Compass, CloudCog, PlugZap, FlaskConical, Users,
+  Sparkles, Settings2, Crosshair, Rocket,
 };
 
 const STATUS_CYCLE = ['TODO', 'IN_PROGRESS', 'BLOCKED', 'DONE'];
@@ -110,7 +115,7 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; data
 // speech recognition for the founder's voice input (Chrome/Edge).
 // ────────────────────────────────────────────────────────────
 
-type SRConstructor = new () => {
+type SRInstance = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
@@ -120,6 +125,8 @@ type SRConstructor = new () => {
   onend: (() => void) | null;
   onerror: (() => void) | null;
 };
+
+type SRConstructor = new () => SRInstance;
 
 function getSpeechRecognition(): SRConstructor | null {
   if (typeof window === 'undefined') return null;
@@ -530,8 +537,9 @@ function TelegramDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
       return data;
     },
     onSuccess: (d) => {
+      const info = d || {};
       setToken('');
-      setFeedback({ ok: true, msg: `Bot connected as @${String(d.botUsername || 'unknown')}. Send /start to your bot in Telegram to begin.` });
+      setFeedback({ ok: true, msg: `Bot connected as @${String(info.botUsername || 'unknown')}. Send /start to your bot in Telegram to begin.` });
       queryClient.invalidateQueries({ queryKey: ['ai-team-telegram'] });
     },
     onError: (e) => setFeedback({ ok: false, msg: e instanceof Error ? e.message : 'Could not save token' }),
@@ -675,6 +683,740 @@ function FreeToolsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 }
 
 // ────────────────────────────────────────────────────────────
+// Standing Orders (SOPs) — the founder's standing instructions.
+// Active orders are injected into every relevant agent before every reply.
+// ────────────────────────────────────────────────────────────
+
+interface SopRow {
+  id: string;
+  title: string;
+  content: string;
+  dept: string;
+  agentId: string | null;
+  priority: string;
+  status: string;
+  version: number;
+  sourceType: string;
+  fileName: string | null;
+  tags: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const SOP_PRIORITY_BADGE: Record<string, string> = {
+  CRITICAL: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
+  HIGH: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  MEDIUM: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300',
+  LOW: 'bg-muted text-muted-foreground',
+};
+
+const SOP_STATUS_BADGE: Record<string, string> = {
+  ACTIVE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  DRAFT: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  ARCHIVED: 'bg-muted text-muted-foreground',
+};
+
+function SopOrdersDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const queryClient = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState('ACTIVE');
+  const [title, setTitle] = useState('');
+  const [target, setTarget] = useState('ALL');
+  const [priority, setPriority] = useState('MEDIUM');
+  const [tags, setTags] = useState('');
+  const [newStatus, setNewStatus] = useState('ACTIVE');
+  const [content, setContent] = useState('');
+  const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['ai-team-sops', statusFilter],
+    queryFn: async () => {
+      const res = await authFetch(`/api/ai-team/sops?status=${encodeURIComponent(statusFilter)}`);
+      if (!res.ok) throw new Error('failed');
+      const body = await res.json();
+      return (body.sops || []) as SopRow[];
+    },
+    enabled: open,
+    refetchInterval: 30000,
+  });
+
+  const createMut = useMutation({
+    mutationFn: async () => {
+      const isAgent = target.startsWith('agent:');
+      const { ok, data } = await postJson('/api/ai-team/sops', {
+        title: title.trim(),
+        content: content.trim(),
+        dept: isAgent ? 'ALL' : target,
+        agentId: isAgent ? target.slice(6) : null,
+        priority,
+        status: newStatus,
+        tags: tags.trim(),
+      });
+      if (!ok) throw new Error(String(data?.error || 'create failed'));
+      return data;
+    },
+    onSuccess: () => {
+      setTitle(''); setContent(''); setTags('');
+      setFeedback({ ok: true, msg: 'Standing order saved. Active orders are injected into the relevant agents before every reply.' });
+      queryClient.invalidateQueries({ queryKey: ['ai-team-sops'] });
+    },
+    onError: (e) => setFeedback({ ok: false, msg: e instanceof Error ? e.message : 'Could not save the order' }),
+  });
+
+  const uploadMut = useMutation({
+    mutationFn: async (file: File) => {
+      const isAgent = target.startsWith('agent:');
+      const fd = new FormData();
+      fd.append('file', file);
+      if (title.trim()) fd.append('title', title.trim());
+      fd.append('dept', isAgent ? 'ALL' : target);
+      if (isAgent) fd.append('agentId', target.slice(6));
+      fd.append('priority', priority);
+      fd.append('status', newStatus);
+      if (tags.trim()) fd.append('tags', tags.trim());
+      const res = await authFetch('/api/ai-team/sops', { method: 'POST', body: fd });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(String(data?.error || 'upload failed'));
+      return data;
+    },
+    onSuccess: () => {
+      setTitle(''); setTags('');
+      setFeedback({ ok: true, msg: 'File uploaded — its text became a standing order.' });
+      queryClient.invalidateQueries({ queryKey: ['ai-team-sops'] });
+    },
+    onError: (e) => setFeedback({ ok: false, msg: e instanceof Error ? e.message : 'Could not upload the file' }),
+  });
+
+  const patchMut = useMutation({
+    mutationFn: async (p: { id: string; status: string }) => {
+      const res = await authFetch('/api/ai-team/sops', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(String(body?.error || 'update failed'));
+      return body;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-sops'] }),
+    onError: (e) => setFeedback({ ok: false, msg: e instanceof Error ? e.message : 'Could not update the order' }),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await authFetch(`/api/ai-team/sops?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('delete failed');
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-sops'] }),
+    onError: (e) => setFeedback({ ok: false, msg: e instanceof Error ? e.message : 'Could not delete the order' }),
+  });
+
+  const sops = data || [];
+  const targetLabel = (s: SopRow) => (s.agentId ? agentName(s.agentId) : s.dept === 'ALL' ? 'Whole company' : s.dept);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-3xl max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <BookOpenCheck className="size-5 text-brand-teal" /> Standing Orders (SOPs)
+          </DialogTitle>
+          <DialogDescription>
+            Whatever you write here becomes standing behaviour for your agents — active orders are injected into every relevant agent before every reply.
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Status filter */}
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[170px]" aria-label="Filter orders by status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ACTIVE">Active</SelectItem>
+              <SelectItem value="DRAFT">Draft</SelectItem>
+              <SelectItem value="ARCHIVED">Archived</SelectItem>
+              <SelectItem value="ALL">All</SelectItem>
+            </SelectContent>
+          </Select>
+          <Badge variant="outline" className="text-xs">{sops.length} {sops.length === 1 ? 'order' : 'orders'}</Badge>
+        </div>
+
+        {/* Create section */}
+        <Card className="rounded-2xl border-border">
+          <CardHeader className="px-4 pt-4 pb-2">
+            <CardTitle className="text-sm flex items-center gap-2"><Plus className="size-4 text-brand-teal" /> New order</CardTitle>
+          </CardHeader>
+          <CardContent className="px-4 pb-4 space-y-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground" htmlFor="sop-title">Instruction title</label>
+                <Input id="sop-title" placeholder="e.g. Always include rent due summary in owner replies" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground" htmlFor="sop-target">Applies to</label>
+                <Select value={target} onValueChange={setTarget}>
+                  <SelectTrigger id="sop-target" className="w-full" aria-label="Order target"><SelectValue placeholder="Target" /></SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    <SelectItem value="ALL">Whole company (ALL)</SelectItem>
+                    {DEPT_ORDER.map((d) => <SelectItem key={d} value={d}>Dept: {d}</SelectItem>)}
+                    {AGENTS.map((a) => <SelectItem key={a.id} value={`agent:${a.id}`}>{a.name} — {a.role.split(' — ')[0]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground" htmlFor="sop-priority">Priority</label>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger id="sop-priority" className="w-full" aria-label="Order priority"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="LOW">Low</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="CRITICAL">Critical</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground" htmlFor="sop-tags">Tags (comma separated)</label>
+                <Input id="sop-tags" placeholder="rent, refunds, tone" value={tags} onChange={(e) => setTags(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground" htmlFor="sop-status">Status</label>
+                <Select value={newStatus} onValueChange={setNewStatus}>
+                  <SelectTrigger id="sop-status" className="w-full" aria-label="Order status"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ACTIVE">Active (obeyed now)</SelectItem>
+                    <SelectItem value="DRAFT">Draft (not active yet)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground" htmlFor="sop-content">Instruction text</label>
+              <Textarea
+                id="sop-content"
+                rows={4}
+                placeholder="Write the instruction like you would brief a real employee: what to do, how, when, escalation..."
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                className="text-sm"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                className="bg-brand-teal hover:bg-brand-teal/90 text-white"
+                disabled={!title.trim() || !content.trim() || createMut.isPending}
+                onClick={() => createMut.mutate()}
+              >
+                {createMut.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Save order
+              </Button>
+              <Button variant="outline" disabled={uploadMut.isPending} onClick={() => fileRef.current?.click()}>
+                {uploadMut.isPending ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Upload file
+              </Button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".txt,.md,.markdown,.csv,.json,.log,.yaml,.yml,.sop"
+                className="hidden"
+                aria-hidden="true"
+                tabIndex={-1}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) uploadMut.mutate(f);
+                }}
+              />
+            </div>
+            {feedback && (
+              <p className={`text-xs ${feedback.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'}`}>{feedback.msg}</p>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Order library */}
+        {isLoading ? (
+          <div className="space-y-2 py-4">{[1, 2, 3].map((i) => <div key={i} className="h-14 bg-muted rounded-xl animate-pulse" />)}</div>
+        ) : sops.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            No standing orders yet — write your first instruction above.
+          </div>
+        ) : (
+          <div className="max-h-96 overflow-y-auto space-y-2 pr-1">
+            {sops.map((s) => (
+              <div key={s.id} className="rounded-xl border border-border p-3 flex items-start gap-3 hover:bg-muted/40 transition-colors">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-medium break-words">{s.title}</span>
+                    <Badge variant="outline" className="text-[10px] px-1.5">v{s.version}</Badge>
+                    <Badge className={`text-[10px] px-1.5 ${SOP_PRIORITY_BADGE[s.priority] || SOP_PRIORITY_BADGE['LOW']}`}>{s.priority}</Badge>
+                    <Badge className={`text-[10px] px-1.5 ${SOP_STATUS_BADGE[s.status] || SOP_STATUS_BADGE['ARCHIVED']}`}>{s.status}</Badge>
+                    <Badge variant="outline" className="text-[10px] px-1.5">{targetLabel(s)}</Badge>
+                    {s.sourceType === 'FILE' && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 flex items-center gap-1"><Upload className="size-2.5" /> {s.fileName || 'file'}</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2 break-words">{s.content}</p>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground/70">
+                    <span className="flex items-center gap-1"><Clock className="size-2.5" /> updated {new Date(s.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
+                    {s.tags && <span>tags: {s.tags}</span>}
+                    <span>by {s.createdBy}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {s.status === 'ACTIVE' ? (
+                    <Button size="sm" variant="ghost" className="h-7 text-[11px]" onClick={() => patchMut.mutate({ id: s.id, status: 'ARCHIVED' })} disabled={patchMut.isPending}>
+                      Archive
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" className="h-7 text-[11px]" onClick={() => patchMut.mutate({ id: s.id, status: 'ACTIVE' })} disabled={patchMut.isPending}>
+                      Activate
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+                    aria-label={`Delete order ${s.title}`}
+                    onClick={() => { if (window.confirm(`Delete standing order "${s.title}"? This cannot be undone.`)) deleteMut.mutate(s.id); }}
+                    disabled={deleteMut.isPending}
+                  >
+                    <Trash2 className="size-3" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
+// Projects — programs, sub-projects and tasks. The founder runs
+// the company like a real OS and assigns any agent as lead or
+// task owner.
+// ────────────────────────────────────────────────────────────
+
+interface ProjectTaskRow {
+  id: string;
+  projectId: string | null;
+  title: string;
+  details: string;
+  assignee: string | null;
+  status: string;
+  priority: string;
+  workLog: string;
+  dueDate: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  description: string;
+  status: string;
+  priority: string;
+  progress: number;
+  parentId: string | null;
+  leadAgent: string | null;
+  dueDate: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  openTasks: number;
+  doneTasks: number;
+  totalTasks: number;
+  tasks: ProjectTaskRow[];
+}
+
+const PROJECT_STATUS_BADGE: Record<string, string> = {
+  ACTIVE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  PLANNING: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+  ON_HOLD: 'bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300',
+  COMPLETED: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300',
+  CANCELLED: 'bg-muted text-muted-foreground',
+};
+
+const TASK_STATUS_BADGE: Record<string, string> = {
+  TODO: 'bg-muted text-muted-foreground',
+  IN_PROGRESS: 'bg-brand-teal/10 text-brand-teal',
+  REVIEW: 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300',
+  DONE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+  BLOCKED: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
+};
+
+const PROJECT_STATUS_RANK: Record<string, number> = { ACTIVE: 0, PLANNING: 1, ON_HOLD: 2, COMPLETED: 3, CANCELLED: 4 };
+
+function ProjectsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const queryClient = useQueryClient();
+  const [formOpen, setFormOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [parentId, setParentId] = useState('none');
+  const [leadAgent, setLeadAgent] = useState('none');
+  const [priority, setPriority] = useState('MEDIUM');
+  const [dueDate, setDueDate] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [taskDraft, setTaskDraft] = useState<Record<string, { title: string; assignee: string; priority: string }>>({});
+
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['ai-team-projects'],
+    queryFn: async () => {
+      const res = await authFetch('/api/ai-team/projects');
+      if (!res.ok) throw new Error('failed');
+      const body = await res.json();
+      return (body.projects || []) as ProjectRow[];
+    },
+    enabled: open,
+    refetchInterval: 30000,
+  });
+
+  const createProjectMut = useMutation({
+    mutationFn: async () => {
+      const { ok, data } = await postJson('/api/ai-team/projects', {
+        name: name.trim(),
+        description: description.trim(),
+        parentId: parentId !== 'none' ? parentId : undefined,
+        leadAgent: leadAgent !== 'none' ? leadAgent : undefined,
+        priority,
+        dueDate: dueDate || undefined,
+      });
+      if (!ok) throw new Error(String(data?.error || 'create failed'));
+      return data;
+    },
+    onSuccess: () => {
+      setName(''); setDescription(''); setParentId('none'); setLeadAgent('none'); setDueDate(''); setFormOpen(false);
+      queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] });
+    },
+  });
+
+  const patchProjectMut = useMutation({
+    mutationFn: async (p: { id: string; status?: string; progress?: number }) => {
+      const res = await authFetch('/api/ai-team/projects', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(String(body?.error || 'update failed'));
+      return body;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] }),
+  });
+
+  const deleteProjectMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await authFetch(`/api/ai-team/projects?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('delete failed');
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] }),
+  });
+
+  const createTaskMut = useMutation({
+    mutationFn: async (p: { projectId: string; title: string; assignee: string; priority: string }) => {
+      const { ok, data } = await postJson('/api/ai-team/project-tasks', {
+        projectId: p.projectId,
+        title: p.title,
+        assignee: p.assignee !== 'none' ? p.assignee : undefined,
+        priority: p.priority,
+      });
+      if (!ok) throw new Error(String(data?.error || 'create failed'));
+      return data;
+    },
+    onSuccess: (_d, v) => {
+      setDraft(v.projectId, { title: '' });
+      queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] });
+    },
+  });
+
+  const patchTaskMut = useMutation({
+    mutationFn: async (p: { id: string; status: string }) => {
+      const res = await authFetch('/api/ai-team/project-tasks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(String(body?.error || 'update failed'));
+      return body;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] }),
+  });
+
+  const deleteTaskMut = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await authFetch(`/api/ai-team/project-tasks?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('delete failed');
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ai-team-projects'] }),
+  });
+
+  const projects = data || [];
+  const tops = projects
+    .filter((p) => !p.parentId || !projects.some((x) => x.id === p.parentId))
+    .sort((a, b) => (PROJECT_STATUS_RANK[a.status] ?? 9) - (PROJECT_STATUS_RANK[b.status] ?? 9));
+  const subsOf = (id: string) => projects.filter((p) => p.parentId === id);
+  const draftFor = (id: string) => taskDraft[id] || { title: '', assignee: 'none', priority: 'MEDIUM' };
+  const setDraft = (id: string, patch: Partial<{ title: string; assignee: string; priority: string }>) =>
+    setTaskDraft((d) => ({ ...d, [id]: { ...draftFor(id), ...patch } }));
+
+  const renderProject = (p: ProjectRow, sub: boolean) => {
+    const isOpen = Boolean(expanded[p.id]);
+    const lead = p.leadAgent ? AGENTS.find((a) => a.id === p.leadAgent) : undefined;
+    return (
+      <Card key={p.id} className={`rounded-2xl border-border ${sub ? 'ml-4 border-l-2' : ''}`}>
+        <CardContent className={sub ? 'p-3 space-y-2' : 'p-4 space-y-2'}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => setExpanded((e) => ({ ...e, [p.id]: !isOpen }))}
+              className="text-muted-foreground hover:text-brand-teal transition-colors shrink-0"
+              aria-label={isOpen ? `Hide tasks of ${p.name}` : `Show tasks of ${p.name}`}
+              aria-expanded={isOpen}
+            >
+              {isOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+            </button>
+            <span className="text-sm font-medium break-words">{p.name}</span>
+            <Badge className={`text-[10px] px-1.5 ${PROJECT_STATUS_BADGE[p.status] || ''}`}>{p.status.replace('_', ' ')}</Badge>
+            <Badge className={`text-[10px] px-1.5 ${PRIORITY_BADGE[p.priority] || PRIORITY_BADGE['LOW']}`}>{p.priority}</Badge>
+            <span className="text-xs text-muted-foreground">{p.doneTasks}/{p.totalTasks} tasks</span>
+            {p.dueDate && <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock className="size-3" /> {p.dueDate}</span>}
+          </div>
+          <div className="flex items-center gap-2">
+            <div
+              className="h-2 rounded-full bg-muted flex-1 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={p.progress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`${p.name} progress`}
+            >
+              <div className="h-full rounded-full bg-brand-teal transition-all" style={{ width: `${p.progress}%` }} />
+            </div>
+            <span className="text-[10px] text-muted-foreground w-9 text-right shrink-0">{p.progress}%</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {lead && (
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <AgentAvatar agent={lead} size="sm" /> lead: {lead.name}
+              </span>
+            )}
+            <Select value={p.status} onValueChange={(v) => patchProjectMut.mutate({ id: p.id, status: v })}>
+              <SelectTrigger className="h-7 w-[130px] text-[11px]" aria-label={`Status of ${p.name}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="PLANNING">Planning</SelectItem>
+                <SelectItem value="ACTIVE">Active</SelectItem>
+                <SelectItem value="ON_HOLD">On hold</SelectItem>
+                <SelectItem value="COMPLETED">Completed</SelectItem>
+                <SelectItem value="CANCELLED">Cancelled</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              defaultValue={p.progress}
+              key={`prog-${p.id}-${p.progress}`}
+              className="h-7 w-16 text-[11px]"
+              aria-label={`Progress of ${p.name} in percent`}
+              onBlur={(e) => {
+                const v = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+                if (v !== p.progress) patchProjectMut.mutate({ id: p.id, progress: v });
+              }}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950 ml-auto"
+              aria-label={`Delete project ${p.name}`}
+              onClick={() => { if (window.confirm(`Delete project "${p.name}"? Its sub-projects and tasks are deleted too.`)) deleteProjectMut.mutate(p.id); }}
+              disabled={deleteProjectMut.isPending}
+            >
+              <Trash2 className="size-3" />
+            </Button>
+            {p.description && <p className="text-xs text-muted-foreground w-full line-clamp-1 break-words">{p.description}</p>}
+          </div>
+
+          {isOpen && (
+            <div className="space-y-2 pt-1">
+              {p.tasks.length === 0 && <p className="text-xs text-muted-foreground">No tasks yet — add the first one below.</p>}
+              {p.tasks.map((t) => {
+                const assignee = t.assignee ? AGENTS.find((a) => a.id === t.assignee) : undefined;
+                return (
+                  <div key={t.id} className="rounded-xl border border-border px-3 py-2 flex flex-wrap items-center gap-2 hover:bg-muted/40 transition-colors">
+                    {t.status === 'DONE' && <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />}
+                    <span className={`text-xs font-medium break-words flex-1 min-w-[140px] ${t.status === 'DONE' ? 'text-muted-foreground line-through' : ''}`}>{t.title}</span>
+                    {assignee ? (
+                      <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <AgentAvatar agent={assignee} size="sm" /> {assignee.name}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground/70">Unassigned</span>
+                    )}
+                    <Badge className={`text-[10px] px-1.5 ${TASK_STATUS_BADGE[t.status] || ''}`}>{t.status.replace('_', ' ')}</Badge>
+                    <Badge className={`text-[10px] px-1.5 ${PRIORITY_BADGE[t.priority] || PRIORITY_BADGE['LOW']}`}>{t.priority}</Badge>
+                    {t.dueDate && <span className="text-[10px] text-muted-foreground flex items-center gap-1"><Clock className="size-2.5" /> {t.dueDate}</span>}
+                    <Select value={t.status} onValueChange={(v) => patchTaskMut.mutate({ id: t.id, status: v })}>
+                      <SelectTrigger className="h-7 w-[120px] text-[11px]" aria-label={`Status of task ${t.title}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="TODO">To do</SelectItem>
+                        <SelectItem value="IN_PROGRESS">In progress</SelectItem>
+                        <SelectItem value="REVIEW">Review</SelectItem>
+                        <SelectItem value="DONE">Done</SelectItem>
+                        <SelectItem value="BLOCKED">Blocked</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+                      aria-label={`Delete task ${t.title}`}
+                      onClick={() => { if (window.confirm(`Delete task "${t.title}"?`)) deleteTaskMut.mutate(t.id); }}
+                      disabled={deleteTaskMut.isPending}
+                    >
+                      <Trash2 className="size-3" />
+                    </Button>
+                    {t.workLog && <p className="text-[11px] text-muted-foreground/80 w-full line-clamp-1 break-words">work log: {t.workLog}</p>}
+                  </div>
+                );
+              })}
+              {/* Add task mini-form */}
+              <div className="rounded-xl border border-dashed border-border p-2 flex flex-col sm:flex-row gap-2">
+                <Input
+                  placeholder="New task title"
+                  value={draftFor(p.id).title}
+                  onChange={(e) => setDraft(p.id, { title: e.target.value })}
+                  className="flex-1 h-9 text-sm"
+                  aria-label={`New task title for ${p.name}`}
+                />
+                <Select value={draftFor(p.id).assignee} onValueChange={(v) => setDraft(p.id, { assignee: v })}>
+                  <SelectTrigger className="h-9 w-full sm:w-[180px] text-xs" aria-label="Task assignee"><SelectValue placeholder="Assignee" /></SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    <SelectItem value="none">Unassigned</SelectItem>
+                    {AGENTS.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={draftFor(p.id).priority} onValueChange={(v) => setDraft(p.id, { priority: v })}>
+                  <SelectTrigger className="h-9 w-full sm:w-[110px] text-xs" aria-label="Task priority"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="LOW">Low</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="URGENT">Urgent</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  className="h-9 bg-brand-teal hover:bg-brand-teal/90 text-white"
+                  disabled={!draftFor(p.id).title.trim() || createTaskMut.isPending}
+                  onClick={() => createTaskMut.mutate({ projectId: p.id, title: draftFor(p.id).title, assignee: draftFor(p.id).assignee, priority: draftFor(p.id).priority })}
+                >
+                  {createTaskMut.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Add task
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <FolderKanban className="size-5 text-brand-teal" /> StayEg Projects
+            <Badge variant="outline" className="text-xs">{projects.length} projects</Badge>
+          </DialogTitle>
+          <DialogDescription>
+            Programs, sub-projects and tasks — run the company like a real OS. Assign any agent as lead or task owner.
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* New project (collapsible) */}
+        <div className="rounded-xl border border-border bg-muted/40">
+          <button
+            onClick={() => setFormOpen((v) => !v)}
+            className="w-full flex items-center justify-between px-4 py-2.5 text-sm font-medium hover:bg-muted/60 transition-colors rounded-xl"
+            aria-expanded={formOpen}
+          >
+            <span className="flex items-center gap-2"><Plus className="size-4 text-brand-teal" /> New project</span>
+            {formOpen ? <ChevronUp className="size-4 text-muted-foreground" /> : <ChevronDown className="size-4 text-muted-foreground" />}
+          </button>
+          {formOpen && (
+            <div className="px-4 pb-4 space-y-2">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input placeholder="Project name (what is this program?)" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
+                <Input placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Project description" />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <Select value={parentId} onValueChange={setParentId}>
+                  <SelectTrigger className="w-full text-xs" aria-label="Parent project"><SelectValue placeholder="Parent" /></SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    <SelectItem value="none">Top-level project</SelectItem>
+                    {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.parentId ? '↳ ' : ''}{p.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={leadAgent} onValueChange={setLeadAgent}>
+                  <SelectTrigger className="w-full text-xs" aria-label="Lead agent"><SelectValue placeholder="Lead" /></SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    <SelectItem value="none">No lead</SelectItem>
+                    {AGENTS.map((a) => <SelectItem key={a.id} value={a.id}>{a.name} — {a.role.split(' — ')[0]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger className="w-full text-xs" aria-label="Project priority"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="LOW">Low</SelectItem>
+                    <SelectItem value="MEDIUM">Medium</SelectItem>
+                    <SelectItem value="HIGH">High</SelectItem>
+                    <SelectItem value="URGENT">Urgent</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Project due date" className="text-xs" />
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button className="bg-brand-teal hover:bg-brand-teal/90 text-white" disabled={!name.trim() || createProjectMut.isPending} onClick={() => createProjectMut.mutate()}>
+                  {createProjectMut.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Create project
+                </Button>
+                {createProjectMut.isError && <p className="text-xs text-destructive">Could not create the project. Try again.</p>}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Project tree */}
+        {isLoading ? (
+          <div className="space-y-2 py-4">{[1, 2, 3].map((i) => <div key={i} className="h-16 bg-muted rounded-xl animate-pulse" />)}</div>
+        ) : isError ? (
+          <p className="text-xs text-destructive py-4">Could not load projects. Close and reopen this dialog, or check that the dev server is running.</p>
+        ) : tops.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            No projects yet — create your first program above, or ask Nitya in chat to plan one for you.
+          </div>
+        ) : (
+          <div className="max-h-96 overflow-y-auto space-y-3 pr-1">
+            {tops.map((p) => (
+              <div key={p.id} className="space-y-2">
+                {renderProject(p, false)}
+                {subsOf(p.id).map((sp) => renderProject(sp, true))}
+              </div>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
 // Main hub
 // ────────────────────────────────────────────────────────────
 
@@ -690,7 +1432,7 @@ export default function AgentTeamHub() {
     }
   };
 
-  const [activeId, setActiveId] = useState<string>(() => readSession('agent', 'captain'));
+  const [activeId, setActiveId] = useState<string>(() => readSession('agent', 'nitya'));
   const [language, setLanguage] = useState<string>(() => readSession('lang', 'auto'));
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(() => readSession('chats', {} as Record<string, ChatMsg[]>));
   const [input, setInput] = useState('');
@@ -698,12 +1440,14 @@ export default function AgentTeamHub() {
   const [tasksOpen, setTasksOpen] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [sopsOpen, setSopsOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [voiceOn, setVoiceOn] = useState<boolean>(() => readSession('voice', false));
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const recRef = useRef<ReturnType<SRConstructor> | null>(null);
+  const recRef = useRef<SRInstance | null>(null);
   const micSupported = useMemo(() => getSpeechRecognition() !== null, []);
 
   useEffect(() => {
@@ -804,6 +1548,11 @@ export default function AgentTeamHub() {
           <p className={`text-sm font-medium flex items-center gap-1.5 ${isActive ? 'text-brand-teal' : 'text-foreground'}`}>
             {sub && <span className="text-muted-foreground" title="Reports to senior">↳</span>}
             <span className="truncate">{a.name}</span>
+            {a.id === 'nitya' && (
+              <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 text-[9px] px-1.5 py-0 gap-0.5 shrink-0" title="CEO and founder's right hand">
+                <Sparkles className="size-2.5" /> CEO
+              </Badge>
+            )}
             <span className="size-1.5 rounded-full bg-green-500 shrink-0" title="Online 24/7" />
             {hasChat && !isActive && <span className="size-1.5 rounded-full bg-brand-teal shrink-0" title="Has conversation" />}
           </p>
@@ -829,6 +1578,8 @@ export default function AgentTeamHub() {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" className="bg-brand-teal hover:bg-brand-teal/90 text-white" onClick={() => setMeetingOpen(true)}><Presentation className="size-4" /> Meeting Room</Button>
           <Button variant="outline" size="sm" onClick={() => setTasksOpen(true)}><ListTodo className="size-4" /> Task Board</Button>
+          <Button variant="outline" size="sm" onClick={() => setSopsOpen(true)}><BookOpenCheck className="size-4" /> Standing Orders</Button>
+          <Button variant="outline" size="sm" onClick={() => setProjectsOpen(true)}><FolderKanban className="size-4" /> Projects</Button>
           <Button variant="outline" size="sm" onClick={() => setTelegramOpen(true)}><Radio className="size-4" /> Telegram</Button>
           <Button variant="outline" size="sm" onClick={() => setToolsOpen(true)}><Wrench className="size-4" /> Free Tools</Button>
         </div>
@@ -1022,6 +1773,8 @@ export default function AgentTeamHub() {
       <TaskBoardDialog open={tasksOpen} onOpenChange={setTasksOpen} />
       <TelegramDialog open={telegramOpen} onOpenChange={setTelegramOpen} />
       <FreeToolsDialog open={toolsOpen} onOpenChange={setToolsOpen} />
+      <SopOrdersDialog open={sopsOpen} onOpenChange={setSopsOpen} />
+      <ProjectsDialog open={projectsOpen} onOpenChange={setProjectsOpen} />
       <MeetingRoomDialog open={meetingOpen} onOpenChange={setMeetingOpen} language={language} />
     </div>
   );

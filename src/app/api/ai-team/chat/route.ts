@@ -12,6 +12,9 @@
  *   web_search         — built-in SDK web search (free) for research agents
  *   tasks_read/create/update — the shared AI Team task board (Prisma/SQLite)
  *   free_tools_catalog — Nova's curated free AI tools catalog
+ *   sops_read — founder's standing orders addressed to this agent
+ *   projects_read / project_create / project_update / project_task_* — StayEg OS project tree
+ *   github_overview — recent commits of the StayEg repo (read-only)
  *
  * Auth: ADMIN/STAFF JWT session, OR `x-internal-secret: ADMIN_SECRET`
  * header (used by the Telegram bridge mini-service on this machine only).
@@ -55,6 +58,8 @@ const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0)
 
 interface ToolCtx {
   channel: 'web' | 'telegram';
+  agentId: string;
+  agentDept: string;
 }
 
 async function toolPlatformStats(): Promise<Record<string, unknown>> {
@@ -199,6 +204,217 @@ async function toolTasksUpdate(args: Record<string, unknown>): Promise<Record<st
   }
 }
 
+
+// ── StayEg OS tools: SOPs, projects, GitHub ──────────────────
+
+const SOP_PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+
+async function toolSopsRead(agentId: string, agentDept: string): Promise<Record<string, unknown>> {
+  try {
+    const sops = await prisma.agentSop.findMany({
+      where: { status: 'ACTIVE', OR: [{ agentId }, { dept: agentDept }, { dept: 'ALL' }] },
+      orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }],
+      take: 12,
+    });
+    return {
+      ok: true,
+      count: sops.length,
+      sops: sops.map((x) => ({
+        id: x.id, title: x.title, priority: x.priority, dept: x.dept, agentId: x.agentId || 'ALL',
+        version: x.version, content: x.content.slice(0, 1200),
+      })),
+      note: 'These are the founder\'s standing orders that apply to you. Follow them in every answer.',
+    };
+  } catch (e) {
+    return { ok: false, error: `sops read failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
+const PROJECT_STATUSES = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
+const TASK_STATUSES = ['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE', 'BLOCKED'];
+
+async function toolProjectsRead(): Promise<Record<string, unknown>> {
+  try {
+    const [projects, tasks] = await Promise.all([
+      prisma.aiProject.findMany({ orderBy: [{ createdAt: 'desc' }], take: 40 }),
+      prisma.aiProjectTask.findMany({ orderBy: [{ updatedAt: 'desc' }], take: 120 }),
+    ]);
+    const byProject = new Map<string, Record<string, unknown>[]>();
+    for (const t of tasks) {
+      const key = t.projectId || 'none';
+      if (!byProject.has(key)) byProject.set(key, []);
+      byProject.get(key)!.push({
+        id: t.id, title: t.title, assignee: t.assignee || 'unassigned', status: t.status,
+        priority: t.priority, dueDate: t.dueDate || 'none', workLog: t.workLog.slice(0, 150),
+      });
+    }
+    return {
+      ok: true,
+      projects: projects.map((p) => ({
+        id: p.id, name: p.name, status: p.status, priority: p.priority, progress: p.progress,
+        parentId: p.parentId || null, leadAgent: p.leadAgent || 'none', dueDate: p.dueDate || 'none',
+        description: p.description.slice(0, 200),
+        tasks: byProject.get(p.id) || [],
+      })),
+    };
+  } catch (e) {
+    return { ok: false, error: `projects read failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
+async function toolProjectCreate(args: Record<string, unknown>, createdBy: string): Promise<Record<string, unknown>> {
+  const name = str(args.name).trim();
+  if (!name) return { ok: false, error: 'name is required' };
+  const parentId = str(args.parentId).trim() || null;
+  if (parentId) {
+    const parent = await prisma.aiProject.findUnique({ where: { id: parentId } }).catch(() => null);
+    if (!parent) return { ok: false, error: 'parentId not found — call projects_read first' };
+  }
+  const leadAgent = str(args.leadAgent).trim().toLowerCase() || null;
+  if (leadAgent && !TEAM_IDS.includes(leadAgent)) return { ok: false, error: `leadAgent must be a real team id: ${TEAM_IDS.join(', ')}` };
+  const status = PROJECT_STATUSES.includes(str(args.status).toUpperCase()) ? str(args.status).toUpperCase() : 'PLANNING';
+  const priority = SOP_PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
+  try {
+    const proj = await prisma.aiProject.create({
+      data: {
+        name: name.slice(0, 200),
+        description: str(args.description).slice(0, 3000),
+        parentId, status, priority,
+        leadAgent,
+        dueDate: str(args.dueDate).slice(0, 40) || null,
+        createdBy,
+      },
+    });
+    return { ok: true, created: { id: proj.id, name: proj.name, status: proj.status, parentId: proj.parentId } };
+  } catch (e) {
+    return { ok: false, error: `project create failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
+async function toolProjectUpdate(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const id = str(args.id).trim();
+  if (!id) return { ok: false, error: 'id is required (call projects_read first)' };
+  const data: Record<string, string | number | null> = {};
+  if (str(args.status)) {
+    const st = str(args.status).toUpperCase();
+    if (!PROJECT_STATUSES.includes(st)) return { ok: false, error: `status must be one of ${PROJECT_STATUSES.join(', ')}` };
+    data.status = st;
+  }
+  if (str(args.priority)) {
+    const pr = str(args.priority).toUpperCase();
+    if (!SOP_PRIORITIES.includes(pr)) return { ok: false, error: `priority must be one of ${SOP_PRIORITIES.join(', ')}` };
+    data.priority = pr;
+  }
+  if (args.progress !== undefined && args.progress !== '') {
+    const prog = Math.max(0, Math.min(100, Math.round(num(args.progress))));
+    data.progress = prog;
+  }
+  if (str(args.leadAgent)) {
+    const la = str(args.leadAgent).toLowerCase();
+    if (!TEAM_IDS.includes(la)) return { ok: false, error: `leadAgent must be a real team id: ${TEAM_IDS.join(', ')}` };
+    data.leadAgent = la;
+  }
+  if (args.dueDate !== undefined) data.dueDate = str(args.dueDate).slice(0, 40) || null;
+  if (Object.keys(data).length === 0) return { ok: false, error: 'nothing to update (pass status, priority, progress, leadAgent or dueDate)' };
+  try {
+    const updated = await prisma.aiProject.update({ where: { id }, data });
+    return { ok: true, updated: { id: updated.id, name: updated.name, status: updated.status, progress: updated.progress } };
+  } catch {
+    return { ok: false, error: 'project not found — call projects_read first for real ids' };
+  }
+}
+
+async function toolProjectTaskCreate(args: Record<string, unknown>, createdBy: string): Promise<Record<string, unknown>> {
+  const title = str(args.title).trim();
+  if (!title) return { ok: false, error: 'title is required' };
+  const projectId = str(args.projectId).trim() || null;
+  if (projectId) {
+    const proj = await prisma.aiProject.findUnique({ where: { id: projectId } }).catch(() => null);
+    if (!proj) return { ok: false, error: 'projectId not found — call projects_read first' };
+  }
+  const assignee = str(args.assignee).trim().toLowerCase() || null;
+  if (assignee && !TEAM_IDS.includes(assignee)) return { ok: false, error: `assignee must be a real team id: ${TEAM_IDS.join(', ')}` };
+  const priority = SOP_PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
+  try {
+    const task = await prisma.aiProjectTask.create({
+      data: {
+        title: title.slice(0, 300),
+        details: str(args.details).slice(0, 4000),
+        projectId, assignee, priority,
+        dueDate: str(args.dueDate).slice(0, 40) || null,
+        createdBy,
+      },
+    });
+    return { ok: true, created: { id: task.id, title: task.title, assignee: task.assignee, projectId: task.projectId } };
+  } catch (e) {
+    return { ok: false, error: `task create failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
+async function toolProjectTaskUpdate(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const id = str(args.id).trim();
+  if (!id) return { ok: false, error: 'id is required (call projects_read first)' };
+  const data: Record<string, string | null> = {};
+  if (str(args.status)) {
+    const st = str(args.status).toUpperCase();
+    if (!TASK_STATUSES.includes(st)) return { ok: false, error: `status must be one of ${TASK_STATUSES.join(', ')}` };
+    data.status = st;
+  }
+  if (str(args.workLog)) data.workLog = str(args.workLog).slice(0, 2000);
+  if (str(args.assignee)) {
+    const a = str(args.assignee).toLowerCase();
+    if (!TEAM_IDS.includes(a)) return { ok: false, error: `assignee must be a real team id: ${TEAM_IDS.join(', ')}` };
+    data.assignee = a;
+  }
+  if (str(args.priority)) {
+    const pr = str(args.priority).toUpperCase();
+    if (!SOP_PRIORITIES.includes(pr)) return { ok: false, error: `priority must be one of ${SOP_PRIORITIES.join(', ')}` };
+    data.priority = pr;
+  }
+  if (Object.keys(data).length === 0) return { ok: false, error: 'nothing to update (pass status, workLog, assignee or priority)' };
+  try {
+    const updated = await prisma.aiProjectTask.update({ where: { id }, data });
+    return { ok: true, updated: { id: updated.id, title: updated.title, status: updated.status, assignee: updated.assignee } };
+  } catch {
+    return { ok: false, error: 'task not found — call projects_read first for real ids' };
+  }
+}
+
+async function toolGithubOverview(): Promise<Record<string, unknown>> {
+  const token = process.env.GITHUB_TOKEN || '';
+  const repo = (process.env.GITHUB_REPO || 'durgacap/stayeg').trim();
+  if (!token) return { ok: false, error: 'GITHUB_TOKEN not configured' };
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'stayeg-os' };
+  try {
+    const [repoRes, commitsRes] = await Promise.all([
+      fetch(`https://api.github.com/repos/${repo}`, { headers, cache: 'no-store' }),
+      fetch(`https://api.github.com/repos/${repo}/commits?per_page=10`, { headers, cache: 'no-store' }),
+    ]);
+    if (!repoRes.ok) return { ok: false, error: `github api ${repoRes.status}` };
+    const repoJson = asRecord(await repoRes.json());
+    const commits = commitsRes.ok
+      ? asArray(await commitsRes.json()).map((c) => {
+          const cm = asRecord(c.commit);
+          const author = asRecord(cm.author);
+          return {
+            sha: str(c.sha).slice(0, 7),
+            message: str(cm.message).split('\n')[0].slice(0, 120),
+            author: str(author.name),
+            date: str(author.date),
+          };
+        })
+      : [];
+    return {
+      ok: true,
+      repo: { name: str(repoJson.full_name), branch: str(repoJson.default_branch), visibility: str(repoJson.private) === 'true' ? 'private' : 'public' },
+      recentCommits: commits,
+      note: 'Read-only view. Code changes are proposed by the CTO and applied through the founder\'s approved workflow.',
+    };
+  } catch (e) {
+    return { ok: false, error: `github check failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
 async function executeTool(tool: AgentToolName, args: Record<string, unknown>, ctx: ToolCtx, createdBy: string): Promise<Record<string, unknown>> {
   switch (tool) {
     case 'platform_stats': return toolPlatformStats();
@@ -208,6 +424,13 @@ async function executeTool(tool: AgentToolName, args: Record<string, unknown>, c
     case 'tasks_create': return toolTasksCreate(args, createdBy);
     case 'tasks_update': return toolTasksUpdate(args);
     case 'free_tools_catalog': return { ok: true, catalog: freeToolsCatalogText() };
+    case 'sops_read': return toolSopsRead(ctx.agentId, ctx.agentDept);
+    case 'projects_read': return toolProjectsRead();
+    case 'project_create': return toolProjectCreate(args, createdBy);
+    case 'project_update': return toolProjectUpdate(args);
+    case 'project_task_create': return toolProjectTaskCreate(args, createdBy);
+    case 'project_task_update': return toolProjectTaskUpdate(args);
+    case 'github_overview': return toolGithubOverview();
     default: return { ok: false, error: `unknown tool ${tool}` };
   }
 }
@@ -317,6 +540,42 @@ export async function POST(request: NextRequest) {
     snapshotParts.push('FREE TOOLS CATALOG (real, your curated list):\n' + freeToolsCatalogText());
   }
 
+  // Founder's standing orders — EVERY agent obeys the SOPs addressed to them.
+  try {
+    const sops = await prisma.agentSop.findMany({
+      where: { status: 'ACTIVE', OR: [{ agentId: agent.id }, { dept: agent.dept }, { dept: 'ALL' }] },
+      orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }],
+      take: 10,
+    });
+    if (sops.length > 0) {
+      snapshotParts.push(
+        "FOUNDER'S STANDING ORDERS (SOPs) — these are real instructions from the founder. Follow them in every answer; they override your defaults:\n" +
+        sops
+          .map((x, i) => `${i + 1}. [${x.priority}] ${x.title}: ${x.content.slice(0, 400)}`)
+          .join('\n')
+      );
+    }
+  } catch {
+    // SOP read failure must never break the chat.
+  }
+
+  // Project board snapshot for coordination agents.
+  if (agent.tools.includes('projects_read')) {
+    try {
+      const projects = await prisma.aiProject.findMany({ orderBy: [{ createdAt: 'desc' }], take: 15 });
+      if (projects.length > 0) {
+        const counts = await prisma.aiProjectTask.groupBy({ by: ['projectId', 'status'], _count: { _all: true } });
+        const line = (p: { id: string; name: string; status: string; progress: number; parentId: string | null; leadAgent: string | null }) => {
+          const open = counts.filter((c) => c.projectId === p.id && ['TODO', 'IN_PROGRESS', 'BLOCKED'].includes(c.status)).reduce((a, c) => a + c._count._all, 0);
+          return `- ${p.name}${p.parentId ? ' (sub-project)' : ''}: ${p.status}, ${p.progress}% done, lead: ${p.leadAgent || 'none'}, open tasks: ${open}`;
+        };
+        snapshotParts.push('LIVE PROJECT BOARD (real data, use these exact statuses):\n' + projects.map(line).join('\n'));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   const system: ChatMessage = {
     role: 'assistant',
     content: [
@@ -399,7 +658,7 @@ export async function POST(request: NextRequest) {
       continue;
     }
     toolCalls.push(toolName);
-    const result = await executeTool(toolName, asRecord(turn.args), { channel }, createdBy);
+    const result = await executeTool(toolName, asRecord(turn.args), { channel, agentId: agent.id, agentDept: agent.dept }, createdBy);
     const payload = ('TOOL_RESULT: ' + JSON.stringify(result)).slice(0, MAX_TOOL_CHARS);
     messages.push({ role: 'user', content: payload });
   }
