@@ -8,12 +8,19 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
+import { agentModuleGate } from '@/lib/admin-access';
 
 const MAX_BASE64_CHARS = 12_000_000;
 
 export async function POST(request: NextRequest) {
   const auth = await requireSession(request);
   if ('error' in auth) return auth.error;
+
+  // Main-admin access control: voice AI can be switched off.
+  const gate = await agentModuleGate('voice');
+  if (gate) {
+    return NextResponse.json({ error: gate, gated: true }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => null);
   const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64 : '';

@@ -81,6 +81,8 @@ const NotificationCenter = dynamic(() => import('@/components/stayease/owner/not
 const OpsSettings = dynamic(() => import('@/components/stayease/owner/ops-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const WhatsAppSettings = dynamic(() => import('@/components/stayease/owner/whatsapp-settings').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const AdminDashboard = dynamic(() => import('@/components/stayease/admin/admin-dashboard').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
+// Dedicated admin entrance — ID + password only (no OTP)
+const AdminLoginView = dynamic(() => import('@/components/stayease/admin/admin-login').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 // BizMeals Company OS — internal staff console (role STAFF gets it full-screen)
 const HQConsole = dynamic(() => import('@/components/stayease/hq/console').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const ProfilePage = dynamic(() => import('@/components/stayease/profile/profile-page').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -202,7 +204,7 @@ const OWNER_MOBILE_NAV = [
 // ADMIN_DASHBOARD renders its own complete Company OS shell (brand block,
 // command bar, notifications, account menu) — the public marketing header on
 // top of it was a confusing duplicate with a second Login/Logout row.
-const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'ADMIN_DASHBOARD']);
+const HIDE_HEADER_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'ADMIN_DASHBOARD', 'ADMIN_LOGIN']);
 
 /**
  * Deep-link intent captured ONCE at module load — BEFORE the bootstrap effect
@@ -241,7 +243,7 @@ const DEEPLINK_VIEWS = new Set([
   'QR_SCAN',
 ] as AppView[]);
 // NOTE: TENANT_PROFILE removed — Profile is a bottom-nav tab in the tenant mobile app, nav must stay visible
-const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER', 'OWNER_TENANT_DETAIL']);
+const HIDE_MOBILE_NAV_VIEWS = new Set(['LOGIN', 'SIGNUP', 'FORGOT_PASSWORD', 'ADMIN_LOGIN', 'PRICING', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'PROFILE', 'DATABASE_SETUP_V2', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'PG_DETAIL', 'PG_DIRECTORY_DETAIL', 'FEEDBACK', 'POLLS', 'BOOKING', 'BLOG_POST', 'CLAIM_OFFER', 'OWNER_TENANT_DETAIL']);
 const FOOTER_VIEWS = new Set(['LANDING', 'PG_LISTING', 'PRICING', 'COMMUNITY', 'OWNER_CLAIM', 'TERMS', 'PRIVACY', 'SAFE_USE', 'ABOUT', 'HELP', 'HOW_IT_WORKS', 'CONTACT', 'REFUND_POLICY', 'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER']);
 
 function MobileNav({ items }: { items: typeof TENANT_MOBILE_NAV | typeof OWNER_MOBILE_NAV }) {
@@ -456,6 +458,7 @@ function MainContent() {
     if (currentView === 'LOGIN') return <LoginPage />;
     if (currentView === 'SIGNUP') return <SignupPage />;
     if (currentView === 'FORGOT_PASSWORD') return <ForgotPasswordPage />;
+    if (currentView === 'ADMIN_LOGIN') return <AdminLoginView />;
     if (currentView === 'DATABASE_SETUP_V2') return <DatabaseSetupV2 />;
 
     if (currentRole === 'TENANT' || currentRole === 'VENDOR') {

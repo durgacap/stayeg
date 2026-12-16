@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
+import { agentModuleGate } from '@/lib/admin-access';
 
 const VOICES = ['tongtong', 'chuichui', 'xiaochen', 'jam', 'kazi', 'douji', 'luodo'];
 const MAX_TEXT = 1000;
@@ -20,6 +21,12 @@ const cache = new Map<string, Buffer>();
 export async function POST(request: NextRequest) {
   const auth = await requireSession(request);
   if ('error' in auth) return auth.error;
+
+  // Main-admin access control: voice AI can be switched off.
+  const gate = await agentModuleGate('voice');
+  if (gate) {
+    return NextResponse.json({ error: gate, gated: true }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => null);
   const text = typeof body?.text === 'string' ? body.text.trim() : '';

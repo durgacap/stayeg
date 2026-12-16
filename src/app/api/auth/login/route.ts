@@ -116,11 +116,15 @@ export async function POST(request: NextRequest) {
           // Self-heal GoTrue (fire-and-forget — never block the login)
           void setAuthPassword(email, password).catch(() => {});
         } else {
+          // Admin accounts NEVER get the OTP fallback — password only.
+          const adminAccount = String(user.role || '') === 'ADMIN';
           return NextResponse.json(
             {
-              error: 'That password did not match. You can try again, log in with an OTP code, or reset your password.',
+              error: adminAccount
+                ? 'That admin password did not match. Admin login is password-only — try again or reset your password.'
+                : 'That password did not match. You can try again, log in with an OTP code, or reset your password.',
               code: 'INVALID_PASSWORD',
-              hint: 'otp_available',
+              hint: adminAccount ? 'password_only' : 'otp_available',
             },
             { status: 401 }
           );

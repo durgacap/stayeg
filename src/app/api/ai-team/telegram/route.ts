@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { readFile } from 'fs/promises';
 import path from 'path';
+import { agentModuleGate } from '@/lib/admin-access';
 
 const BRIDGE = process.env.TELEGRAM_BRIDGE_BASE || 'http://127.0.0.1:3030';
 const CONFIG_PATH = path.join(process.cwd(), 'mini-services', 'telegram-agent-bridge', 'config.json');
@@ -68,6 +69,12 @@ export async function POST(request: NextRequest) {
   const auth = await requireSession(request);
   if ('error' in auth) return auth.error;
   if (auth.user.role !== 'ADMIN') return NextResponse.json({ error: 'Forbidden: admin only' }, { status: 403 });
+
+  // Main-admin access control: the Telegram bridge can be switched off.
+  const gate = await agentModuleGate('telegram');
+  if (gate) {
+    return NextResponse.json({ error: gate, gated: true }, { status: 403 });
+  }
 
   const body = await request.json().catch(() => null);
   const action = String(body?.action || '');

@@ -32,6 +32,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getAgent, languageInstruction, AGENTS, type AgentToolName } from '@/lib/ai-team/agents';
 import { freeToolsCatalogText } from '@/lib/ai-team/free-tools';
 import { llmChatComplete, llmWebSearch } from '@/lib/ai/llm';
+import { agentModuleGate } from '@/lib/admin-access';
 
 // Allow long agent turns (tool loop) on serverless hosts like Vercel.
 export const maxDuration = 60;
@@ -543,6 +544,12 @@ export async function POST(request: NextRequest) {
   const langRaw = String(body?.language || 'auto');
   const lang = ['en', 'hi', 'te', 'kn'].includes(langRaw) ? langRaw : 'auto';
   const channel: ToolCtx['channel'] = body?.channel === 'telegram' ? 'telegram' : 'web';
+
+  // ── Main-admin access control: the founder can switch the AI Team off ──
+  const gate = await agentModuleGate(channel === 'telegram' ? 'telegram' : 'ai_team');
+  if (gate) {
+    return NextResponse.json({ success: false, reply: gate, fallback: true, gated: true }, { status: 403 });
+  }
 
   // ── Auth: founder console (JWT session, ADMIN/STAFF) OR internal bridge ──
   let createdBy = 'founder';

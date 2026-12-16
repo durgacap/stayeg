@@ -79,3 +79,5 @@ tool-results/
 scripts/env-self.env
 mini-services/telegram-agent-bridge/config.json
 mini-services/telegram-agent-bridge/bridge.log
+preview-admin-accounts.png
+preview-agent-access*.png

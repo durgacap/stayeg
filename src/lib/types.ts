@@ -84,6 +84,7 @@ export type AppView =
   | 'VENDOR_SERVICES'
   | 'VENDOR_EARNINGS'
   // Admin
+  | 'ADMIN_LOGIN'
   | 'ADMIN_DASHBOARD'
   | 'ADMIN_VERIFICATION'
   | 'ADMIN_USERS'

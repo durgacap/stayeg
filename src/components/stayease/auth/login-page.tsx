@@ -144,8 +144,9 @@ export default function LoginPage() {
       if (data.error) showToast(data.error);
 
       /* ── Password did not match (wrong password OR never saved — the API
-         cannot distinguish). Offer the OTP fallback instead of a dead end. */
-      if (data.code === 'INVALID_PASSWORD' || data.code === 'NO_PASSWORD_SET') {
+         cannot distinguish). Offer the OTP fallback instead of a dead end.
+         ADMIN accounts are PASSWORD-ONLY: no OTP fallback, ever. */
+      if ((data.code === 'INVALID_PASSWORD' || data.code === 'NO_PASSWORD_SET') && data.hint !== 'password_only') {
         setOtpFallback(id);
         if (id.includes('@')) {
           setEmail(id.toLowerCase());
@@ -528,6 +529,13 @@ export default function LoginPage() {
                               <AlertCircle className="size-3 mt-0.5 shrink-0" />
                               New here? Sign up with email verification — then choose your own User ID &amp; password.
                             </p>
+                            <button
+                              onClick={() => setCurrentView('ADMIN_LOGIN')}
+                              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-brand-teal transition-colors"
+                            >
+                              <Shield className="size-3.5" />
+                              StayEg Admin? Sign in with ID &amp; password
+                            </button>
                           </motion.div>
                         ) : loginMethod === 'phone' ? (
                           /* ── Phone Input ── */

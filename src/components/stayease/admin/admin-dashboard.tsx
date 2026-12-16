@@ -29,9 +29,12 @@ import {
   LayoutDashboard, Activity, RefreshCw, LifeBuoy, TrendingUp,
   Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, Inbox,
   Radio, Zap, Clock, ArrowUpRight, ArrowUpDown, LogOut, ChevronDown,
+  UserCog, KeyRound,
 } from 'lucide-react';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
+import AdminLogin from './admin-login';
+import { AdminAccountsView, AgentAccessView } from './admin-access';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -82,9 +85,9 @@ const NotificationsPanel = dynamic(() => import('@/components/stayease/notificat
 // Types
 // ────────────────────────────────────────────────────────────
 
-type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team';
+type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'admins' | 'agents';
 
-const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team'];
+const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'admins', 'agents'];
 
 // The active section survives reloads: stored in sessionStorage AND mirrored
 // to ?tab= in the URL so a refresh, a deep link or a stray reload always
@@ -208,6 +211,13 @@ const NAV_GROUPS: {
       { key: 'ai-team', label: 'AI Team', icon: Bot },
     ],
   },
+  {
+    group: 'Control',
+    items: [
+      { key: 'admins', label: 'Admin Accounts', icon: UserCog },
+      { key: 'agents', label: 'AI Agents Access', icon: KeyRound },
+    ],
+  },
 ];
 
 const SECTION_META: Record<SectionKey, { title: string; subtitle: string }> = {
@@ -217,6 +227,8 @@ const SECTION_META: Record<SectionKey, { title: string; subtitle: string }> = {
   'owner-approval': { title: 'Owner Approvals', subtitle: 'PG Owner signup review' },
   hq: { title: 'Company HQ', subtitle: 'BizMeals Company OS — CRM, projects, HR, payroll' },
   'ai-team': { title: 'AI Team', subtitle: 'Expert AI agents working for StayEg 24/7' },
+  admins: { title: 'Admin Accounts', subtitle: 'Main admin creates and manages every admin login' },
+  agents: { title: 'AI Agents Access', subtitle: 'Switch every AI brain on or off from here' },
 };
 
 const TONES: Record<string, string> = {
@@ -406,6 +418,30 @@ export default function AdminDashboard() {
   const { currentUser, logout } = useAppStore();
   const queryClient = useQueryClient();
 
+  // ── Admin gate: the dashboard only opens for a REAL admin session ──
+  // The dedicated admin login (ID + password, no OTP) is rendered when the
+  // stored JWT is missing or not an ADMIN token. A plain fetch is used
+  // (NOT authFetch) so a non-admin browsing the app never gets auto-logged
+  // out by this check.
+  const [gateState, setGateState] = useState<'checking' | 'ok' | 'denied'>('checking');
+  useEffect(() => {
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
+        const res = await fetch('/api/admin/auth/session', {
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+          cache: 'no-store',
+        });
+        if (!cancelled) setGateState(res.ok ? 'ok' : 'denied');
+      } catch {
+        if (!cancelled) setGateState('denied');
+      }
+    };
+    check();
+    return () => { cancelled = true; };
+  }, []);
+
   // Restored from ?tab= (deep link) or sessionStorage — never silently resets
   const [section, setSection] = useState<SectionKey>(readInitialSection);
   const [collapsed, setCollapsed] = useState(false);
@@ -492,6 +528,18 @@ export default function AdminDashboard() {
   };
 
   const meta = SECTION_META[section];
+
+  // ── Gate rendering: dedicated admin login (ID + password only) ──
+  if (gateState === 'checking') {
+    return (
+      <div className="min-h-screen bg-muted/40 flex items-center justify-center">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (gateState === 'denied') {
+    return <AdminLogin />;
+  }
 
   const sidebarNav = (isMobile = false) => (
     <nav className="flex-1 overflow-y-auto hq-scroll px-3 py-3 space-y-4" aria-label="Admin navigation">
@@ -733,6 +781,12 @@ export default function AdminDashboard() {
                   <DropdownMenuItem onClick={() => navigate('ai-team')} className="gap-2">
                     <Bot className="size-4" />AI Team
                   </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('admins')} className="gap-2">
+                    <UserCog className="size-4" />Admin Accounts
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('agents')} className="gap-2">
+                    <KeyRound className="size-4" />AI Agents Access
+                  </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={logout}
@@ -778,6 +832,8 @@ export default function AdminDashboard() {
               {section === 'owner-approval' && <OwnerApproval />}
               {section === 'hq' && <HQConsole />}
               {section === 'ai-team' && <AgentTeamHub />}
+              {section === 'admins' && <AdminAccountsView />}
+              {section === 'agents' && <AgentAccessView />}
             </motion.div>
           </AnimatePresence>
         </main>

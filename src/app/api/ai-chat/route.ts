@@ -17,6 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
+import { agentModuleGate } from '@/lib/admin-access';
 import { llmChatComplete } from '@/lib/ai/llm';
 
 // Allow the tool loop enough time on serverless hosts like Vercel.
@@ -490,6 +491,12 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireSession(request);
     if ('error' in auth) return auth.error;
+
+    // Main-admin access control: the founder can switch the AI chat off.
+    const gate = await agentModuleGate('chat');
+    if (gate) {
+      return NextResponse.json({ error: gate, gated: true }, { status: 403 });
+    }
 
     const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
     const history: ChatMessage[] = rawMessages
