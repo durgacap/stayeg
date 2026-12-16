@@ -53,13 +53,24 @@ export function middleware(request: NextRequest) {
 
   // Add security headers to all responses
   response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('X-XSS-Protection', '1; mode=block');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.msg91.com https://rgkbkdxfekslaygvjngm.supabase.co wss://rgkbkdxfekslaygvjngm.supabase.co; frame-src https://checkout.razorpay.com;"
-  );
+
+  // The admin project report is intentionally framed by the admin dashboard
+  // (same origin, behind the admin auth check) — everything else stays DENY.
+  if (path === '/api/admin/project-report') {
+    response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+    response.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-ancestors 'self'"
+    );
+  } else {
+    response.headers.set('X-Frame-Options', 'DENY');
+    response.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com; img-src 'self' data: https: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://api.msg91.com https://rgkbkdxfekslaygvjngm.supabase.co wss://rgkbkdxfekslaygvjngm.supabase.co; frame-src 'self' https://checkout.razorpay.com;"
+    );
+  }
   response.headers.set('X-Content-Security-Policy', "default-src 'self'");
 
   // Add CORS headers for API routes

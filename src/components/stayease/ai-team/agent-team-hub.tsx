@@ -26,7 +26,7 @@ import {
   Megaphone, Handshake, Users, CloudCog, PlugZap, FlaskConical, TrendingUp, PenTool,
   Compass, Volume2, VolumeX, Mic, Presentation, Phone,
   Sparkles, Settings2, Crosshair, FolderKanban, BookOpenCheck, Upload, Plus,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, Workflow,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,6 +44,7 @@ import {
 import { authFetch } from '@/lib/api-client';
 import { AGENTS, DEPT_ORDER, LANGUAGES, type AgentDef, type AgentDept } from '@/lib/ai-team/agents';
 import { FREE_TOOLS, FREE_TOOL_CATEGORIES } from '@/lib/ai-team/free-tools';
+import AutomationsDialog from './automations-panel';
 
 // ────────────────────────────────────────────────────────────
 // Types & helpers
@@ -1443,6 +1444,7 @@ export default function AgentTeamHub() {
   const [sopsOpen, setSopsOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
+  const [automationsOpen, setAutomationsOpen] = useState(false);
   const [voiceOn, setVoiceOn] = useState<boolean>(() => readSession('voice', false));
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1580,6 +1582,7 @@ export default function AgentTeamHub() {
           <Button variant="outline" size="sm" onClick={() => setTasksOpen(true)}><ListTodo className="size-4" /> Task Board</Button>
           <Button variant="outline" size="sm" onClick={() => setSopsOpen(true)}><BookOpenCheck className="size-4" /> Standing Orders</Button>
           <Button variant="outline" size="sm" onClick={() => setProjectsOpen(true)}><FolderKanban className="size-4" /> Projects</Button>
+          <Button variant="outline" size="sm" className="border-brand-teal/50 text-brand-teal hover:bg-brand-teal/5" onClick={() => setAutomationsOpen(true)}><Workflow className="size-4" /> Automations</Button>
           <Button variant="outline" size="sm" onClick={() => setTelegramOpen(true)}><Radio className="size-4" /> Telegram</Button>
           <Button variant="outline" size="sm" onClick={() => setToolsOpen(true)}><Wrench className="size-4" /> Free Tools</Button>
         </div>
@@ -1773,6 +1776,7 @@ export default function AgentTeamHub() {
       </div>
 
       <TaskBoardDialog open={tasksOpen} onOpenChange={setTasksOpen} />
+      <AutomationsDialog open={automationsOpen} onOpenChange={setAutomationsOpen} />
       <TelegramDialog open={telegramOpen} onOpenChange={setTelegramOpen} />
       <FreeToolsDialog open={toolsOpen} onOpenChange={setToolsOpen} />
       <SopOrdersDialog open={sopsOpen} onOpenChange={setSopsOpen} />

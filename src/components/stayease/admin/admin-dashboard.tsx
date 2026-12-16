@@ -29,7 +29,7 @@ import {
   LayoutDashboard, Activity, RefreshCw, LifeBuoy, TrendingUp,
   Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, Inbox,
   Radio, Zap, Clock, ArrowUpRight, ArrowUpDown, LogOut, ChevronDown,
-  UserCog, KeyRound,
+  UserCog, KeyRound, FileText,
 } from 'lucide-react';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
@@ -76,6 +76,14 @@ const AgentTeamHub = dynamic(() => import('@/components/stayease/ai-team/agent-t
   ),
 });
 
+// Project Report — the Figma-style project file, admin-only (lazy chunk)
+const ProjectReportView = dynamic(() => import('./project-report'), {
+  ssr: false,
+  loading: () => (
+    <div className="py-16 flex items-center justify-center"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
+  ),
+});
+
 // Notifications bell (live popover, shared with the main app header)
 const NotificationsPanel = dynamic(() => import('@/components/stayease/notifications-panel'), {
   ssr: false,
@@ -85,9 +93,9 @@ const NotificationsPanel = dynamic(() => import('@/components/stayease/notificat
 // Types
 // ────────────────────────────────────────────────────────────
 
-type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'admins' | 'agents';
+type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'report' | 'admins' | 'agents';
 
-const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'admins', 'agents'];
+const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'report', 'admins', 'agents'];
 
 // The active section survives reloads: stored in sessionStorage AND mirrored
 // to ?tab= in the URL so a refresh, a deep link or a stray reload always
@@ -209,6 +217,7 @@ const NAV_GROUPS: {
     items: [
       { key: 'hq', label: 'Company HQ', icon: Building2 },
       { key: 'ai-team', label: 'AI Team', icon: Bot },
+      { key: 'report', label: 'Project Report', icon: FileText },
     ],
   },
   {
@@ -227,6 +236,7 @@ const SECTION_META: Record<SectionKey, { title: string; subtitle: string }> = {
   'owner-approval': { title: 'Owner Approvals', subtitle: 'PG Owner signup review' },
   hq: { title: 'Company HQ', subtitle: 'BizMeals Company OS — CRM, projects, HR, payroll' },
   'ai-team': { title: 'AI Team', subtitle: 'Expert AI agents working for StayEg 24/7' },
+  report: { title: 'Project Report', subtitle: 'The full StayEg project file — design, plan and investor package', },
   admins: { title: 'Admin Accounts', subtitle: 'Main admin creates and manages every admin login' },
   agents: { title: 'AI Agents Access', subtitle: 'Switch every AI brain on or off from here' },
 };
@@ -832,6 +842,7 @@ export default function AdminDashboard() {
               {section === 'owner-approval' && <OwnerApproval />}
               {section === 'hq' && <HQConsole />}
               {section === 'ai-team' && <AgentTeamHub />}
+              {section === 'report' && <ProjectReportView />}
               {section === 'admins' && <AdminAccountsView />}
               {section === 'agents' && <AgentAccessView />}
             </motion.div>

@@ -46,3 +46,16 @@ else
   cp "$ENVF" "$PROJ/.env.backup" 2>/dev/null
   echo "ENV_OK ($(wc -c < "$ENVF") bytes)"
 fi
+
+# ── Automation scheduler heartbeat ─────────────────────────────
+# While we are here every ~5 minutes, also kick the n8n-style automation
+# engine: it runs any due scheduled automations. Silent on failure — the
+# env-guard's exit status must never depend on this.
+ADMIN_SECRET_LINE=$(grep "^ADMIN_SECRET=" "$ENVF" 2>/dev/null | head -1 | cut -d= -f2-)
+if [ -n "$ADMIN_SECRET_LINE" ]; then
+  curl -s --noproxy '*' --max-time 55 \
+    "http://127.0.0.1:3000/api/ai-team/automations/tick" \
+    -H "x-internal-secret: $ADMIN_SECRET_LINE" \
+    -o /dev/null 2>/dev/null || true
+fi
+exit 0

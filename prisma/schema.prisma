@@ -334,3 +334,47 @@ model AiProjectTask {
   @@index([assignee])
   @@index([status])
 }
+
+// ────────────────────────────────────────────────────────────
+// StayEg OS — Automations (n8n-style, but built in). The founder
+// describes a recurring job in plain language; an AI brain turns the
+// prompt into concrete steps; the engine runs them on schedule and
+// every run is tracked with its full output.
+// ────────────────────────────────────────────────────────────
+model Automation {
+  id          String    @id @default(cuid())
+  name        String
+  description String    @default("")
+  prompt      String    @default("") // founder's original plain-language prompt
+  steps       String    @default("[]") // JSON: [{ title, instruction }]
+  schedule    String    @default("") // '' = manual | every_30m | every_1h | every_6h | daily_9am | daily_6pm | weekly_mon_9am
+  status      String    @default("ACTIVE") // ACTIVE, PAUSED
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  lastResult  String    @default("") // short summary of the most recent run
+  createdBy   String    @default("founder")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  runs        AutomationRun[]
+
+  @@index([status])
+  @@index([nextRunAt])
+}
+
+model AutomationRun {
+  id           String     @id @default(cuid())
+  automationId String
+  automation   Automation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  status       String     @default("RUNNING") // RUNNING, SUCCESS, FAILED
+  output       String     @default("") // final report produced by the steps
+  error        String?
+  stepsDone    Int        @default(0)
+  stepsTotal   Int        @default(0)
+  trigger      String     @default("manual") // manual, schedule
+  startedAt    DateTime   @default(now())
+  finishedAt   DateTime?
+
+  @@index([automationId])
+  @@index([status])
+  @@index([startedAt])
+}

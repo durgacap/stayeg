@@ -229,6 +229,8 @@ const DEEPLINK_VIEWS = new Set([
   'TENANT_HOME', 'TENANT_EXPLORE', 'TENANT_MY_STAY', 'TENANT_SUPPORT', 'TENANT_PROFILE',
   'FEEDBACK', 'POLLS', 'LOGIN', 'SIGNUP', 'PROFILE',
   'BLOG_LIST', 'BLOG_POST', 'CLAIM_OFFER',
+  // Dedicated admin login + the Company OS dashboard (auth enforced inside)
+  'ADMIN_LOGIN', 'ADMIN_DASHBOARD',
   // Detail views with persisted selection — a refresh (or shared link) on a
   // directory PG page restores the SAME listing instead of bouncing to Explore.
   'PG_DIRECTORY_DETAIL',

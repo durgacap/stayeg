@@ -1,9 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "bun run build",
+  "buildCommand": "prisma generate && next build",
   "installCommand": "bun install",
-  "devCommand": "bun run dev",
-  "outputDirectory": ".next",
-  "regions": ["bom1"]
+  "regions": ["bom1"],
+  "crons": [
+    {
+      "path": "/api/ai-team/automations/tick",
+      "schedule": "0 3 * * *"
+    }
+  ]
 }

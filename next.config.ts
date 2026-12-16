@@ -26,5 +26,10 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
+  // The admin-only project report API reads the designed report files from
+  // docs/ at runtime — include them in the serverless bundle (needed on Vercel).
+  outputFileTracingIncludes: {
+    '/api/admin/project-report': ['./docs/**'],
+  },
 };
 export default nextConfig;
