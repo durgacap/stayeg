@@ -421,11 +421,52 @@ async function toolGithubOverview(): Promise<Record<string, unknown>> {
   }
 }
 
+const SOCIAL_PLATFORM_HINTS: Record<string, string> = {
+  youtube: 'site:youtube.com',
+  instagram: 'site:instagram.com',
+  facebook: 'site:facebook.com',
+  linkedin: 'site:linkedin.com',
+  reddit: '(site:reddit.com OR site:quora.com)',
+  x: '(site:x.com OR site:twitter.com)',
+  any: '',
+};
+
+/**
+ * social_research — free public research across YouTube / Instagram / Facebook /
+ * LinkedIn / Reddit / X for marketing agents. No API keys needed: powered by the
+ * shared search fallback chain (workspace search or DuckDuckGo on Vercel).
+ */
+async function toolSocialResearch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const topic = str(args.topic).trim();
+  if (!topic) return { ok: false, error: 'topic is required' };
+  const platform = str(args.platform).trim().toLowerCase() || 'youtube';
+  const hint = SOCIAL_PLATFORM_HINTS[platform];
+  if (hint === undefined) {
+    return { ok: false, error: `platform must be one of: ${Object.keys(SOCIAL_PLATFORM_HINTS).join(', ')}` };
+  }
+  const query = `${topic} ${hint}`.trim();
+  const recency = num(args.recency_days) > 0 ? num(args.recency_days) : 90;
+  try {
+    const results = await llmWebSearch(query.slice(0, 300), recency);
+    return {
+      ok: true,
+      platform,
+      query,
+      count: results.length,
+      results: results.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet, source: r.source })),
+      note: results.length === 0 ? 'No results found — propose the plan from your own marketing expertise instead.' : undefined,
+    };
+  } catch (e) {
+    return { ok: false, error: `social_research failed: ${e instanceof Error ? e.message : 'unknown'}` };
+  }
+}
+
 async function executeTool(tool: AgentToolName, args: Record<string, unknown>, ctx: ToolCtx, createdBy: string): Promise<Record<string, unknown>> {
   switch (tool) {
     case 'platform_stats': return toolPlatformStats();
     case 'system_health': return toolSystemHealth();
     case 'web_search': return toolWebSearch(args);
+    case 'social_research': return toolSocialResearch(args);
     case 'tasks_read': return toolTasksRead();
     case 'tasks_create': return toolTasksCreate(args, createdBy);
     case 'tasks_update': return toolTasksUpdate(args);

@@ -16,6 +16,7 @@ export type AgentToolName =
   | 'platform_stats'
   | 'system_health'
   | 'web_search'
+  | 'social_research'
   | 'tasks_read'
   | 'tasks_create'
   | 'tasks_update'
@@ -414,7 +415,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Summarises long articles into 5-bullet briefs',
       'Finds viral and trending topics relevant to PG living in Bangalore',
     ],
-    tools: ['web_search'],
+    tools: ['web_search', 'social_research'],
     quickPrompts: [
       { label: 'Trend scan', prompt: 'Search the web for the latest news and trends about PG accommodations in Bangalore this month and brief me in 5 bullets.' },
       { label: 'Competitor scan', prompt: 'Research top PG booking competitors in India (like Stanza Living, Zolo, NoBroker) and summarise what they advertise best.' },
@@ -461,7 +462,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Positions StayEg like Zomato-for-stays in all messaging',
       'Reports funnel numbers weekly with next experiments',
     ],
-    tools: ['platform_stats', 'web_search'],
+    tools: ['platform_stats', 'web_search', 'social_research'],
     voice: 'tongtong',
     quickPrompts: [
       { label: '30-day growth plan', prompt: 'Give me a 30-day zero-budget growth plan to get more tenant bookings on StayEg in Bangalore.' },
@@ -510,7 +511,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Backlink and internal-link plans for every new blog',
       'Simple weekly rank-tracking routine the founder can run',
     ],
-    tools: ['web_search'],
+    tools: ['web_search', 'social_research'],
     voice: 'jam',
     quickPrompts: [
       { label: 'Keyword map', prompt: 'Build a keyword map for StayEg: 10 primary keywords for Bangalore PG booking with intent and target page for each.' },
@@ -535,7 +536,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps the StayEg voice: warm, local, honest, useful',
       'Researches trending topics before writing — never stale content',
     ],
-    tools: ['web_search'],
+    tools: ['web_search', 'social_research'],
     voice: 'xiaochen',
     quickPrompts: [
       { label: 'Blog outline', prompt: 'Outline a 3000-character SEO blog: "How to book a safe PG in Bangalore without broker fees" with H2s, FAQ and internal link ideas.' },
@@ -560,7 +561,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Qualifies leads: size, area, fit — ranked lists for Karthik',
       'Maps competitor coverage: which areas are untapped',
     ],
-    tools: ['web_search'],
+    tools: ['web_search', 'social_research'],
     voice: 'jam',
     quickPrompts: [
       { label: 'Target areas', prompt: 'List 10 PG-dense areas in Bangalore we should target for owner acquisition, ranked by opportunity.' },

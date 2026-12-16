@@ -237,15 +237,117 @@ async function geminiChatComplete(messages: LlmMessage[]): Promise<string> {
 }
 
 // ────────────────────────────────────────────────────────────
+// Backup brains: free-tier OpenAI-compatible providers.
+// Each activates automatically when its env var exists (no key = skipped).
+// All are genuinely free tiers — no credit card:
+//   Groq          — free API key at console.groq.com (fast Llama 3.3 70B)
+//   OpenRouter    — free API key at openrouter.ai (':free' models)
+//   GitHub Models — free with a GitHub token (GPT-4o-mini class)
+// ────────────────────────────────────────────────────────────
+
+interface OaProvider {
+  url: string;
+  model: string;
+  envVars: string[];
+  extraHeaders?: Record<string, string>;
+  label: string;
+}
+
+const OA_PROVIDERS: Record<string, OaProvider> = {
+  groq: {
+    url: 'https://api.groq.com/openai/v1/chat/completions',
+    model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    envVars: ['GROQ_API_KEY'],
+    label: 'groq',
+  },
+  openrouter: {
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+    envVars: ['OPENROUTER_API_KEY'],
+    extraHeaders: { 'X-Title': 'StayEg AI Team' },
+    label: 'openrouter',
+  },
+  'github-models': {
+    url: 'https://models.github.ai/inference/chat/completions',
+    model: process.env.GITHUB_MODELS_MODEL || 'openai/gpt-4o-mini',
+    envVars: ['GITHUB_MODELS_TOKEN', 'GITHUB_PAT'],
+    label: 'github-models',
+  },
+};
+
+function oaProviderKey(p: OaProvider): string {
+  for (const name of p.envVars) {
+    const v = (process.env[name] || '').trim();
+    if (v) return v;
+  }
+  return '';
+}
+
+async function oaChatComplete(providerId: string, messages: LlmMessage[]): Promise<string> {
+  const p = OA_PROVIDERS[providerId];
+  const key = oaProviderKey(p);
+  if (!key) throw new Error(`${p.label} key not configured`);
+
+  const normalized = messages.map((m, i) => ({
+    // Our convention: first non-user message is the system prompt.
+    role: i === 0 && m.role !== 'user' ? 'system' : m.role === 'user' ? 'user' : 'assistant',
+    content: m.content,
+  }));
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), LLM_TIMEOUT_MS);
+  try {
+    const res = await fetch(p.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${key}`,
+        ...(p.extraHeaders || {}),
+      },
+      body: JSON.stringify({
+        model: p.model,
+        messages: normalized,
+        temperature: 0.75,
+        max_tokens: 4096,
+      }),
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+    const data = (await res.json().catch(() => null)) as {
+      choices?: { message?: { content?: string } }[];
+      error?: { message?: string } | null;
+    } | null;
+    if (!res.ok) {
+      const msg = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(`${p.label}: ${msg}`);
+    }
+    const text = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (!text) throw new Error(`${p.label}: empty response`);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ────────────────────────────────────────────────────────────
 // Diagnostics (used by /api/health — reports status, never secrets)
 // ────────────────────────────────────────────────────────────
 
 export function aiBrainStatus(): Record<string, unknown> {
-  const hasKey = geminiApiKey().length > 0;
+  const backupBrains = Object.entries(OA_PROVIDERS)
+    .filter(([, p]) => oaProviderKey(p))
+    .map(([id]) => id);
+  const hasGemini = geminiApiKey().length > 0;
+  const liveBrain = hasGemini
+    ? `gemini (${geminiModel()})`
+    : backupBrains.length > 0
+      ? backupBrains[0]
+      : 'not configured — add GEMINI_API_KEY in hosting env vars';
   return {
     workspace_brain: 'zai (built-in, free)',
-    live_brain: hasKey ? `gemini ready (${geminiModel()})` : 'not configured — add GEMINI_API_KEY in hosting env vars',
-    gemini_key_present: hasKey,
+    live_brain: liveBrain,
+    gemini_key_present: hasGemini,
+    backup_brains_connected: backupBrains,
   };
 }
 
@@ -256,46 +358,35 @@ export function aiBrainStatus(): Record<string, unknown> {
 export async function llmChatComplete(messages: LlmMessage[]): Promise<string> {
   const errors: string[] = [];
 
-  // 1) Workspace brain (free, sandbox / self-hosted machines).
-  if (!IS_VERCEL) {
+  // Build the provider chain in priority order. Every provider is free.
+  type Attempt = { label: string; run: () => Promise<string> };
+  const attempts: Attempt[] = [];
+
+  if (!IS_VERCEL) attempts.push({ label: 'zai', run: () => zaiChatComplete(messages) });
+  if (geminiApiKey()) attempts.push({ label: 'gemini', run: () => geminiChatComplete(messages) });
+  for (const [id, p] of Object.entries(OA_PROVIDERS)) {
+    if (oaProviderKey(p)) attempts.push({ label: id, run: () => oaChatComplete(id, messages) });
+  }
+  if (IS_VERCEL && !geminiApiKey()) {
+    // Live site with no brain configured yet — one last Z.ai attempt, then a
+    // clear, actionable error instead of silent failure.
+    attempts.push({ label: 'zai', run: () => zaiChatComplete(messages) });
+  }
+
+  for (const attempt of attempts) {
     try {
-      const reply = await zaiChatComplete(messages);
+      const reply = await attempt.run();
       if (reply) return reply;
-      errors.push('zai: empty reply');
+      errors.push(`${attempt.label}: empty reply`);
     } catch (e) {
-      errors.push(`zai: ${e instanceof Error ? e.message : 'unknown error'}`);
+      errors.push(`${attempt.label}: ${e instanceof Error ? e.message : 'unknown error'}`);
     }
   }
 
-  // 2) Live brain (Vercel) — Gemini free tier.
-  if (geminiApiKey()) {
-    try {
-      const reply = await geminiChatComplete(messages);
-      if (reply) return reply;
-      errors.push('gemini: empty reply');
-    } catch (e) {
-      errors.push(`gemini: ${e instanceof Error ? e.message : 'unknown error'}`);
-    }
-  } else if (IS_VERCEL) {
-    // No key yet on the live site — still give Z.ai one chance in case the
-    // host can reach it, then fail with a clear, actionable error.
-    try {
-      const reply = await zaiChatComplete(messages);
-      if (reply) return reply;
-      errors.push('zai: empty reply');
-    } catch (e) {
-      errors.push(`zai: ${e instanceof Error ? e.message : 'unknown error'}`);
-    }
-    throw new Error(
-      `no AI brain on live site -> ${errors.join(' | ')} -> add GEMINI_API_KEY in Vercel env vars (free key: aistudio.google.com/apikey)`
-    );
+  if (attempts.length === 0) {
+    throw new Error('no AI brain configured — add GEMINI_API_KEY (free: aistudio.google.com/apikey)');
   }
-
-  throw new Error(
-    errors.length > 0
-      ? `all AI providers failed -> ${errors.join(' | ')}`
-      : 'no AI provider configured'
-  );
+  throw new Error(`all AI brains failed -> ${errors.join(' | ')}`);
 }
 
 // ────────────────────────────────────────────────────────────
