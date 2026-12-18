@@ -1,0 +1,12 @@
+{
+  "name": "stayeg-voice-service",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node index.ts"
+  },
+  "dependencies": {
+    "msedge-tts": "2.1.1"
+  },
+  "type": "module"
+}

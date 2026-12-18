@@ -48,6 +48,8 @@ export function blobToBase64(blob: Blob): Promise<string> {
 
 /**
  * Play an audio blob and resolve when it finishes (rejects on failure).
+ * rate: playback speed (0.8–1.3) — applied via playbackRate so the server
+ * audio can stay natural while the founder can still pick a calmer pace.
  * Includes a playback watchdog: on some devices (headless browsers, blocked
  * audio output, suspended autoplay) the 'ended' event never fires — without
  * this watchdog Talking Mode would hang on "she is speaking" forever.
@@ -55,10 +57,13 @@ export function blobToBase64(blob: Blob): Promise<string> {
  *   - time stops advancing for 3s     -> resolve (treat as finished, move on)
  *   - absolute cap 90s                -> resolve
  */
-export function playAudioBlob(blob: Blob, register?: (a: HTMLAudioElement | null) => void): Promise<void> {
+export function playAudioBlob(blob: Blob, register?: (a: HTMLAudioElement | null) => void, rate?: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
+    if (rate && Number.isFinite(rate)) {
+      audio.playbackRate = Math.min(1.3, Math.max(0.8, rate));
+    }
     let done = false;
     let lastTime = -1;
     let stallPolls = 0;
@@ -121,8 +126,9 @@ export function browserSpeak(text: string, register?: (u: SpeechSynthesisUtteran
       const clean = text.replace(/[*_#`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 700);
       if (!clean) return resolve(false);
       const utter = new SpeechSynthesisUtterance(clean);
-      utter.rate = 1.0;
-      utter.pitch = 1.05;
+      // Calm, human pacing — the founder asked for natural, NOT expressive.
+      utter.rate = 0.95;
+      utter.pitch = 1.0;
       const pick = () => {
         const voices = synth.getVoices() || [];
         for (const lang of LANG_PREFS) {
@@ -209,6 +215,8 @@ async function serverTtsChunk(text: string, voice: string, speed: number): Promi
  * Speak a full reply, honouring the chosen engine, with automatic fallback:
  *   server voice fails on some chunk -> the rest switches to the device voice
  *   (a half-spoken reply is worse than a differently-voiced one).
+ * Natural rhythm: a short pause between sentence chunks so she breathes like a
+ * person instead of machine-gunning sentences (the founder's feedback).
  * Returns the engine that actually produced the audio, or 'failed'.
  */
 export async function speakText(
@@ -223,12 +231,16 @@ export async function speakText(
 
   if (engine === 'server') {
     let spokeAny = false;
-    for (const chunk of chunkText(clean)) {
+    const chunks = chunkText(clean);
+    for (let ci = 0; ci < chunks.length; ci++) {
+      const chunk = chunks[ci];
       const blob = await serverTtsChunk(chunk, voice, speed);
       if (!blob) break; // fall to device voice for everything remaining
       try {
-        await playAudioBlob(blob, registerAudio);
+        await playAudioBlob(blob, registerAudio, speed);
         spokeAny = true;
+        // Small human pause between sentences (not after the last one).
+        if (ci < chunks.length - 1) await new Promise((r) => setTimeout(r, 220));
       } catch {
         break;
       }

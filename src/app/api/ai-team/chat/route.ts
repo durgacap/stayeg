@@ -19,7 +19,7 @@
  * Auth: ADMIN/STAFF JWT session, OR `x-internal-secret: ADMIN_SECRET`
  * header (used by the Telegram bridge mini-service on this machine only).
  *
- * Request:  { agentId, messages: [{role:'user'|'assistant',content}], language?: 'en'|'hi'|'te'|'kn'|'auto', channel?: 'web'|'telegram' }
+ * Request:  { agentId, messages: [{role:'user'|'assistant',content}], language?: 'en'|'hi'|'te'|'kn'|'auto', channel?: 'web'|'telegram', mode?: 'voice' }
  * Response: { success:true, reply, agent: {id,name,role}, toolCalls?: string[] }
  *           or (HTTP 200, soft failure) { success:false, reply, fallback:true }
  */
@@ -151,11 +151,31 @@ async function toolTasksRead(): Promise<Record<string, unknown>> {
   }
 }
 
+/**
+ * Accepts a real team id ("qa") OR a human name ("Arjun", "Arjun Patel").
+ * Models keep sending names; rejecting them made agents claim work they
+ * could not finish. Resolve generously.
+ */
+function resolveAssignee(raw: string): string | null {
+  const v = raw.trim().toLowerCase();
+  if (!v) return null;
+  if (TEAM_IDS.includes(v)) return v;
+  const hit = AGENTS.find((a) =>
+    a.id === v ||
+    a.name.toLowerCase() === v ||
+    a.name.toLowerCase().split(/\s+/)[0] === v ||
+    a.name.toLowerCase().split(/\s+/).slice(-1)[0] === v,
+  );
+  return hit ? hit.id : null;
+}
+
 async function toolTasksCreate(args: Record<string, unknown>, createdBy: string): Promise<Record<string, unknown>> {
   const title = str(args.title).trim();
   if (!title) return { ok: false, error: 'title is required' };
-  let assignee = str(args.assignee).trim().toLowerCase() || 'captain';
-  if (!TEAM_IDS.includes(assignee)) assignee = 'captain';
+  const rawAssignee = str(args.assignee).trim();
+  const resolved = resolveAssignee(rawAssignee);
+  const assignee = resolved || 'captain';
+  const warning = rawAssignee && !resolved ? `assignee "${rawAssignee}" is not on the team — task assigned to Captain Aarya instead.` : undefined;
   const priority = PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
   try {
     const task = await prisma.aiTeamTask.create({
@@ -169,7 +189,7 @@ async function toolTasksCreate(args: Record<string, unknown>, createdBy: string)
         createdBy,
       },
     });
-    return { ok: true, created: { id: task.id, title: task.title, assignee: task.assignee, priority: task.priority, dueDate: task.dueDate || 'none' } };
+    return { ok: true, created: { id: task.id, title: task.title, assignee: task.assignee, priority: task.priority, dueDate: task.dueDate || 'none' }, ...(warning ? { warning } : {}) };
   } catch (e) {
     return { ok: false, error: `task create failed: ${e instanceof Error ? e.message : 'unknown'}` };
   }
@@ -334,13 +354,24 @@ async function toolProjectUpdate(args: Record<string, unknown>): Promise<Record<
 async function toolProjectTaskCreate(args: Record<string, unknown>, createdBy: string): Promise<Record<string, unknown>> {
   const title = str(args.title).trim();
   if (!title) return { ok: false, error: 'title is required' };
-  const projectId = str(args.projectId).trim() || null;
+  // Accept a real project id OR the project name — models keep sending the
+  // name, and a hard failure made them narrate success instead of retrying.
+  let projectId = str(args.projectId).trim() || null;
   if (projectId) {
-    const proj = await prisma.aiProject.findUnique({ where: { id: projectId } }).catch(() => null);
-    if (!proj) return { ok: false, error: 'projectId not found — call projects_read first' };
+    let proj = await prisma.aiProject.findUnique({ where: { id: projectId } }).catch(() => null);
+    if (!proj) {
+      proj = await prisma.aiProject.findFirst({
+        where: { OR: [{ name: projectId }, { name: { startsWith: projectId } }] },
+      }).catch(() => null);
+    }
+    if (!proj) return { ok: false, error: 'project not found — call projects_read first and use a real project id or exact name' };
+    projectId = proj.id;
   }
-  const assignee = str(args.assignee).trim().toLowerCase() || null;
-  if (assignee && !TEAM_IDS.includes(assignee)) return { ok: false, error: `assignee must be a real team id: ${TEAM_IDS.join(', ')}` };
+  const rawAssignee = str(args.assignee).trim();
+  const assignee = rawAssignee ? resolveAssignee(rawAssignee) : null;
+  if (rawAssignee && !assignee) {
+    return { ok: false, error: `assignee "${rawAssignee}" is unknown. Use a team id (nitya, captain, qa, cto, backend, support...) or an agent name like "Arjun Patel".` };
+  }
   const priority = SOP_PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
   try {
     const task = await prisma.aiProjectTask.create({
@@ -574,6 +605,10 @@ export async function POST(request: NextRequest) {
   const langRaw = String(body?.language || 'auto');
   const lang = ['en', 'hi', 'te', 'kn'].includes(langRaw) ? langRaw : 'auto';
   const channel: ToolCtx['channel'] = body?.channel === 'telegram' ? 'telegram' : 'web';
+  // Voice-call mode (Talking Mode): the reply is SPOKEN aloud, so it must be
+  // short and human — the founder said the old voice sounded robotic and
+  // over-expressive. One rule fixes it: talk like a person on a call.
+  const voiceMode = body?.mode === 'voice';
 
   // ── Main-admin access control: the founder can switch the AI Team off ──
   const gate = await agentModuleGate(channel === 'telegram' ? 'telegram' : 'ai_team');
@@ -610,6 +645,9 @@ export async function POST(request: NextRequest) {
   const channelRule = channel === 'telegram'
     ? 'You are replying inside Telegram: keep the final answer under 300 words, plain text only (no markdown tables), short lines.'
     : 'You are replying inside the StayEg AI Team console: concise, structured, plain text with simple dashes for lists.';
+  const voiceRule = voiceMode
+    ? 'VOICE CALL RULE — everything you write is spoken aloud in a live voice call: (1) Keep it SHORT: 1-3 short sentences unless the human explicitly asks for details. (2) Talk like a real person on a phone call — natural, calm, warm; small pauses via commas and periods. (3) NEVER use markdown, bullets, asterisks, numbered lists, emojis or symbols like "->". (4) One idea per message; if there is more, offer "want me to continue?". (5) Numbers and names are fine — read them out simply. (6) No stage directions, no acting notes, just natural speech.'
+    : '';
 
   // Live snapshots — deterministic grounding so agents report real numbers.
   const snapshotParts: string[] = [];
@@ -651,9 +689,9 @@ export async function POST(request: NextRequest) {
         const counts = await prisma.aiProjectTask.groupBy({ by: ['projectId', 'status'], _count: { _all: true } });
         const line = (p: { id: string; name: string; status: string; progress: number; parentId: string | null; leadAgent: string | null }) => {
           const open = counts.filter((c) => c.projectId === p.id && ['TODO', 'IN_PROGRESS', 'BLOCKED'].includes(c.status)).reduce((a, c) => a + c._count._all, 0);
-          return `- ${p.name}${p.parentId ? ' (sub-project)' : ''}: ${p.status}, ${p.progress}% done, lead: ${p.leadAgent || 'none'}, open tasks: ${open}`;
+          return `- id: ${p.id} — ${p.name}${p.parentId ? ' (sub-project)' : ''}: ${p.status}, ${p.progress}% done, lead: ${p.leadAgent || 'none'}, open tasks: ${open}`;
         };
-        snapshotParts.push('LIVE PROJECT BOARD (real data, use these exact statuses):\n' + projects.map(line).join('\n'));
+        snapshotParts.push('LIVE PROJECT BOARD (real data, use these exact statuses). To add a task to one of these projects you MUST pass its id as projectId in project_task_create:\n' + projects.map(line).join('\n'));
       }
     } catch {
       // ignore
@@ -669,6 +707,7 @@ export async function POST(request: NextRequest) {
       `TEAMMATES: ${AGENTS.map((a) => `${a.name} (${a.role})`).join('; ')}. You are a real team — when a question belongs to another teammate's specialty, say so and what you would hand to them.`,
       `LANGUAGE: ${languageInstruction(lang)}`,
       channelRule,
+      ...(voiceRule ? [voiceRule] : []),
       `Today is ${new Date().toISOString().slice(0, 10)} (IST). The human you are talking to is the founder (or a team member they authorised) — address them naturally, never call them by your own name.`,
       ...(snapshotParts.length > 0 ? ['REAL-TIME DATA (authoritative):\n' + snapshotParts.join('\n\n')] : []),
     ].join('\n\n'),
@@ -699,7 +738,13 @@ export async function POST(request: NextRequest) {
   const ACTION_WORDS = /\b(create|created|creates|add|added|assign|assigned|update|updated|delete|remove|make|made|build|plan|schedule|run|track|report|stats|statistics|status|health|github|commit|search|research|find|list|show|read|post|campaign|ticket|sop|sops|project|projects|task|tasks|board|onboard|draft|write|prepare|summar|analy)/i;
   // Claims of COMPLETED work — used only to catch "I created it" lies, never
   // to block normal conversation (the old JSON straitjacket is gone).
-  const CLAIM_WORDS = /\b(i('ve| have| had)? ?(already )?(created|added|assigned|updated|deleted|removed|completed|finished|scheduled|fixed|deployed|posted|prepared|made|built|set up)|done and dusted|task is done|project is live)\b/i;
+  // NOTE: no single leading \b — a \b before the group would kill the
+  // "**Project**" alternative (no word boundary before a '*'). Boundaries are
+  // placed per-alternative instead.
+  const CLAIM_WORDS = /(i('ve| have| had)? ?(already )?(created|added|assigned|updated|deleted|removed|completed|finished|scheduled|fixed|deployed|posted|prepared|made|built|set up)\b|(added|created|assigned|scheduled|completed)\s+(a|an|the|another|one)?\s*(task|project|sub-?project|sop|ticket|campaign)\b|done[!.,]|done done|done and dusted|task is done|project is live|(task|project)\*? ?(is|has been) ?(created|added|assigned|done|complete[ds]?)|here('s| is) (the|a) (task|project|plan|breakdown)|\*\*(task|project|assignee|status)\*\*|✅)/i;
+  // Promises of FUTURE work in the reply itself ("now I'll create the task") —
+  // the model narrating what it is ABOUT to do instead of actually doing it.
+  const ACTION_PROMISE = /\b(now i'?ll|i will|i'?ll|let me|going to|shall i)\s+(now\s+)?(create|add|assign|update|delete|remove|make|build|set up|schedule|post|fix|write|prepare|break(ing)? (it )?down|split)/i;
   const lastFounderMessage = (() => {
     for (let idx = messages.length - 1; idx >= 0; idx--) {
       const c = messages[idx].content;
@@ -709,7 +754,7 @@ export async function POST(request: NextRequest) {
   })();
   const workIntent = ACTION_WORDS.test(lastFounderMessage);
   let nudges = 0;
-  const MAX_NUDGES = 1;
+  const MAX_NUDGES = 2;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let content = '';
@@ -724,12 +769,15 @@ export async function POST(request: NextRequest) {
     const turns = extractJsonObjects(cleaned);
     if (turns.length === 0) {
       // Natural human reply — ALWAYS delivered instantly. The founder NEVER
-      // sees protocol machinery or "JSON blocking". The only exception is a
-      // single gentle internal nudge when the reply CLAIMS finished work while
-      // no tool was ever called — that protects real actions, not conversation.
+      // sees protocol machinery or "JSON blocking". The only exception:
+      // (a) the reply CLAIMS finished work while no tool was ever called, or
+      // (b) the reply PROMISES more work ("now I'll create the task") — the
+      //     model narrating instead of executing. One gentle internal nudge
+      //     forces the real tool call; conversation itself is never blocked.
       if (cleaned.length > 0 && !cleaned.startsWith('{')) {
+        const promisesMore = ACTION_PROMISE.test(cleaned);
         const claimsWork = workIntent && toolCalls.length === 0 && CLAIM_WORDS.test(cleaned);
-        if (!claimsWork || nudges >= MAX_NUDGES) {
+        if ((!claimsWork && !promisesMore) || nudges >= MAX_NUDGES) {
           return NextResponse.json({
             success: true,
             reply: cleaned.slice(0, 6000),
@@ -738,9 +786,12 @@ export async function POST(request: NextRequest) {
           });
         }
         nudges += 1;
+        console.error(`ai-team chat: NUDGE #${nudges} fired for ${agent.id} (claim=${claimsWork}, promise=${promisesMore}, toolsSoFar=${toolCalls.length})`);
         messages.push({
           role: 'user',
-          content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your reply sounds like you already finished an action, but no tool was called, so that claim would be false. If an action is still needed, output ONE tool call now: {"tool":"<name>","args":{...}} (JSON is ONLY for tool calls). If no action is needed, keep your reply exactly as it was — plain, natural human text. Never mention this note, never mention JSON.',
+          content: promisesMore
+            ? 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your reply promises work you have not actually done yet (e.g. "now I will create the task"). Do it RIGHT NOW: output ONE tool call — {"tool":"<name>","args":{...}} — then continue until the work is really done, and only then answer the human in plain text. A promise is not an action. Never mention this note, never mention JSON.'
+            : 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your reply sounds like you already finished an action, but no tool was called, so that claim would be false. If an action is still needed, output ONE tool call now: {"tool":"<name>","args":{...}} (JSON is ONLY for tool calls). If no action is needed, keep your reply exactly as it was — plain, natural human text. Never mention this note, never mention JSON.',
         });
         continue;
       }
@@ -781,6 +832,9 @@ export async function POST(request: NextRequest) {
       }
       toolCalls.push(toolName);
       const result = await executeTool(toolName, asRecord(turn.args), { channel, agentId: agent.id, agentDept: agent.dept }, createdBy);
+      // Transparent machinery: every real tool result lands in dev.log so the
+      // founder can audit that agents DO the work they claim.
+      console.error('ai-team chat: tool', toolName, '→', JSON.stringify(result).slice(0, 240));
       const payload = ('TOOL_RESULT: ' + JSON.stringify(result)).slice(0, MAX_TOOL_CHARS);
       messages.push({ role: 'user', content: payload });
       executed = true;

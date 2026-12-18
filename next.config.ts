@@ -3,7 +3,10 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: [
     "*.space.z.ai",
   ],
-  serverExternalPackages: ['bcryptjs', 'jsonwebtoken', 'razorpay', 'resend'],
+  // msedge-tts must stay unbundled: the WebSocket handshake + SecMsGec token
+  // generation break when webpack/turbopack transforms the package (empty
+  // audio responses). Running it from node_modules keeps the voices working.
+  serverExternalPackages: ['bcryptjs', 'jsonwebtoken', 'razorpay', 'resend', 'msedge-tts'],
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "images.unsplash.com" },

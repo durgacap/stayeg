@@ -1,30 +1,37 @@
 'use client';
 
 /**
- * Talking Mode — a REAL voice conversation with an AI teammate.
+ * Talking Mode — a REAL voice conversation with an AI teammate, in a compact
+ * SIDEBAR, not a full-window takeover.
+ *
+ * Founder's orders implemented here:
+ *   1. SIMPLE SIDEBAR / POPUP: slides in from the right (mobile: full-width
+ *      sheet) — the workplace stays visible and usable while you talk. No
+ *      more full-screen capture.
+ *   2. PRESS MIC -> SPEAK -> SEND: tap the mic to start, tap again to send,
+ *      exactly like a voice note. Hands-free is optional, not forced.
+ *   3. SOUTH INDIAN VOICE: Nitya speaks a Telugu female neural voice
+ *      (te-IN-Shruti), the rest of the team speaks Indian English / Hindi /
+ *      Kannada neural voices — free Microsoft Edge neural voices served by
+ *      /api/ai/tts. No more generic AI voice-over.
+ *   4. NATURAL, NOT OVER-EXPRESSIVE: the chat API gets mode:'voice' so she
+ *      answers in 1-3 short spoken sentences, and playback pauses briefly
+ *      between sentences like a real person breathing.
  *
  * How it works (all free, zero-cost APIs):
  *   1. Tap the mic -> the browser records you (MediaRecorder).
  *   2. Tap again to send -> server speech-to-text (/api/ai/asr) writes what
  *      you said.
- *   3. The agent thinks with her real tools (/api/ai-team/chat) and answers
- *      in plain human language.
- *   4. Her reply is spoken aloud (StayEg server voice, or the device's own
- *      Indian female voice) and, in hands-free mode, the mic opens again
- *      automatically — like a phone call.
- *
- * HONEST VOICE NOTE (shown in the UI too): this is an AI voice inspired by
- * the character. A real person's voice (e.g. the actress the character is
- * modelled on) cannot and should not be cloned without her consent — so the
- * founder can choose between the StayEg AI voice and the device's natural
- * Indian female voice instead.
+ *   3. The agent thinks with her real tools (/api/ai-team/chat, mode=voice)
+ *      and answers in plain human language; any tools she used show as chips.
+ *   4. Her reply is spoken aloud through the Indian neural voice.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Mic, PhoneOff, Loader2, Headphones, HeadphoneOff, Volume2, Smartphone,
-  Keyboard, Info, Square, Sparkles, AlertTriangle,
+  Mic, X, Loader2, Headphones, HeadphoneOff, Volume2, Smartphone,
+  Keyboard, Square, Sparkles, AlertTriangle, Wrench, Phone,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +47,7 @@ type Phase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking';
 interface TalkMsg {
   role: 'user' | 'assistant';
   content: string;
+  tools?: string[];
 }
 
 interface VoiceTalkModeProps {
@@ -48,30 +56,28 @@ interface VoiceTalkModeProps {
   language: string;
   /** Existing chat session so the agent remembers the conversation. */
   history: TalkMsg[];
-  /** Commit a completed voice exchange into the hub chat session. */
-  onExchange: (user: string, reply: string) => void;
+  /** Commit a completed voice exchange into the hub chat + activity feed. */
+  onExchange: (user: string, reply: string, tools?: string[]) => void;
   onClose: () => void;
 }
 
 const MAX_RECORD_MS = 20000;
-const VOICE_NOTE =
-  'This is an AI voice inspired by the character. A real person\u2019s voice can never be cloned without their consent — so pick the engine you like: the StayEg AI voice or your device\u2019s natural Indian female voice.';
 
 /** Saved talking-mode preferences (hands-free, voice engine, speed). */
 function readPrefs(): { handsFree: boolean; engine: VoiceEngine; speed: number } {
-  if (typeof window === 'undefined') return { handsFree: true, engine: 'server', speed: 1.0 };
+  if (typeof window === 'undefined') return { handsFree: false, engine: 'server', speed: 0.95 };
   try {
     const hf = window.sessionStorage.getItem('stayeg-talk-handsfree');
     const eng = window.sessionStorage.getItem('stayeg-talk-engine');
     const sp = window.sessionStorage.getItem('stayeg-talk-speed');
-    const parsedSpeed = sp ? Number(JSON.parse(sp)) || 1.0 : 1.0;
+    const parsedSpeed = sp ? Number(JSON.parse(sp)) || 0.95 : 0.95;
     return {
-      handsFree: hf ? JSON.parse(hf) !== false : true,
+      handsFree: hf ? JSON.parse(hf) === true : false,
       engine: eng && JSON.parse(eng) === 'device' ? 'device' : 'server',
       speed: Math.min(1.5, Math.max(0.8, parsedSpeed)),
     };
   } catch {
-    return { handsFree: true, engine: 'server', speed: 1.0 };
+    return { handsFree: false, engine: 'server', speed: 0.95 };
   }
 }
 
@@ -175,11 +181,12 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
     setError(null);
 
     // Ask the agent — same brain as the console chat, real tools included.
+    // mode:'voice' makes her answer in short, natural spoken sentences.
     // The talk session is self-contained: seeded from the console history when
-    // the overlay opened, then grown here. (Re-reading the hub history each
-    // turn would DUPLICATE committed exchanges — it already contains them.)
+    // the sidebar opened, then grown here.
     const convo = withUser.slice(-16);
     let reply = '';
+    let tools: string[] | undefined;
     try {
       const res = await authFetch('/api/ai-team/chat', {
         method: 'POST',
@@ -189,10 +196,12 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
           messages: convo.map((m) => ({ role: m.role, content: m.content })),
           language,
           channel: 'web',
+          mode: 'voice',
         }),
       });
-      const data = (await res.json().catch(() => null)) as { success?: boolean; reply?: string } | null;
+      const data = (await res.json().catch(() => null)) as { success?: boolean; reply?: string; toolCalls?: string[] } | null;
       if (data && typeof data.reply === 'string' && data.reply.trim()) reply = data.reply.trim();
+      if (data && Array.isArray(data.toolCalls) && data.toolCalls.length > 0) tools = data.toolCalls.map(String);
     } catch { /* handled below */ }
 
     if (gen !== genRef.current) return; // founder interrupted / closed
@@ -203,14 +212,14 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
       return;
     }
 
-    const withReply: TalkMsg[] = [...localRef.current, { role: 'assistant' as const, content: reply }];
+    const withReply: TalkMsg[] = [...localRef.current, { role: 'assistant' as const, content: reply, tools }];
     localRef.current = withReply;
     setLog(withReply);
-    onExchange(said, reply);
+    onExchange(said, reply, tools);
 
-    // Speak the reply out loud.
+    // Speak the reply out loud with the Indian neural voice.
     setPhase('speaking');
-    const used = await speakText(reply, engineRef.current, agent.voice || 'tongtong', speedRef.current, (a) => { audioElRef.current = a; });
+    const used = await speakText(reply, engineRef.current, agent.voice || 'indian-english', speedRef.current, (a) => { audioElRef.current = a; });
     if (gen !== genRef.current) return;
     if (used === 'failed') {
       setError('Could not play audio on this device — read the reply above.');
@@ -295,6 +304,7 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
       };
       rec.onstop = () => {
         if (recorderRef.current === rec) recorderRef.current = null;
+        releaseStream();
         void processRecording();
       };
       recorderRef.current = rec;
@@ -302,7 +312,7 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
       setPhase('listening');
       startedAtRef.current = Date.now();
 
-      // Live mic level meter (the five bars) — real sound pressure, no fake.
+      // Live mic level meter — real sound pressure, no fake.
       try {
         const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new Ctx();
@@ -349,9 +359,9 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
     };
   }, [startListening]);
 
-  // When the call opens, seed the conversation with the console chat history
-  // so the agent remembers everything said in the console. Ref write in an
-  // effect (never during render); the log display starts clean.
+  // When the sidebar opens, seed the conversation with the console chat
+  // history so the agent remembers everything said in the console. Ref write
+  // in an effect (never during render); the log display starts clean.
   useEffect(() => {
     if (open) {
       localRef.current = historyRef.current.map((m) => ({ role: m.role, content: m.content }));
@@ -415,11 +425,10 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
     clearTimers();
     stopAudio();
     releaseStream();
-     
   }, []);
 
   const statusText: Record<Phase, string> = {
-    idle: handsFree && log.length > 0 ? 'Tap the mic to reply — or just wait, hands-free is on' : `Tap the mic and speak to ${agent.name.split(' ')[0]}`,
+    idle: log.length > 0 ? 'Tap the mic to reply' : `Tap the mic and speak to ${agent.name.split(' ')[0]}`,
     listening: 'Listening… tap again to send',
     transcribing: 'Writing down what you said…',
     thinking: `${agent.name.split(' ')[0]} is thinking…`,
@@ -433,216 +442,190 @@ export default function VoiceTalkMode({ open, agent, language, history, onExchan
       return (
         <Button
           onClick={micClick}
-          className="size-20 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-2xl ring-8 ring-red-500/30"
+          className="size-16 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-xl ring-4 ring-red-500/30"
           aria-label="Stop and send your voice message"
         >
-          <Square className="size-7 fill-current" />
+          <Square className="size-6 fill-current" />
         </Button>
       );
     }
     if (busy) {
       return (
-        <Button disabled className="size-20 rounded-full bg-white/20 text-white shadow-2xl" aria-label="Processing">
-          <Loader2 className="size-7 animate-spin" />
+        <Button disabled className="size-16 rounded-full bg-muted text-foreground shadow-xl" aria-label="Processing">
+          <Loader2 className="size-6 animate-spin" />
         </Button>
       );
     }
     return (
       <Button
         onClick={micClick}
-        className="size-20 rounded-full bg-white hover:bg-white/90 text-gray-900 shadow-2xl ring-8 ring-white/20"
+        className="size-16 rounded-full bg-brand-teal hover:bg-brand-teal/90 text-white shadow-xl ring-4 ring-brand-teal/30"
         aria-label={phase === 'speaking' ? 'Interrupt and speak' : 'Start talking'}
       >
-        <Mic className="size-7" />
+        <Mic className="size-6" />
       </Button>
     );
   };
 
+  const serverVoiceLabel = agent.id === 'nitya' ? 'Nithya Telugu voice' : 'Indian voice';
+
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
-          initial={{ opacity: 0, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[100] bg-gradient-to-br text-white overflow-hidden"
+        <motion.aside
+          initial={{ x: '100%' }}
+          animate={{ x: 0 }}
+          exit={{ x: '100%' }}
+          transition={{ type: 'spring', stiffness: 380, damping: 38 }}
+          className="fixed inset-y-0 right-0 z-[90] w-full sm:w-[400px] sm:max-w-[92vw] flex flex-col bg-background sm:rounded-l-3xl border-l border-border shadow-2xl overflow-hidden"
           role="dialog"
-          aria-modal="true"
-          aria-label={`Talking mode with ${agent.name}`}
+          aria-label={`Talking mode with ${agent.name} — sidebar`}
         >
-          {/* Character-tinted backdrop + dark scrim so text stays readable */}
-          <div className={`absolute inset-0 bg-gradient-to-br ${agent.color} opacity-90`} aria-hidden />
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-xl" aria-hidden />
-
-          <div className="relative h-full flex flex-col items-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] overflow-y-auto">
-            {/* Top bar */}
-            <div className="w-full max-w-2xl flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className={`size-11 rounded-2xl bg-gradient-to-br ${agent.color} flex items-center justify-center shadow-lg shrink-0`} aria-hidden>
-                  <Sparkles className="size-5 text-white" />
-                </div>
-                <div className="min-w-0">
-                  <p className="font-semibold leading-tight flex items-center gap-2">
-                    {agent.name}
-                    <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide bg-white/15 rounded-full px-2 py-0.5">
-                      <span className={`size-1.5 rounded-full ${phase === 'listening' ? 'bg-red-400 animate-pulse' : 'bg-green-400'}`} />
-                      Talking Mode
-                    </span>
-                  </p>
-                  <p className="text-xs text-white/70 truncate">{agent.role}</p>
-                </div>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleClose}
-                className="text-white hover:bg-white/15 rounded-full h-10 shrink-0"
-                aria-label="End talking mode"
-              >
-                <PhoneOff className="size-5" />
-                <span className="hidden sm:inline ml-1.5 text-sm">End</span>
-              </Button>
+          {/* Header */}
+          <div className={`bg-gradient-to-r ${agent.color} px-4 py-3 flex items-center gap-3 shrink-0 text-white`}>
+            <div className="size-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0" aria-hidden>
+              <Sparkles className="size-5" />
             </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold leading-tight flex items-center gap-2">
+                {agent.name}
+                <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide bg-white/20 rounded-full px-2 py-0.5">
+                  <span className={`size-1.5 rounded-full ${phase === 'listening' ? 'bg-red-300 animate-pulse' : 'bg-green-300'}`} />
+                  {phase === 'listening' ? 'Listening' : 'Talking Mode'}
+                </span>
+              </p>
+              <p className="text-[11px] text-white/80 truncate flex items-center gap-1">
+                <Phone className="size-2.5" /> {agent.role}
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleClose}
+              className="text-white hover:bg-white/20 rounded-full h-9 w-9 p-0 shrink-0"
+              aria-label="Close talking mode"
+            >
+              <X className="size-5" />
+            </Button>
+          </div>
 
-            {/* Centre: avatar + pulse rings + equalizer */}
-            <div className="flex-1 flex flex-col items-center justify-center gap-4 sm:gap-6 min-h-0 py-2">
-              <div className="relative flex items-center justify-center">
-                {(phase === 'speaking' || phase === 'listening') && (
-                  <>
-                    <motion.span
-                      className={`absolute size-44 rounded-full ${phase === 'listening' ? 'bg-red-500/25' : 'bg-white/20'}`}
-                      animate={{ scale: [1, 1.35], opacity: [0.7, 0] }}
-                      transition={{ duration: 1.4, repeat: Infinity, ease: 'easeOut' }}
-                      aria-hidden
-                    />
-                    <motion.span
-                      className={`absolute size-44 rounded-full ${phase === 'listening' ? 'bg-red-500/20' : 'bg-white/15'}`}
-                      animate={{ scale: [1, 1.6], opacity: [0.5, 0] }}
-                      transition={{ duration: 1.4, repeat: Infinity, ease: 'easeOut', delay: 0.5 }}
-                      aria-hidden
-                    />
-                  </>
-                )}
-                <motion.div
-                  animate={phase === 'speaking' ? { scale: [1, 1.04, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.9, repeat: phase === 'speaking' ? Infinity : 0 }}
-                  className={`size-28 sm:size-36 lg:size-40 rounded-full bg-gradient-to-br ${agent.color} flex items-center justify-center shadow-2xl ring-4 ring-white/25 shrink-0`}
-                >
-                  <Sparkles className="size-10 sm:size-12 lg:size-14 text-white/95" aria-hidden />
-                </motion.div>
+          {/* Transcript — the workplace stays usable behind this sidebar */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5">
+            {log.length === 0 && (
+              <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-muted-foreground py-10">
+                <div className={`size-16 rounded-full bg-gradient-to-br ${agent.color} flex items-center justify-center shadow-lg`} aria-hidden>
+                  <Sparkles className="size-7 text-white" />
+                </div>
+                <p className="text-sm font-medium text-foreground mt-1">Press the mic, speak, press again to send.</p>
+                <p className="text-xs">{agent.name.split(' ')[0]} answers out loud in her South Indian voice. Short and natural — like a real call.</p>
               </div>
-
-              {/* Equalizer — real mic levels while listening, playback rhythm while speaking */}
-              <div className="flex items-end gap-1.5 h-12" aria-hidden>
-                {(phase === 'listening' ? levels : [0.5, 0.8, 0.45, 0.85, 0.35]).map((v, i) => (
+            )}
+            {log.map((m, i) => (
+              <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words ${m.role === 'user' ? 'bg-brand-teal text-white rounded-br-md' : 'bg-muted rounded-bl-md'}`}>
+                  <span className="text-[10px] uppercase tracking-wider opacity-60 mr-2">{m.role === 'user' ? 'You' : agent.name.split(' ')[0]}</span>
+                  {m.content}
+                  {m.tools && m.tools.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {m.tools.map((t, ti) => (
+                        <span key={ti} className="inline-flex items-center gap-1 rounded-full bg-background/70 border border-border px-2 py-0.5 text-[10px] text-muted-foreground">
+                          <Wrench className="size-2.5" /> {t.replace(/_/g, ' ')}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+            {/* Mic meter while listening */}
+            {phase === 'listening' && (
+              <div className="flex items-end justify-center gap-1 h-8" aria-hidden>
+                {levels.map((v, i) => (
                   <motion.span
                     key={i}
-                    className="w-1.5 rounded-full bg-white/85"
-                    animate={phase === 'listening' || phase === 'speaking' ? { height: `${6 + v * 40}px` } : { height: 6 }}
+                    className="w-1.5 rounded-full bg-red-500"
+                    animate={{ height: `${4 + v * 26}px` }}
                     transition={{ duration: 0.12 }}
-                    style={{ height: 6 }}
+                    style={{ height: 4 }}
                   />
                 ))}
               </div>
-
-              <div className="text-center min-h-[3.5rem] px-2">
-                <p className="text-base sm:text-lg font-medium">{statusText[phase]}</p>
-                {phase === 'listening' && (
-                  <p className="text-sm text-white/70 mt-1">
-                    {elapsed}s / 20s — speak now, tap the red button to send
-                  </p>
-                )}
-                {busy && <p className="text-sm text-white/60 mt-1">Give her a second — she is working with real tools.</p>}
+            )}
+            {error && (
+              <div className="flex items-start gap-2 rounded-xl bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
+                <AlertTriangle className="size-4 mt-0.5 shrink-0" aria-hidden />
+                <span>{error}</span>
               </div>
-            </div>
-
-            {/* Bottom: transcript, controls, mic */}
-            <div className="w-full max-w-2xl flex flex-col gap-3">
-              {error && (
-                <div className="flex items-start gap-2 rounded-xl bg-red-500/20 border border-red-300/30 px-3 py-2 text-sm">
-                  <AlertTriangle className="size-4 mt-0.5 shrink-0" aria-hidden />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {/* Live captions of this call */}
-              {log.length > 0 && (
-                <div className="max-h-32 sm:max-h-36 overflow-y-auto space-y-2 rounded-2xl bg-black/30 border border-white/10 p-3 shrink-0">
-                  {log.slice(-8).map((m, i) => (
-                    <p key={i} className={`text-sm leading-snug ${m.role === 'user' ? 'text-white/90' : 'text-white'}`}>
-                      <span className="text-[10px] uppercase tracking-wider text-white/50 mr-2">{m.role === 'user' ? 'You' : agent.name.split(' ')[0]}</span>
-                      {m.content}
-                    </p>
-                  ))}
-                  <div ref={logEndRef} />
-                </div>
-              )}
-
-              {/* Voice engine controls */}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  onClick={() => setEngine((e) => (e === 'server' ? 'device' : 'server'))}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 text-xs transition-colors"
-                  aria-pressed={engine === 'server'}
-                  title={engine === 'server' ? 'StayEg AI voice (server) — click to switch to your device\u2019s Indian female voice' : 'Device voice (Indian female) — click to switch to the StayEg AI voice'}
-                >
-                  {engine === 'server' ? <Volume2 className="size-3.5" /> : <Smartphone className="size-3.5" />}
-                  {engine === 'server' ? 'StayEg AI voice' : 'Device Indian voice'}
-                </button>
-                <button
-                  onClick={() => setHandsFree((h) => !h)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${handsFree ? 'bg-green-500/25 border-green-300/40' : 'bg-white/10 hover:bg-white/20 border-white/15'}`}
-                  aria-pressed={handsFree}
-                  title="Hands-free: after every reply the mic opens automatically, like a phone call"
-                >
-                  {handsFree ? <Headphones className="size-3.5" /> : <HeadphoneOff className="size-3.5" />}
-                  Hands-free {handsFree ? 'ON' : 'OFF'}
-                </button>
-                <button
-                  onClick={() => setSpeed((s) => (s >= 1.15 ? 0.9 : Math.round((s + 0.15) * 100) / 100))}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 text-xs transition-colors"
-                  title="Voice speed"
-                >
-                  Speed {speed}x
-                </button>
-                <button
-                  onClick={() => setTextFallback((t) => !t)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 px-3 py-1.5 text-xs transition-colors"
-                  aria-pressed={textFallback}
-                  title="Type instead of speaking (also useful when the mic is blocked)"
-                >
-                  <Keyboard className="size-3.5" /> Type
-                </button>
-              </div>
-
-              {textFallback && (
-                <div className="flex gap-2">
-                  <Input
-                    value={textInput}
-                    onChange={(e) => setTextInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendText(); } }}
-                    placeholder={`Type to ${agent.name.split(' ')[0]} — she still replies out loud`}
-                    className="flex-1 bg-white/10 border-white/20 text-white placeholder:text-white/50"
-                    aria-label={`Type a message to ${agent.name}`}
-                    disabled={busy || phase === 'listening'}
-                  />
-                  <Button onClick={sendText} disabled={!textInput.trim() || busy || phase === 'listening'} className="bg-white text-gray-900 hover:bg-white/90">
-                    Send
-                  </Button>
-                </div>
-              )}
-
-              {/* The mic */}
-              <div className="flex justify-center pt-1 pb-2">{micVisual()}</div>
-
-              <p className="text-[11px] text-white/55 text-center flex items-start justify-center gap-1.5 pb-1">
-                <Info className="size-3 mt-0.5 shrink-0" aria-hidden />
-                <span className="max-w-xl text-left">{VOICE_NOTE}</span>
-              </p>
-            </div>
+            )}
+            <div ref={logEndRef} />
           </div>
-        </motion.div>
+
+          {/* Bottom dock: status, controls, mic */}
+          <div className="shrink-0 border-t border-border bg-background px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2">
+            <div className="text-center min-h-[2.5rem]">
+              <p className="text-sm font-medium">{statusText[phase]}</p>
+              {phase === 'listening' && (
+                <p className="text-xs text-muted-foreground">{elapsed}s / 20s — tap the red button to send</p>
+              )}
+              {busy && <p className="text-xs text-muted-foreground">Give her a second — she is working with real tools.</p>}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <button
+                onClick={() => setEngine((e) => (e === 'server' ? 'device' : 'server'))}
+                className="inline-flex items-center gap-1.5 rounded-full bg-muted hover:bg-muted/70 border border-border px-3 py-1.5 text-xs transition-colors"
+                aria-pressed={engine === 'server'}
+                title={engine === 'server' ? `${serverVoiceLabel} (server) — click to switch to your device's own Indian voice` : 'Device voice — click to switch to the StayEg Indian neural voice'}
+              >
+                {engine === 'server' ? <Volume2 className="size-3.5" /> : <Smartphone className="size-3.5" />}
+                {engine === 'server' ? serverVoiceLabel : 'Device voice'}
+              </button>
+              <button
+                onClick={() => setHandsFree((h) => !h)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${handsFree ? 'bg-green-500/15 border-green-500/40 text-green-700 dark:text-green-300' : 'bg-muted hover:bg-muted/70 border-border'}`}
+                aria-pressed={handsFree}
+                title="Hands-free: after every reply the mic opens automatically, like a phone call"
+              >
+                {handsFree ? <Headphones className="size-3.5" /> : <HeadphoneOff className="size-3.5" />}
+                Hands-free {handsFree ? 'ON' : 'OFF'}
+              </button>
+              <button
+                onClick={() => setSpeed((s) => (s >= 1.15 ? 0.85 : Math.round((s + 0.1) * 100) / 100))}
+                className="inline-flex items-center gap-1.5 rounded-full bg-muted hover:bg-muted/70 border border-border px-3 py-1.5 text-xs transition-colors"
+                title="Voice speed — 0.95x sounds the most natural"
+              >
+                Speed {speed}x
+              </button>
+              <button
+                onClick={() => setTextFallback((t) => !t)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${textFallback ? 'bg-brand-teal/10 border-brand-teal/40 text-brand-teal' : 'bg-muted hover:bg-muted/70 border-border'}`}
+                aria-pressed={textFallback}
+                title="Type instead of speaking (also useful when the mic is blocked)"
+              >
+                <Keyboard className="size-3.5" /> Type
+              </button>
+            </div>
+
+            {textFallback && (
+              <div className="flex gap-2">
+                <Input
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); sendText(); } }}
+                  placeholder={`Type to ${agent.name.split(' ')[0]} — she still replies out loud`}
+                  className="flex-1"
+                  aria-label={`Type a message to ${agent.name}`}
+                  disabled={busy || phase === 'listening'}
+                />
+                <Button onClick={sendText} disabled={!textInput.trim() || busy || phase === 'listening'} className="bg-brand-teal hover:bg-brand-teal/90 text-white">
+                  Send
+                </Button>
+              </div>
+            )}
+
+            <div className="flex justify-center pt-1">{micVisual()}</div>
+          </div>
+        </motion.aside>
       )}
     </AnimatePresence>
   );

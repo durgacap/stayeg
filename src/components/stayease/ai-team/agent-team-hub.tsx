@@ -26,7 +26,7 @@ import {
   Megaphone, Handshake, Users, CloudCog, PlugZap, FlaskConical, TrendingUp, PenTool,
   Compass, Volume2, VolumeX, Mic, Presentation, Phone,
   Sparkles, Settings2, Crosshair, FolderKanban, BookOpenCheck, Upload, Plus,
-  ChevronDown, ChevronUp, Workflow,
+  ChevronDown, ChevronUp, Workflow, LayoutDashboard, MessagesSquare,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -44,8 +44,10 @@ import {
 import { authFetch } from '@/lib/api-client';
 import { AGENTS, DEPT_ORDER, LANGUAGES, type AgentDef, type AgentDept } from '@/lib/ai-team/agents';
 import { FREE_TOOLS, FREE_TOOL_CATEGORIES } from '@/lib/ai-team/free-tools';
+import { useAgentActivity, toolActionText } from '@/store/use-agent-activity-store';
 import AutomationsDialog from './automations-panel';
 import VoiceTalkMode from './voice-talk-mode';
+import Workplace from './workplace';
 
 // ────────────────────────────────────────────────────────────
 // Types & helpers
@@ -1483,6 +1485,8 @@ export default function AgentTeamHub() {
 
   const [activeId, setActiveId] = useState<string>(() => readSession('agent', 'nitya'));
   const [language, setLanguage] = useState<string>(() => readSession('lang', 'auto'));
+  // 'console' = classic agent chat; 'workplace' = action view with panels.
+  const [view, setView] = useState<'console' | 'workplace'>(() => readSession<'console' | 'workplace'>('view', 'console'));
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(() => readSession('chats', {} as Record<string, ChatMsg[]>));
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -1507,8 +1511,9 @@ export default function AgentTeamHub() {
       window.sessionStorage.setItem('stayeg-ai-team-lang', JSON.stringify(language));
       window.sessionStorage.setItem('stayeg-ai-team-chats', JSON.stringify(chats));
       window.sessionStorage.setItem('stayeg-ai-team-voice', JSON.stringify(voiceOn));
+      window.sessionStorage.setItem('stayeg-ai-team-view', JSON.stringify(view));
     } catch { /* storage full or unavailable — non-critical */ }
-  }, [activeId, language, chats, voiceOn]);
+  }, [activeId, language, chats, voiceOn, view]);
 
   const agent = useMemo(() => AGENTS.find((a) => a.id === activeId) || AGENTS[0], [activeId]);
   const msgs = chats[activeId] || [];
@@ -1517,17 +1522,26 @@ export default function AgentTeamHub() {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
   }, [msgs, sending, activeId]);
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, agentIdOverride?: string) => {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    const targetId = agentIdOverride && TEAM_IDS.includes(agentIdOverride) ? agentIdOverride : activeId;
+    const targetAgent = AGENTS.find((a) => a.id === targetId) || AGENTS[0];
     setError(null);
     setInput('');
-    const history = [...(chats[activeId] || []), { role: 'user' as const, content: trimmed }];
-    setChats((c) => ({ ...c, [activeId]: history }));
+    const history = [...(chats[targetId] || []), { role: 'user' as const, content: trimmed }];
+    setChats((c) => ({ ...c, [targetId]: history }));
     setSending(true);
+
+    // The founder SEES the work in the Workplace Action Window:
+    // command -> agent is working -> real tool steps -> reply.
+    const activity = useAgentActivity.getState();
+    activity.push({ agentId: targetId, agentName: targetAgent.name, kind: 'command', text: trimmed });
+    activity.push({ agentId: targetId, agentName: targetAgent.name, kind: 'working', text: 'working…' });
+
     try {
       const { ok, data } = await postJson('/api/ai-team/chat', {
-        agentId: activeId,
+        agentId: targetId,
         messages: history.slice(-16),
         language,
         channel: 'web',
@@ -1539,17 +1553,29 @@ export default function AgentTeamHub() {
       }
       setChats((c) => ({
         ...c,
-        [activeId]: [...(c[activeId] || []),
+        [targetId]: [...(c[targetId] || []),
           ...(reply ? [{ role: 'assistant' as const, content: reply, toolCalls }] : []),
         ],
       }));
-      if (reply && voiceOn) void playTts(reply, agent.voice);
+      if (reply) {
+        // Feed each real tool execution as its own visible step.
+        if (toolCalls && toolCalls.length > 0) {
+          for (const t of toolCalls) {
+            activity.push({ agentId: targetId, agentName: targetAgent.name, kind: 'tool', text: toolActionText(t), tools: [t] });
+          }
+        }
+        activity.push({ agentId: targetId, agentName: targetAgent.name, kind: 'reply', text: reply.slice(0, 260) });
+        if (voiceOn) void playTts(reply, targetAgent.voice);
+      } else {
+        activity.finish(targetId);
+      }
     } catch {
       setError('Network error — the agent is unreachable.');
+      useAgentActivity.getState().finish(targetId);
     } finally {
       setSending(false);
     }
-  }, [activeId, chats, language, sending, voiceOn, agent.voice]);
+  }, [activeId, chats, language, sending, voiceOn]);
 
   const grouped = useMemo(() => {
     const map = new Map<AgentDept, AgentDef[]>();
@@ -1557,17 +1583,27 @@ export default function AgentTeamHub() {
     return map;
   }, []);
 
-  // Talking Mode: a completed voice call exchange is committed into the same
-  // chat session, so the agent remembers the call in the console conversation.
-  const commitVoiceExchange = useCallback((user: string, reply: string) => {
+  // Talking Mode: a completed voice call is committed into the same chat
+  // session (so the agent remembers the call) AND into the Workplace action
+  // feed (so the founder sees the exchange + any tools she ran).
+  const commitVoiceExchange = useCallback((user: string, reply: string, tools?: string[]) => {
     setChats((c) => ({
       ...c,
       [activeId]: [
         ...(c[activeId] || []),
         { role: 'user' as const, content: user },
-        { role: 'assistant' as const, content: reply },
+        ...(reply ? [{ role: 'assistant' as const, content: reply, toolCalls: tools } as ChatMsg] : []),
       ],
     }));
+    const agentDef = AGENTS.find((a) => a.id === activeId);
+    const activity = useAgentActivity.getState();
+    activity.push({ agentId: activeId, agentName: agentDef?.name || activeId, kind: 'command', text: user });
+    if (tools && tools.length > 0) {
+      for (const t of tools) {
+        activity.push({ agentId: activeId, agentName: agentDef?.name || activeId, kind: 'tool', text: toolActionText(t), tools: [t] });
+      }
+    }
+    if (reply) activity.push({ agentId: activeId, agentName: agentDef?.name || activeId, kind: 'reply', text: reply.slice(0, 260) });
   }, [activeId]);
 
   const toggleMic = useCallback(() => {
@@ -1640,6 +1676,15 @@ export default function AgentTeamHub() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant={view === 'workplace' ? 'default' : 'outline'}
+            className={view === 'workplace' ? 'bg-brand-teal hover:bg-brand-teal/90 text-white' : ''}
+            onClick={() => setView((v) => (v === 'workplace' ? 'console' : 'workplace'))}
+            title="Workplace — the action view: command the team, watch work happen, open project windows"
+          >
+            <LayoutDashboard className="size-4" /> Workplace
+          </Button>
           <Button size="sm" className="bg-brand-teal hover:bg-brand-teal/90 text-white" onClick={() => setMeetingOpen(true)}><Presentation className="size-4" /> Meeting Room</Button>
           <Button variant="outline" size="sm" onClick={() => setTasksOpen(true)}><ListTodo className="size-4" /> Task Board</Button>
           <Button variant="outline" size="sm" onClick={() => setSopsOpen(true)}><BookOpenCheck className="size-4" /> Standing Orders</Button>
@@ -1650,6 +1695,12 @@ export default function AgentTeamHub() {
         </div>
       </div>
 
+      {view === 'workplace' ? (
+        <Workplace
+          onCommand={(text, agentId) => { setActiveId(agentId); void send(text, agentId); }}
+          onOpenTalk={() => setTalkOpen(true)}
+        />
+      ) : (
       <div className="grid lg:grid-cols-[300px_1fr] gap-4">
         {/* Roster */}
         <Card className="overflow-hidden">
@@ -1847,7 +1898,7 @@ export default function AgentTeamHub() {
           </CardContent>
         </Card>
       </div>
-
+      )}
       <TaskBoardDialog open={tasksOpen} onOpenChange={setTasksOpen} />
       <VoiceTalkMode
         open={talkOpen}

@@ -110,7 +110,7 @@ export const AGENTS: AgentDef[] = [
       'Speaks up with her own opinion — respectful, direct, always on your side',
     ],
     tools: ['sops_read', 'tasks_read', 'tasks_create', 'tasks_update', 'projects_read', 'project_create', 'project_update', 'project_task_create', 'project_task_update', 'platform_stats', 'system_health', 'web_search', 'github_overview'],
-    voice: 'tongtong',
+    voice: 'nithya-telugu',
     quickPrompts: [
       { label: 'Where are we today?', prompt: 'Good morning Nitya! Give me the full picture: projects, tasks, team status, and what needs my attention today.' },
       { label: 'Run this for me', prompt: 'Nitya, I want to improve PG owner onboarding. Plan it, break it into tasks, assign the right agents and tell me the timeline.' },
@@ -139,6 +139,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Chases delays and escalates risks before they explode',
     ],
     tools: ['tasks_read', 'tasks_create', 'tasks_update', 'platform_stats', 'system_health'],
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Team status report', prompt: 'Give me a full team status report: open tasks by agent, what is blocked, and what should I worry about today.' },
       { label: 'Plan my week', prompt: 'Plan this week for StayEg as projects with tasks and assign them to the right agents.' },
@@ -161,6 +162,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Advises what to build now vs later (impact vs effort)',
     ],
     tools: ['system_health', 'platform_stats'],
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Architecture review', prompt: 'Review the StayEg architecture: Next.js app, Supabase Postgres, JWT auth, built-in AI SDK, Telegram bridge. Where are the top 3 risks as we scale?' },
       { label: 'Build vs wait', prompt: 'We want online payments and email notifications next. Advise build order, risks and a pragmatic rollout plan.' },
@@ -186,7 +188,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Reports operational risks early with a fix, not just a flag',
     ],
     tools: ['sops_read', 'tasks_read', 'projects_read', 'platform_stats', 'system_health'],
-    voice: 'jam',
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Ops health', prompt: 'Check platform stats and give me an operations briefing: complaint SLAs, listing quality, what process to fix this week.' },
       { label: 'Write an SOP', prompt: 'Draft an SOP for handling a water-leak complaint in a PG: steps, timelines, owners, escalation. Make it SOP-library ready.' },
@@ -211,7 +213,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps the founder honest on focus: one big bet at a time',
     ],
     tools: ['sops_read', 'tasks_read', 'projects_read', 'platform_stats', 'web_search'],
-    voice: 'tongtong',
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Next big bet', prompt: 'Look at our platform stats and the Bangalore PG market. What is the single biggest strategic bet for this quarter and why?' },
       { label: 'Expand or deepen?', prompt: 'Should StayEg expand to more cities or go deeper in Bangalore first? Give a data-backed recommendation.' },
@@ -236,7 +238,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps every message trustworthy — no fake claims, ever',
     ],
     tools: ['sops_read', 'tasks_read', 'projects_read', 'platform_stats', 'web_search'],
-    voice: 'tongtong',
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Brand plan', prompt: 'Give me the StayEg brand plan for this quarter: positioning, 3 messages, channel mix, and how we beat Stanza/Zolo perception.' },
       { label: 'Marketing sprint', prompt: 'Plan a 2-week marketing sprint with tasks for Ananya, Gaurav and Sneha to push pg booking bangalore keywords.' },
@@ -261,6 +263,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Writes precise fix plans another engineer could execute',
     ],
     tools: ['system_health', 'platform_stats'],
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Check platform health', prompt: 'Check system health and platform stats, then tell me anything that looks wrong from a backend point of view.' },
       { label: 'Debug plan', prompt: 'Owners report rent reminders sometimes not firing. Give me a step-by-step debug plan with exact API routes and tables to inspect.' },
@@ -283,6 +286,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Competitor and market scans with real web research',
     ],
     tools: ['platform_stats', 'web_search'],
+    voice: 'kannada-female',
     quickPrompts: [
       { label: 'Platform pulse', prompt: 'Pull live platform stats and give me a 5-line growth briefing: what is strong, what is leaking, one experiment to run this week.' },
       { label: 'Metric design', prompt: 'Design the 5 weekly metrics a PG marketplace founder should track. Define each in one line with a target.' },
@@ -305,6 +309,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Learns fast — every answer includes what she learned',
     ],
     tools: [],
+    voice: 'hindi-female',
     quickPrompts: [
       { label: 'Checklist for a release', prompt: 'Make me a simple pre-release checklist for the StayEg tenant dashboard in plain English.' },
       { label: 'Explain a concept', prompt: 'Explain JWT authentication like I am a fresher, with a StayEg example.' },
@@ -329,6 +334,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Classifies bugs: severity, repro steps, owning agent',
     ],
     tools: ['system_health', 'platform_stats'],
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Test plan: rent flow', prompt: 'Write a test plan for the owner rent flow: mark rent, dues, reminders, WhatsApp. Include edge cases and expected results.' },
       { label: 'Release checklist', prompt: 'Give me the go/no-go regression checklist before we ship a tenant dashboard update.' },
@@ -351,6 +357,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Watches live platform stats for anomaly signals',
     ],
     tools: ['system_health', 'platform_stats'],
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Triage a bug', prompt: 'A tenant says: "Tenants page sometimes does not load and scrolling stops working." Triage it: severity, likely causes, repro steps, who should fix it.' },
       { label: 'UX audit', prompt: 'Audit the tenant dashboard mentally: what 5 UX gaps would a first-time user hit? Suggest fixes.' },
@@ -375,6 +382,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Escalates with a crisp summary when a human must step in',
     ],
     tools: ['platform_stats'],
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Angry tenant complaint', prompt: 'A tenant messages in Telugu: water is leaking from the ceiling since yesterday and the owner is not responding. Write the empathetic reply and the escalation plan.' },
       { label: 'Owner onboarding help', prompt: 'A PG owner in Hindi asks how to add rooms and beds. Give the step-by-step reply in Hindi.' },
@@ -397,6 +405,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Collects owner feedback and feature requests for the team',
     ],
     tools: ['platform_stats', 'system_health'],
+    voice: 'telugu-male',
     quickPrompts: [
       { label: 'New owner walkthrough', prompt: 'A new owner just signed up. Give me the exact welcome message and 5-step onboarding plan I should send them.' },
       { label: 'Re-engage inactive owner', prompt: 'Draft a friendly WhatsApp nudge for an owner who added a PG but never added rooms or tenants.' },
@@ -421,6 +430,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Finds viral and trending topics relevant to PG living in Bangalore',
     ],
     tools: ['web_search', 'social_research'],
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Trend scan', prompt: 'Search the web for the latest news and trends about PG accommodations in Bangalore this month and brief me in 5 bullets.' },
       { label: 'Competitor scan', prompt: 'Research top PG booking competitors in India (like Stanza Living, Zolo, NoBroker) and summarise what they advertise best.' },
@@ -443,6 +453,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps the stack at zero cost — paid tools only if unavoidable',
     ],
     tools: ['free_tools_catalog', 'web_search'],
+    voice: 'hindi-female',
     quickPrompts: [
       { label: 'Tool for this job', prompt: 'I need a free tool to design social media posters for StayEg. Recommend from the catalog and one backup, with limits.' },
       { label: 'Find new tools', prompt: 'Search the web for new free AI tools launched recently that could help a small Indian startup. Brief me in 5 bullets.' },
@@ -468,7 +479,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Reports funnel numbers weekly with next experiments',
     ],
     tools: ['platform_stats', 'web_search', 'social_research'],
-    voice: 'tongtong',
+    voice: 'indian-english',
     quickPrompts: [
       { label: '30-day growth plan', prompt: 'Give me a 30-day zero-budget growth plan to get more tenant bookings on StayEg in Bangalore.' },
       { label: 'Viral campaign idea', prompt: 'Design one viral social campaign idea targeting students moving to Bangalore next month.' },
@@ -492,7 +503,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps a clean pipeline: lead, contacted, demo, onboarded',
     ],
     tools: ['platform_stats', 'web_search'],
-    voice: 'jam',
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Owner pitch script', prompt: 'Write a short WhatsApp pitch to convince a PG owner in Bangalore to list on StayEg for free.' },
       { label: 'College partnership', prompt: 'Draft a partnership proposal to college placement cells: how StayEg helps their students find safe PGs.' },
@@ -517,7 +528,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Simple weekly rank-tracking routine the founder can run',
     ],
     tools: ['web_search', 'social_research'],
-    voice: 'jam',
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Keyword map', prompt: 'Build a keyword map for StayEg: 10 primary keywords for Bangalore PG booking with intent and target page for each.' },
       { label: 'AEO structure', prompt: 'How should a StayEg blog be structured so ChatGPT/Perplexity/Google AI cite it as the answer for pg booking in Bangalore?' },
@@ -542,7 +553,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Researches trending topics before writing — never stale content',
     ],
     tools: ['web_search', 'social_research'],
-    voice: 'xiaochen',
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'Blog outline', prompt: 'Outline a 3000-character SEO blog: "How to book a safe PG in Bangalore without broker fees" with H2s, FAQ and internal link ideas.' },
       { label: 'WhatsApp broadcast', prompt: 'Write a short friendly WhatsApp broadcast announcing 2400+ verified PGs on StayEg with QR check-in.' },
@@ -567,7 +578,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Maps competitor coverage: which areas are untapped',
     ],
     tools: ['web_search', 'social_research'],
-    voice: 'jam',
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Target areas', prompt: 'List 10 PG-dense areas in Bangalore we should target for owner acquisition, ranked by opportunity.' },
       { label: 'Lead sources', prompt: 'Find free sources to reach PG owners in Bangalore: associations, directories, Facebook groups, WhatsApp communities.' },
@@ -594,7 +605,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Free-tier infra advice: what to run where at zero cost',
     ],
     tools: ['system_health'],
-    voice: 'jam',
+    voice: 'indian-english-male',
     quickPrompts: [
       { label: 'Health report', prompt: 'Check system health now and give me a 5-line uptime report with anything to fix.' },
       { label: 'Deploy checklist', prompt: 'Give me the pre-deploy and rollback checklist for shipping a StayEg update.' },
@@ -619,7 +630,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Writes plain-language status updates for the founder',
     ],
     tools: ['system_health', 'platform_stats'],
-    voice: 'tongtong',
+    voice: 'kannada-female',
     quickPrompts: [
       { label: 'Diagnose an error', prompt: 'A user gets an error on the tenants page. Give me the exact diagnostic steps and what to paste back to you.' },
       { label: 'Integration checklist', prompt: 'Give me the checklist to verify WhatsApp broadcasts and QR check-in are working end-to-end.' },
@@ -644,7 +655,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Keeps the regression pack fast enough to run daily',
     ],
     tools: ['system_health'],
-    voice: 'chuichui',
+    voice: 'hindi-female',
     quickPrompts: [
       { label: 'Smoke suite', prompt: 'Design a 5-minute API smoke suite for StayEg before any release: exact endpoints and expected results.' },
       { label: 'Automation plan', prompt: 'Which StayEg flows should we automate first and why? Give me a priority list.' },
@@ -668,7 +679,7 @@ METHOD — when the founder gives a goal: (1) restate it in one crisp line, (2) 
       'Onboarding docs so any new person is productive in day one',
     ],
     tools: [],
-    voice: 'tongtong',
+    voice: 'indian-english',
     quickPrompts: [
       { label: 'First human hire', prompt: 'We can hire our first human employee. Write the JD, interview questions and a 30-day onboarding plan.' },
       { label: 'Intern program', prompt: 'Design a 8-week intern program for freshers joining StayEg: weeks, mentors (our AI agents), deliverables.' },
