@@ -45,6 +45,7 @@ import { authFetch } from '@/lib/api-client';
 import { AGENTS, DEPT_ORDER, LANGUAGES, type AgentDef, type AgentDept } from '@/lib/ai-team/agents';
 import { FREE_TOOLS, FREE_TOOL_CATEGORIES } from '@/lib/ai-team/free-tools';
 import AutomationsDialog from './automations-panel';
+import VoiceTalkMode from './voice-talk-mode';
 
 // ────────────────────────────────────────────────────────────
 // Types & helpers
@@ -1493,6 +1494,7 @@ export default function AgentTeamHub() {
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [automationsOpen, setAutomationsOpen] = useState(false);
   const [voiceOn, setVoiceOn] = useState<boolean>(() => readSession('voice', false));
+  const [talkOpen, setTalkOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1554,6 +1556,19 @@ export default function AgentTeamHub() {
     for (const dept of DEPT_ORDER) map.set(dept, AGENTS.filter((a) => a.dept === dept));
     return map;
   }, []);
+
+  // Talking Mode: a completed voice call exchange is committed into the same
+  // chat session, so the agent remembers the call in the console conversation.
+  const commitVoiceExchange = useCallback((user: string, reply: string) => {
+    setChats((c) => ({
+      ...c,
+      [activeId]: [
+        ...(c[activeId] || []),
+        { role: 'user' as const, content: user },
+        { role: 'assistant' as const, content: reply },
+      ],
+    }));
+  }, [activeId]);
 
   const toggleMic = useCallback(() => {
     const SR = getSpeechRecognition();
@@ -1679,6 +1694,17 @@ export default function AgentTeamHub() {
                 </div>
               </div>
               <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 border-rose-400/60 text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                  onClick={() => setTalkOpen(true)}
+                  title="Talking Mode — press the mic, speak, press again to send. She replies out loud, hands-free like a phone call."
+                  aria-label={`Open talking mode with ${agent.name}`}
+                >
+                  <Phone className="size-4" />
+                  <span className="hidden md:inline ml-1">Talk</span>
+                </Button>
                 <Select value={language} onValueChange={setLanguage}>
                   <SelectTrigger className="w-[130px] h-9" aria-label="Reply language"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -1823,6 +1849,14 @@ export default function AgentTeamHub() {
       </div>
 
       <TaskBoardDialog open={tasksOpen} onOpenChange={setTasksOpen} />
+      <VoiceTalkMode
+        open={talkOpen}
+        agent={agent}
+        language={language}
+        history={msgs}
+        onExchange={commitVoiceExchange}
+        onClose={() => setTalkOpen(false)}
+      />
       <AutomationsDialog open={automationsOpen} onOpenChange={setAutomationsOpen} />
       <TelegramDialog open={telegramOpen} onOpenChange={setTelegramOpen} />
       <FreeToolsDialog open={toolsOpen} onOpenChange={setToolsOpen} />

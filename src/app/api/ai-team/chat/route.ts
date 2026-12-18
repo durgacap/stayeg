@@ -697,6 +697,9 @@ export async function POST(request: NextRequest) {
   // pass through directly or must first be nudged onto the tool protocol —
   // otherwise the model "claims" it created projects without calling tools.
   const ACTION_WORDS = /\b(create|created|creates|add|added|assign|assigned|update|updated|delete|remove|make|made|build|plan|schedule|run|track|report|stats|statistics|status|health|github|commit|search|research|find|list|show|read|post|campaign|ticket|sop|sops|project|projects|task|tasks|board|onboard|draft|write|prepare|summar|analy)/i;
+  // Claims of COMPLETED work — used only to catch "I created it" lies, never
+  // to block normal conversation (the old JSON straitjacket is gone).
+  const CLAIM_WORDS = /\b(i('ve| have| had)? ?(already )?(created|added|assigned|updated|deleted|removed|completed|finished|scheduled|fixed|deployed|posted|prepared|made|built|set up)|done and dusted|task is done|project is live)\b/i;
   const lastFounderMessage = (() => {
     for (let idx = messages.length - 1; idx >= 0; idx--) {
       const c = messages[idx].content;
@@ -706,7 +709,7 @@ export async function POST(request: NextRequest) {
   })();
   const workIntent = ACTION_WORDS.test(lastFounderMessage);
   let nudges = 0;
-  const MAX_NUDGES = 2;
+  const MAX_NUDGES = 1;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let content = '';
@@ -720,10 +723,13 @@ export async function POST(request: NextRequest) {
     const cleaned = stripFences(content);
     const turns = extractJsonObjects(cleaned);
     if (turns.length === 0) {
-      // Natural human reply. For pure conversation (no work intent) deliver it
-      // instantly — the founder NEVER sees protocol machinery or "JSON blocking".
+      // Natural human reply — ALWAYS delivered instantly. The founder NEVER
+      // sees protocol machinery or "JSON blocking". The only exception is a
+      // single gentle internal nudge when the reply CLAIMS finished work while
+      // no tool was ever called — that protects real actions, not conversation.
       if (cleaned.length > 0 && !cleaned.startsWith('{')) {
-        if (!workIntent || nudges >= MAX_NUDGES || toolCalls.length > 0) {
+        const claimsWork = workIntent && toolCalls.length === 0 && CLAIM_WORDS.test(cleaned);
+        if (!claimsWork || nudges >= MAX_NUDGES) {
           return NextResponse.json({
             success: true,
             reply: cleaned.slice(0, 6000),
@@ -731,28 +737,26 @@ export async function POST(request: NextRequest) {
             toolCalls,
           });
         }
-        // Work was requested but the model answered without using its tools —
-        // nudge it to either call the real tools or wrap the reply as an answer.
         nudges += 1;
         messages.push({
           role: 'user',
-          content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): you replied in plain text WITHOUT using your tools. If your reply claims you did something (created/updated/assigned/checked anything), that claim is FALSE unless you call the real tool now. Output EXACTLY one JSON object: {"tool":"<name>","args":{...}} for each action you still need (one per turn), or {"answer":"<your reply>"} only when no tool is needed. Never claim work you did not perform.',
+          content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your reply sounds like you already finished an action, but no tool was called, so that claim would be false. If an action is still needed, output ONE tool call now: {"tool":"<name>","args":{...}} (JSON is ONLY for tool calls). If no action is needed, keep your reply exactly as it was — plain, natural human text. Never mention this note, never mention JSON.',
         });
         continue;
       }
-      // The model attempted a protocol object but it was malformed. Nudge up
-      // to MAX_NUDGES; after that, deliver the best we have instead of looping.
+      // The model attempted a protocol object but it was malformed. Nudge ONCE;
+      // after that, deliver the most readable text we have instead of looping —
+      // a stuck agent is worse than an imperfect reply.
       console.error('ai-team chat: malformed protocol output (iteration', i, '):', cleaned.slice(0, 200));
       if (nudges >= MAX_NUDGES) {
-        const rescue = cleaned.length > 0 && !cleaned.startsWith('{')
-          ? cleaned.slice(0, 3000)
-          : FALLBACK_TEXT.en;
+        const readable = cleaned.replace(/\{[^\n]*\}/g, ' ').replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
+        const rescue = readable.length >= 20 ? readable.slice(0, 3000) : FALLBACK_TEXT.en;
         return NextResponse.json({ success: true, reply: rescue, agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
       }
       nudges += 1;
       messages.push({
         role: 'user',
-        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your last output was not a valid protocol object. Output EXACTLY one JSON object and nothing else: {"tool":"<name>","args":{...}} to use a tool, or {"answer":"<your reply to the founder>"} to answer. If you simply want to talk, put your whole human reply inside the answer field.',
+        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your last output was not valid. Remember: to use a tool output ONLY {"tool":"<name>","args":{...}} on its own line; to answer the human, write PLAIN TEXT with no JSON and no code fences. Never mention this note.',
       });
       continue;
     }
@@ -771,7 +775,7 @@ export async function POST(request: NextRequest) {
       }
       const toolName = String(turn.tool || '') as AgentToolName;
       if (!agent.tools.includes(toolName)) {
-        messages.push({ role: 'user', content: `TOOL_RESULT: {"ok":false,"error":"Tool '${toolName}' is not available to you. Your tools: ${agent.tools.join(', ')}. Now reply with your final answer JSON."}` });
+        messages.push({ role: 'user', content: `TOOL_RESULT: {"ok":false,"error":"Tool '${toolName}' is not available to you. Your tools: ${agent.tools.join(', ')}."} — Now reply to the human in plain text, no JSON.` });
         executed = true;
         continue;
       }
@@ -789,7 +793,7 @@ export async function POST(request: NextRequest) {
       }
       messages.push({
         role: 'user',
-        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your output contained objects but none were valid tool calls or answers. Output {"tool":"<name>","args":{...}} or {"answer":"<your reply>"}.',
+        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your output contained objects but none were valid tool calls. To use a tool output ONLY {"tool":"<name>","args":{...}}; to answer the human, write PLAIN TEXT with no JSON.',
       });
     }
   }
