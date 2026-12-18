@@ -489,13 +489,43 @@ async function executeTool(tool: AgentToolName, args: Record<string, unknown>, c
 
 interface ModelTurn { tool?: string; args?: Record<string, unknown>; answer?: string }
 
-function extractJson(raw: string): ModelTurn | null {
-  if (!raw) return null;
-  let s = raw.trim().replace(/```[a-zA-Z]*\n?/g, '').trim();
-  const start = s.indexOf('{');
-  const end = s.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try { return JSON.parse(s.slice(start, end + 1)) as ModelTurn; } catch { return null; }
+/**
+ * Extract every top-level JSON object from a model reply. Models often batch
+ * several tool calls in one turn ({"tool":...}\n{"tool":...}) or wrap them in
+ * an array — a naive first-{...last-} slice chokes on that, which used to make
+ * the agent look "blocked". A brace-matching scanner reads each object safely.
+ */
+function extractJsonObjects(raw: string): ModelTurn[] {
+  if (!raw) return [];
+  const s = raw.trim().replace(/```[a-zA-Z]*\n?/g, '').trim();
+  const out: ModelTurn[] = [];
+  let depth = 0;
+  let start = -1;
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}') {
+      if (depth > 0) {
+        depth -= 1;
+        if (depth === 0 && start >= 0) {
+          try { out.push(JSON.parse(s.slice(start, i + 1)) as ModelTurn); } catch { /* skip malformed object */ }
+          start = -1;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 // ────────────────────────────────────────────────────────────
@@ -659,7 +689,24 @@ export async function POST(request: NextRequest) {
   // Tool loop.
   const messages: ChatMessage[] = [system, ...history];
   const toolCalls: string[] = [];
-  let unparseable = 0;
+
+  const stripFences = (raw: string): string => raw.trim().replace(/```[a-zA-Z]*\n?/g, '').trim();
+
+  // Does the founder's latest real message look like WORK (needs tools) rather
+  // than small talk? Used to decide whether a natural-language model turn may
+  // pass through directly or must first be nudged onto the tool protocol —
+  // otherwise the model "claims" it created projects without calling tools.
+  const ACTION_WORDS = /\b(create|created|creates|add|added|assign|assigned|update|updated|delete|remove|make|made|build|plan|schedule|run|track|report|stats|statistics|status|health|github|commit|search|research|find|list|show|read|post|campaign|ticket|sop|sops|project|projects|task|tasks|board|onboard|draft|write|prepare|summar|analy)/i;
+  const lastFounderMessage = (() => {
+    for (let idx = messages.length - 1; idx >= 0; idx--) {
+      const c = messages[idx].content;
+      if (messages[idx].role === 'user' && !c.startsWith('TOOL_RESULT') && !c.startsWith('SYSTEM_NOTE')) return c;
+    }
+    return '';
+  })();
+  const workIntent = ACTION_WORDS.test(lastFounderMessage);
+  let nudges = 0;
+  const MAX_NUDGES = 2;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let content = '';
@@ -670,43 +717,81 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
     }
 
-    const turn = extractJson(content);
-    if (!turn) {
-      unparseable += 1;
-      console.error('ai-team chat: unparseable output (iteration', i, '):', content.slice(0, 200));
-      if (unparseable >= 2) {
-        // Last resort: return the raw text if it looks human, else fallback.
-        const clean = content.replace(/```[a-zA-Z]*\n?/g, '').trim();
-        if (clean.length > 0 && !clean.startsWith('{')) {
-          return NextResponse.json({ success: true, reply: clean.slice(0, 3000), agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
+    const cleaned = stripFences(content);
+    const turns = extractJsonObjects(cleaned);
+    if (turns.length === 0) {
+      // Natural human reply. For pure conversation (no work intent) deliver it
+      // instantly — the founder NEVER sees protocol machinery or "JSON blocking".
+      if (cleaned.length > 0 && !cleaned.startsWith('{')) {
+        if (!workIntent || nudges >= MAX_NUDGES || toolCalls.length > 0) {
+          return NextResponse.json({
+            success: true,
+            reply: cleaned.slice(0, 6000),
+            agent: { id: agent.id, name: agent.name, role: agent.role },
+            toolCalls,
+          });
         }
-        return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
+        // Work was requested but the model answered without using its tools —
+        // nudge it to either call the real tools or wrap the reply as an answer.
+        nudges += 1;
+        messages.push({
+          role: 'user',
+          content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): you replied in plain text WITHOUT using your tools. If your reply claims you did something (created/updated/assigned/checked anything), that claim is FALSE unless you call the real tool now. Output EXACTLY one JSON object: {"tool":"<name>","args":{...}} for each action you still need (one per turn), or {"answer":"<your reply>"} only when no tool is needed. Never claim work you did not perform.',
+        });
+        continue;
+      }
+      // The model attempted a protocol object but it was malformed. Nudge up
+      // to MAX_NUDGES; after that, deliver the best we have instead of looping.
+      console.error('ai-team chat: malformed protocol output (iteration', i, '):', cleaned.slice(0, 200));
+      if (nudges >= MAX_NUDGES) {
+        const rescue = cleaned.length > 0 && !cleaned.startsWith('{')
+          ? cleaned.slice(0, 3000)
+          : FALLBACK_TEXT.en;
+        return NextResponse.json({ success: true, reply: rescue, agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
+      }
+      nudges += 1;
+      messages.push({
+        role: 'user',
+        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your last output was not a valid protocol object. Output EXACTLY one JSON object and nothing else: {"tool":"<name>","args":{...}} to use a tool, or {"answer":"<your reply to the founder>"} to answer. If you simply want to talk, put your whole human reply inside the answer field.',
+      });
+      continue;
+    }
+
+    // Protocol turn(s) — process every tool call in order; the first "answer"
+    // wins. Several tools may arrive batched in one reply.
+    let executed = false;
+    for (const turn of turns) {
+      if (turn.answer !== undefined) {
+        return NextResponse.json({
+          success: true,
+          reply: String(turn.answer).slice(0, 6000),
+          agent: { id: agent.id, name: agent.name, role: agent.role },
+          toolCalls,
+        });
+      }
+      const toolName = String(turn.tool || '') as AgentToolName;
+      if (!agent.tools.includes(toolName)) {
+        messages.push({ role: 'user', content: `TOOL_RESULT: {"ok":false,"error":"Tool '${toolName}' is not available to you. Your tools: ${agent.tools.join(', ')}. Now reply with your final answer JSON."}` });
+        executed = true;
+        continue;
+      }
+      toolCalls.push(toolName);
+      const result = await executeTool(toolName, asRecord(turn.args), { channel, agentId: agent.id, agentDept: agent.dept }, createdBy);
+      const payload = ('TOOL_RESULT: ' + JSON.stringify(result)).slice(0, MAX_TOOL_CHARS);
+      messages.push({ role: 'user', content: payload });
+      executed = true;
+    }
+    if (!executed) {
+      // Objects existed but none were usable — treat as malformed this round.
+      nudges += 1;
+      if (nudges > MAX_NUDGES) {
+        return NextResponse.json({ success: true, reply: FALLBACK_TEXT.en, fallback: true, agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
       }
       messages.push({
         role: 'user',
-        content: 'SYSTEM_NOTE: Your last reply was not valid JSON. Reply with EXACTLY one JSON object and nothing else: {"tool":"<name>","args":{...}} or {"answer":"<final reply>"}.',
-      });
-      continue;
-    }
-
-    if (turn.answer !== undefined) {
-      return NextResponse.json({
-        success: true,
-        reply: String(turn.answer).slice(0, 6000),
-        agent: { id: agent.id, name: agent.name, role: agent.role },
-        toolCalls,
+        content: 'SYSTEM_NOTE (internal machinery — the founder never sees this message): your output contained objects but none were valid tool calls or answers. Output {"tool":"<name>","args":{...}} or {"answer":"<your reply>"}.',
       });
     }
-
-    const toolName = String(turn.tool || '') as AgentToolName;
-    if (!agent.tools.includes(toolName)) {
-      messages.push({ role: 'user', content: `TOOL_RESULT: {"ok":false,"error":"Tool '${toolName}' is not available to you. Your tools: ${agent.tools.join(', ')}. Now reply with your final answer JSON."}` });
-      continue;
-    }
-    toolCalls.push(toolName);
-    const result = await executeTool(toolName, asRecord(turn.args), { channel, agentId: agent.id, agentDept: agent.dept }, createdBy);
-    const payload = ('TOOL_RESULT: ' + JSON.stringify(result)).slice(0, MAX_TOOL_CHARS);
-    messages.push({ role: 'user', content: payload });
   }
 
   return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });

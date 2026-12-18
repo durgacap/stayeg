@@ -137,6 +137,51 @@ function getSpeechRecognition(): SRConstructor | null {
 
 const SPEECH_LOCALES: Record<string, string> = { auto: 'en-IN', en: 'en-IN', hi: 'hi-IN', te: 'te-IN', kn: 'kn-IN' };
 
+/**
+ * Speak agent replies out loud. Two engines, both free:
+ *   1. Server TTS (/api/ai/tts) — the StayEg voice, used inside the workspace.
+ *   2. Browser speechSynthesis fallback — works on ANY host (incl. the live
+ *      site) with zero cost; picks a female Indian-English / Telugu / Hindi
+ *      voice when the device has one.
+ */
+function browserSpeak(text: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return resolve(false);
+    try {
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.02;
+      utter.pitch = 1.05;
+      const pick = () => {
+        const voices = synth.getVoices() || [];
+        const femaleHint = /(female|woman|neerja|swara|heera|kalpana|pragati|vidya|asha|lekha|samantha|zira|aria| Jenny|google)/i;
+        const langPrefs = ['te-IN', 'hi-IN', 'en-IN', 'en-GB', 'en-US'];
+        for (const lang of langPrefs) {
+          const match = voices.find((v) => v.lang === lang && femaleHint.test(v.name))
+            || voices.find((v) => v.lang === lang);
+          if (match) return match;
+        }
+        return voices.find((v) => femaleHint.test(v.name)) || null;
+      };
+      const chosen = pick();
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang;
+      } else {
+        utter.lang = 'en-IN';
+      }
+      utter.onend = () => resolve(true);
+      utter.onerror = () => resolve(false);
+      synth.speak(utter);
+      // Some browsers load voices async — if nothing started shortly, resolve false.
+      window.setTimeout(() => resolve(synth.speaking || synth.pending), 2500);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 async function playTts(text: string, voice?: string): Promise<boolean> {
   const clean = text.replace(/[*_#`]/g, '').trim().slice(0, 1000);
   if (!clean) return false;
@@ -146,14 +191,16 @@ async function playTts(text: string, voice?: string): Promise<boolean> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: clean, voice: voice || 'tongtong', speed: 1.0 }),
     });
-    if (!res.ok) return false;
-    const blob = await res.blob();
-    const audio = new Audio(URL.createObjectURL(blob));
-    await audio.play();
-    return true;
+    if (res.ok) {
+      const blob = await res.blob();
+      const audio = new Audio(URL.createObjectURL(blob));
+      await audio.play();
+      return true;
+    }
   } catch {
-    return false;
+    // fall through to the browser voice
   }
+  return browserSpeak(clean);
 }
 
 // ────────────────────────────────────────────────────────────
