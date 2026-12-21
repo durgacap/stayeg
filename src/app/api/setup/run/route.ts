@@ -115,7 +115,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const requestId = generateRequestId();
 
   // 1. Auth check
-  const authError = requireAdminSecret(request);
+  const authError = await requireAdminSecret(request);
   if (authError) return authError;
 
   const overallStart = Date.now();

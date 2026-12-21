@@ -45,7 +45,7 @@ async function requireAdminAccess(request: NextRequest): Promise<NextResponse | 
   const session = await requireSession(request).catch(() => null);
   const role = session && 'user' in session ? (session as { user?: { role?: string } }).user?.role : undefined;
   if (role === 'ADMIN') return null;
-  return requireAdminSecret(request);
+  return await requireAdminSecret(request);
 }
 
 // ---------------------------------------------------------------------------

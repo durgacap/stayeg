@@ -7,7 +7,7 @@ import { requireAdminSecret } from '@/lib/api-auth';
  * ADMIN ONLY (x-admin-secret header) — contains full schema.
  */
 export async function GET(request: NextRequest) {
-  const authError = requireAdminSecret(request);
+  const authError = await requireAdminSecret(request);
   if (authError) return authError;
 
   const sql = `-- ================================================================

@@ -102,6 +102,8 @@ const OwnerGuide = dynamic(() => import('@/components/stayease/owner/owner-guide
 const NotificationsPanel = dynamic(() => import('@/components/stayease/notifications-panel').catch(() => () => null), { ssr: false });
 const TenantOnboarding = dynamic(() => import('@/components/stayease/guidance/tenant-onboarding').catch(() => () => null), { ssr: false });
 const TenantAIAssistant = dynamic(() => import('@/components/stayease/guidance/tenant-ai-assistant').catch(() => () => null), { ssr: false });
+// Public visitor assistant (self-hides; renders only on public views, never for ADMIN)
+const PublicChatWidget = dynamic(() => import('@/components/stayease/public/public-chat-widget').catch(() => () => null), { ssr: false });
 const OwnerSetupWizard = dynamic(() => import('@/components/stayease/owner/setup-wizard').catch(() => () => null), { ssr: false });
 const TenantHome = dynamic(() => import('@/components/stayease/tenant/tenant-home').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
 const TenantExplore = dynamic(() => import('@/components/stayease/tenant/tenant-explore').catch(() => () => <ViewLoader />), { ssr: false, loading: () => <ViewLoader /> });
@@ -589,6 +591,7 @@ function MainContent() {
       <BookingModal open={bookingModalOpen} onOpenChange={() => { useAppStore.getState().setCurrentView('PG_DETAIL'); }} />
       {currentRole === 'OWNER' && <AIAssistant />}
       {currentRole === 'TENANT' && <TenantAIAssistant />}
+      <PublicChatWidget />
     </>
   );
 }

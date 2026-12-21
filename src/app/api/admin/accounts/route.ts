@@ -18,18 +18,9 @@ import {
   deleteAdminAccount,
   setAdminAccountStatus,
   resetAdminPassword,
-  MAIN_ADMIN_USERNAME,
-  adminEmailForUsername,
+  MAIN_ADMIN_EMAIL,
   isMainAdminEmail,
 } from '@/lib/admin-access';
-
-function usernameFor(email: string): string {
-  const e = String(email || '').toLowerCase();
-  if (e.endsWith('@admins.stayeg.in')) {
-    return e.slice(0, -'@admins.stayeg.in'.length);
-  }
-  return '';
-}
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdminAuth(request);
@@ -44,9 +35,6 @@ export async function GET(request: NextRequest) {
       id: String(a.id),
       name: String(a.name || ''),
       email,
-      username: isMainAdminEmail(email)
-        ? MAIN_ADMIN_USERNAME
-        : (usernameFor(email) || email.split('@')[0] || 'admin'),
       isMainAdmin: isMainAdminEmail(email),
       active: a.is_approved !== false,
       createdAt: a.created_at,
@@ -55,7 +43,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     admins: rows,
-    mainAdminUsername: MAIN_ADMIN_USERNAME,
+    mainAdminEmail: MAIN_ADMIN_EMAIL,
     canManage: auth.isMainAdmin,
   });
 }
@@ -67,15 +55,15 @@ export async function POST(request: NextRequest) {
   }
 
   const body = await request.json().catch(() => null);
-  const username = String(body?.username || '').trim();
+  const email = String(body?.email || '').trim();
   const name = String(body?.name || '').trim();
   const password = String(body?.password || '');
 
-  if (!username || !password) {
-    return NextResponse.json({ error: 'Admin ID and password are required' }, { status: 400 });
+  if (!email || !password) {
+    return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
   }
 
-  const result = await createAdminAccount({ username, name, password });
+  const result = await createAdminAccount({ email, name, password });
   if (!result.ok) {
     return NextResponse.json({ error: result.message }, { status: 400 });
   }
@@ -129,6 +117,3 @@ export async function DELETE(request: NextRequest) {
   }
   return NextResponse.json({ success: true, message: result.message });
 }
-
-// Keep the helper referenced (no unused-symbol lint errors in edge builds)
-void adminEmailForUsername;

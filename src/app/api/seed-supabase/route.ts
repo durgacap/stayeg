@@ -7,7 +7,7 @@ export async function POST(request: Request) {
     // ============================================================
     // CRITICAL: Validate admin secret before allowing database wipe
     // ============================================================
-    const authError = requireAdminSecret(request as any);
+    const authError = await requireAdminSecret(request as any);
     if (authError) return authError;
 
     // ---- Clear existing data (reverse dependency order) ----

@@ -54,7 +54,7 @@ function maskId(value?: string | null): string {
 // GET — list KYC submissions (PENDING first, then most recently updated)
 export async function GET(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const { data: users, error } = await supabase
@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
 // PUT — verify or reject a KYC submission
 export async function PUT(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const body = await request.json().catch(() => ({}));

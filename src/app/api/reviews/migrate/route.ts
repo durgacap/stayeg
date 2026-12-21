@@ -6,7 +6,7 @@ import { requireAdminSecret } from '@/lib/api-auth';
 export async function POST(request: NextRequest) {
   try {
     // SECURITY: DDL via rpc must never be publicly invocable — admin secret required.
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const sql = `

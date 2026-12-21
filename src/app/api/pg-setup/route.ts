@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
     // ── Optional admin override via x-admin-secret (fail-closed) ──
     let isAdminRequest = false;
     if (request.headers.get('x-admin-secret')) {
-      const adminError = requireAdminSecret(request);
+      const adminError = await requireAdminSecret(request);
       if (adminError) return adminError;
       isAdminRequest = true;
     }

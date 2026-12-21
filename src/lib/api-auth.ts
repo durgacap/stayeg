@@ -35,12 +35,40 @@ export type AuthResult =
 // Admin secret validation
 // ============================
 
-/** Validate admin secret from x-admin-secret header */
-export function requireAdminSecret(request: NextRequest): NextResponse | null {
+/**
+ * Server-to-server + admin-JWT gate for the sensitive admin routes.
+ *
+ * TWO accepted paths (everything else is rejected):
+ *   1. A Bearer JWT belonging to an approved role='ADMIN' user — used by the
+ *      admin dashboard UI. Clients must NEVER embed the secret.
+ *   2. `x-admin-secret` header equal to process.env.ADMIN_SECRET — used ONLY
+ *      by server-to-server callers on this machine (cron, setup tooling).
+ *      The value was ROTATED after it leaked through a client bundle, so the
+ *      old hardcoded value no longer works anywhere.
+ */
+export async function requireAdminSecret(request: NextRequest): Promise<NextResponse | null> {
+  // Path 1: a real admin session (dashboard UI)
+  const token = extractToken(request.headers.get('authorization'));
+  if (token) {
+    const payload: TokenPayload | null = await verifyToken(token);
+    if (payload) {
+      const { data: user } = await supabase
+        .from('users')
+        .select('id, email, role, is_approved')
+        .eq('id', payload.userId)
+        .limit(1)
+        .single();
+      if (user && user.role === 'ADMIN' && user.is_approved !== false) {
+        return null; // approved admin session
+      }
+    }
+  }
+
+  // Path 2: platform secret (server-to-server only)
   const ADMIN_SECRET = process.env.ADMIN_SECRET;
   if (!ADMIN_SECRET) {
-    // Fail closed: if the env var is missing, no admin operation is allowed.
-    console.error('ADMIN_SECRET environment variable is not set. Admin endpoints are disabled.');
+    // Fail closed: if the env var is missing, only JWT admins are allowed.
+    console.error('ADMIN_SECRET environment variable is not set. Secret-based admin endpoints are disabled.');
     return NextResponse.json(
       { error: 'Server misconfigured: admin authentication is unavailable' },
       { status: 500 }
@@ -50,7 +78,7 @@ export function requireAdminSecret(request: NextRequest): NextResponse | null {
   const providedSecret = request.headers.get('x-admin-secret');
   if (!providedSecret || providedSecret !== ADMIN_SECRET) {
     return NextResponse.json(
-      { error: 'Forbidden: Invalid or missing admin secret' },
+      { error: 'Forbidden: Invalid or missing admin credentials' },
       { status: 401 }
     );
   }

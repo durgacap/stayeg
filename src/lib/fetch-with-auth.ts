@@ -10,7 +10,9 @@ export function authHeaders(): Record<string, string> {
 
   try {
     if (typeof window !== 'undefined') {
-      token = localStorage.getItem('stayeg_auth_token');
+      // The app store saves the JWT under stayeg-jwt-token (api-client.ts).
+      // The old stayeg_auth_token key is kept as a legacy fallback.
+      token = localStorage.getItem('stayeg-jwt-token') || localStorage.getItem('stayeg_auth_token');
     }
   } catch {
     // SSR or restricted context — no token available
@@ -47,7 +49,7 @@ export async function authFetch(url: string, options: RequestInit = {}): Promise
 export function getStoredToken(): string | null {
   try {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('stayeg_auth_token');
+      return localStorage.getItem('stayeg-jwt-token') || localStorage.getItem('stayeg_auth_token');
     }
   } catch {}
   return null;
@@ -59,7 +61,7 @@ export function getStoredToken(): string | null {
 export function setStoredToken(token: string): void {
   try {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('stayeg_auth_token', token);
+      localStorage.setItem('stayeg-jwt-token', token);
     }
   } catch {}
 }
@@ -70,6 +72,7 @@ export function setStoredToken(token: string): void {
 export function clearStoredToken(): void {
   try {
     if (typeof window !== 'undefined') {
+      localStorage.removeItem('stayeg-jwt-token');
       localStorage.removeItem('stayeg_auth_token');
     }
   } catch {}

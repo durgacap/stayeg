@@ -378,3 +378,62 @@ model AutomationRun {
   @@index([status])
   @@index([startedAt])
 }
+
+// ────────────────────────────────────────────────────────────
+// StayEg public assistant — every visitor chat is RECORDED here.
+// The founder's rule: no anonymous free-for-all answering. The
+// assistant first learns WHO the visitor is (name, email, phone),
+// classifies the intent (TENANT / PG_OWNER / JOB_SEEKER), asks the
+// intent-specific questions, fills the data into VisitorLead, and
+// only then gives simple solutions. The admin dashboard Inbox shows
+// every session + transcript + captured lead.
+// ────────────────────────────────────────────────────────────
+model PublicChatSession {
+  id           String   @id @default(cuid())
+  visitorName  String?
+  visitorEmail String?
+  visitorPhone String?
+  intent       String   @default("UNKNOWN") // UNKNOWN, TENANT, PG_OWNER, JOB_SEEKER, GENERAL
+  status       String   @default("ACTIVE")  // ACTIVE, DETAILS_CAPTURED, CLOSED
+  pageUrl      String?
+  messageCount Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  messages     PublicChatMessage[]
+
+  @@index([intent])
+  @@index([status])
+  @@index([updatedAt])
+}
+
+model PublicChatMessage {
+  id        String            @id @default(cuid())
+  sessionId String
+  role      String            // user | assistant
+  content   String
+  createdAt DateTime          @default(now())
+  session   PublicChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([createdAt])
+}
+
+// One lead per chat session — the structured data the assistant
+// captured from the conversation (HR / growth / ops consume this).
+model VisitorLead {
+  id        String   @id @default(cuid())
+  sessionId String   @unique
+  type      String   @default("GENERAL") // TENANT, PG_OWNER, JOB_SEEKER, GENERAL
+  name      String?
+  email     String?
+  phone     String?
+  city      String?
+  details   String   @default("{}") // JSON: structured fields per intent
+  notes     String   @default("")   // struggles / requirements / reviews summary
+  status    String   @default("NEW") // NEW, CONTACTED, QUALIFIED, CONVERTED, CLOSED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([type])
+  @@index([status])
+}

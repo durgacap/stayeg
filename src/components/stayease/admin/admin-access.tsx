@@ -35,20 +35,22 @@ import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
-const ADMIN_SECRET = 'stayeg-v1.2-secure-2025';
 
 interface AdminRow {
   id: string;
   name: string;
   email: string;
-  username: string;
   isMainAdmin: boolean;
   active: boolean;
   createdAt?: string;
 }
 
+/**
+ * SECURITY: no shared secret in the client. authFetch already carries the
+ * admin's real JWT; the server accepts the session or nothing.
+ */
 function adminSecretHeaders(json = false): HeadersInit {
-  const h: Record<string, string> = { 'x-admin-secret': ADMIN_SECRET };
+  const h: Record<string, string> = {};
   if (json) h['Content-Type'] = 'application/json';
   return h as HeadersInit;
 }
@@ -61,7 +63,7 @@ export function AdminAccountsView() {
   const queryClient = useQueryClient();
   const { showToast } = useAppStore();
   const [createOpen, setCreateOpen] = useState(false);
-  const [newId, setNewId] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newName, setNewName] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [createError, setCreateError] = useState('');
@@ -73,9 +75,9 @@ export function AdminAccountsView() {
   const { data, isLoading } = useQuery({
     queryKey: ['admin-accounts'],
     queryFn: async () => {
-      const res = await authFetch('/api/admin/accounts', { headers: adminSecretHeaders() });
+      const res = await authFetch('/api/admin/accounts');
       if (!res.ok) throw new Error('Failed to load admin accounts');
-      return res.json() as Promise<{ admins: AdminRow[]; mainAdminUsername: string; canManage: boolean }>;
+      return res.json() as Promise<{ admins: AdminRow[]; mainAdminEmail: string; canManage: boolean }>;
     },
   });
 
@@ -89,7 +91,7 @@ export function AdminAccountsView() {
       const res = await authFetch('/api/admin/accounts', {
         method: 'POST',
         headers: adminSecretHeaders(true),
-        body: JSON.stringify({ username: newId.trim(), name: newName.trim(), password: newPassword }),
+        body: JSON.stringify({ email: newEmail.trim(), name: newName.trim(), password: newPassword }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || 'Failed to create admin');
@@ -98,8 +100,8 @@ export function AdminAccountsView() {
     onSuccess: () => {
       invalidate();
       setCreateOpen(false);
-      setNewId(''); setNewName(''); setNewPassword(''); setCreateError('');
-      showToast('Admin account created');
+      setNewEmail(''); setNewName(''); setNewPassword(''); setCreateError('');
+      showToast('Admin access granted');
     },
     onError: (e: Error) => setCreateError(e.message),
   });
@@ -127,7 +129,6 @@ export function AdminAccountsView() {
     mutationFn: async (adminId: string) => {
       const res = await authFetch(`/api/admin/accounts?adminId=${encodeURIComponent(adminId)}`, {
         method: 'DELETE',
-        headers: adminSecretHeaders(),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body?.error || 'Failed to remove admin');
@@ -152,10 +153,10 @@ export function AdminAccountsView() {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <CardTitle className="text-base flex items-center gap-2">
-                <Users className="size-4.5 text-brand-teal" /> Admin Accounts
+                <Users className="size-4.5 text-brand-teal" /> Access Control
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-1">
-                The main admin creates every other admin manually. Admin login is ID + password only — no OTP.
+                Only you (durgabizmeals@gmail.com) can grant access. Everyone else — including you — signs in with an email + password. No OTP.
               </p>
             </div>
             {canManage && (
@@ -176,33 +177,33 @@ export function AdminAccountsView() {
                     'size-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 text-white',
                     a.isMainAdmin ? 'bg-gradient-to-br from-brand-deep to-brand-teal' : 'bg-muted-foreground/60',
                   )}>
-                    {(a.name || a.username || 'A').charAt(0).toUpperCase()}
+                    {(a.name || a.email || 'A').charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-foreground truncate">{a.name || a.username}</p>
+                      <p className="text-sm font-semibold text-foreground truncate">{a.name || a.email}</p>
                       {a.isMainAdmin ? (
-                        <Badge className="bg-brand-teal/10 text-brand-teal border-brand-teal/30 text-[10px]" variant="outline">Main Admin</Badge>
+                        <Badge className="bg-brand-teal/10 text-brand-teal border-brand-teal/30 text-[10px]" variant="outline">Founder (Main Admin)</Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] text-muted-foreground">Admin</Badge>
+                        <Badge variant="outline" className="text-[10px] text-muted-foreground">Granted access</Badge>
                       )}
                       {!a.active && <Badge variant="outline" className="text-[10px] border-red-400/40 text-red-500">Disabled</Badge>}
                     </div>
-                    <p className="text-xs text-muted-foreground truncate">ID: {a.username}</p>
+                    <p className="text-xs text-muted-foreground truncate">{a.email}</p>
                   </div>
                   <button
-                    onClick={() => { setCopied(a.username); navigator.clipboard?.writeText(a.username).catch(() => {}); showToast('Admin ID copied'); }}
+                    onClick={() => { setCopied(a.email); navigator.clipboard?.writeText(a.email).catch(() => {}); showToast('Email copied'); }}
                     className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    aria-label={`Copy Admin ID ${a.username}`}
-                    title="Copy Admin ID"
+                    aria-label={`Copy email ${a.email}`}
+                    title="Copy email"
                   >
-                    {copied === a.username ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                    {copied === a.email ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
                   </button>
                   {canManage && (
                     <div className="flex items-center gap-1 shrink-0">
                       <Button
                         variant="ghost" size="icon" className="size-8"
-                        title="Reset password" aria-label={`Reset password for ${a.username}`}
+                        title="Reset password" aria-label={`Reset password for ${a.email}`}
                         onClick={() => { setResetTarget(a); setResetPassword(''); }}
                       >
                         <KeyRound className="size-3.5" />
@@ -211,8 +212,8 @@ export function AdminAccountsView() {
                         <>
                           <Button
                             variant="ghost" size="icon" className="size-8"
-                            title={a.active ? 'Disable admin' : 'Enable admin'}
-                            aria-label={`${a.active ? 'Disable' : 'Enable'} ${a.username}`}
+                            title={a.active ? 'Disable access' : 'Enable access'}
+                            aria-label={`${a.active ? 'Disable' : 'Enable'} ${a.email}`}
                             onClick={() => actionMutation.mutate({ adminId: a.id, action: a.active ? 'disable' : 'enable' })}
                             disabled={busy}
                           >
@@ -220,7 +221,7 @@ export function AdminAccountsView() {
                           </Button>
                           <Button
                             variant="ghost" size="icon" className="size-8"
-                            title="Remove admin" aria-label={`Remove ${a.username}`}
+                            title="Remove access" aria-label={`Remove ${a.email}`}
                             onClick={() => setDeleteTarget(a)}
                             disabled={busy}
                           >
@@ -242,7 +243,7 @@ export function AdminAccountsView() {
 
       {!canManage && (
         <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-          <Lock className="size-3.5" /> Only the main admin can manage admin accounts.
+          <Lock className="size-3.5" /> Only the founder (durgabizmeals@gmail.com) can grant or remove access.
         </p>
       )}
 
@@ -250,18 +251,17 @@ export function AdminAccountsView() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Create admin account</DialogTitle>
+            <DialogTitle>Grant dashboard access</DialogTitle>
           </DialogHeader>
           <div className="space-y-3.5 pt-1">
             <div className="space-y-1.5">
-              <Label htmlFor="new-admin-id">Admin ID (login ID)</Label>
+              <Label htmlFor="new-admin-id">Email (their login)</Label>
               <Input
-                id="new-admin-id" value={newId}
-                onChange={(e) => setNewId(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
-                placeholder="e.g. OpsLead1" autoComplete="off"
-                maxLength={20}
+                id="new-admin-id" value={newEmail} type="email"
+                onChange={(e) => setNewEmail(e.target.value.trim())}
+                placeholder="person@example.com" autoComplete="off"
               />
-              <p className="text-[11px] text-muted-foreground">3-20 characters — letters, numbers, underscore.</p>
+              <p className="text-[11px] text-muted-foreground">They will sign in on the admin page with this email and the password you set.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="new-admin-name">Display name</Label>
@@ -281,7 +281,7 @@ export function AdminAccountsView() {
               <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
               <Button
                 onClick={() => createMutation.mutate()}
-                disabled={createMutation.isPending || !newId.trim() || newPassword.length < 8}
+                disabled={createMutation.isPending || !newEmail.trim() || newPassword.length < 8}
               >
                 {createMutation.isPending && <Loader2 className="size-4 animate-spin" />} Create Admin
               </Button>
@@ -294,7 +294,7 @@ export function AdminAccountsView() {
       <Dialog open={!!resetTarget} onOpenChange={(v) => !v && setResetTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Reset password — {resetTarget?.username}</DialogTitle>
+            <DialogTitle>Reset password — {resetTarget?.email}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3.5 pt-1">
             <div className="space-y-1.5">
@@ -318,9 +318,9 @@ export function AdminAccountsView() {
       <AlertDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {deleteTarget?.username}?</AlertDialogTitle>
+            <AlertDialogTitle>Remove {deleteTarget?.email}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This admin will lose dashboard access immediately. This cannot be undone — you can create the account again later.
+              This person will lose dashboard access immediately. This cannot be undone — you can grant access again later.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

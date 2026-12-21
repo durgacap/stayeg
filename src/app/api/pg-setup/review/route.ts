@@ -5,7 +5,7 @@ import { requireAdminSecret } from '@/lib/api-auth';
 // GET /api/pg-setup/review?status=PENDING — Admin list all setups
 export async function GET(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const { searchParams } = request.nextUrl;
@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
 // Body: { id, status: 'APPROVED' | 'REJECTED', adminNotes?: string }
 export async function PUT(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const body = await request.json();

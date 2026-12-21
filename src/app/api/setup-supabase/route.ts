@@ -48,7 +48,7 @@ async function checkTable(name: TableName): Promise<{ exists: boolean; count: nu
 export async function GET(request: NextRequest) {
   try {
     // SECURITY: schema SQL must not be publicly readable — admin secret required.
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     // ---- Phase 1: Read the SQL file ----

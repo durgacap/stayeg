@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
     // anonymous callers get status/counts only (no schema disclosure).
     let adminSql: string | null = null;
     try {
-      const authError = requireAdminSecret(request as unknown as NextRequest);
+      const authError = await requireAdminSecret(request as unknown as NextRequest);
       if (!authError) adminSql = sqlContent;
     } catch { /* ignore */ }
 
@@ -136,7 +136,7 @@ export async function GET(request: NextRequest) {
 /** POST: Create tables (requires dbPassword) or get SQL */
 export async function POST(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const body = await request.json().catch(() => ({}));

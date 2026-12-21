@@ -216,7 +216,7 @@ async function seedTable(
 // ─── POST Handler ────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const authError = requireAdminSecret(request);
+  const authError = await requireAdminSecret(request);
   if (authError) return authError;
 
   try {

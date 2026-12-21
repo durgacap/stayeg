@@ -274,7 +274,6 @@ export default function DatabaseSetupV2() {
   const [autoSetting, setAutoSetting] = useState(false);
   const [autoResult, setAutoResult] = useState<{ success: boolean; message: string; details?: string } | null>(null);
 
-  const ADMIN_SECRET = 'stayeg-v1.2-secure-2025';
 
   const checkStatus = useCallback(async () => {
     try {
@@ -323,10 +322,8 @@ export default function DatabaseSetupV2() {
     try {
       const res = await fetch('/api/seed', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-secret': ADMIN_SECRET,
-        },
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
       });
       const data = await res.json();
       if (res.ok) {
@@ -353,7 +350,8 @@ export default function DatabaseSetupV2() {
     try {
       const res = await fetch('/api/setup/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-secret': ADMIN_SECRET },
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
       });
       const data = await res.json();
       if (data.success) {

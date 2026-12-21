@@ -25,7 +25,7 @@ function maskIdNumber(value?: string | null): string | null {
 }
 
 export async function GET(request: NextRequest) {
-  const adminError = requireAdminSecret(request);
+  const adminError = await requireAdminSecret(request);
   if (adminError) {
     const auth = await requireSession(request);
     if ('error' in auth && auth.error) return auth.error;

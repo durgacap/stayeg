@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminSecret } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
-  const secretError = requireAdminSecret(request);
+  const secretError = await requireAdminSecret(request);
   if (secretError) return secretError;
 
   const SUPABASE_DB_PASSWORD = 'REDACTED_DB_PASSWORD';

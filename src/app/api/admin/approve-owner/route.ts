@@ -6,7 +6,7 @@ import { requireAdminSecret } from '@/lib/api-auth';
 export async function GET(request: NextRequest) {
   try {
     // Verify admin secret (fail-closed)
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const { data, error } = await supabase
@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
 // PUT - Approve or reject an owner signup
 export async function PUT(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const { userId, action, reason } = await request.json();

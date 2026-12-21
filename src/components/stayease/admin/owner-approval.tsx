@@ -16,7 +16,6 @@ import { Separator } from '@/components/ui/separator';
 import { authFetch } from '@/lib/api-client';
 import { Skeleton } from '@/components/ui/skeleton';
 
-const ADMIN_SECRET = 'stayeg-v1.2-secure-2025';
 
 interface OwnerUser {
   id: string;
@@ -59,9 +58,7 @@ export default function OwnerApproval() {
   const fetchOwners = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await authFetch('/api/admin/approve-owner', {
-        headers: { 'x-admin-secret': ADMIN_SECRET },
-      });
+      const res = await authFetch('/api/admin/approve-owner');
       const json = await res.json();
       setData(json);
     } catch {
@@ -73,9 +70,7 @@ export default function OwnerApproval() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const res = await authFetch('/api/admin/approve-owner', {
-        headers: { 'x-admin-secret': ADMIN_SECRET },
-      });
+      const res = await authFetch('/api/admin/approve-owner');
       if (cancelled) return;
       try {
         const json = await res.json();
@@ -93,10 +88,7 @@ export default function OwnerApproval() {
     try {
       const res = await authFetch('/api/admin/approve-owner', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-secret': ADMIN_SECRET,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, action, reason }),
       });
       const json = await res.json();

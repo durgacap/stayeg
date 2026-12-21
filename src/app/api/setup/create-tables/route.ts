@@ -13,7 +13,7 @@ const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 
 export async function POST(request: NextRequest) {
-  const secretError = requireAdminSecret(request);
+  const secretError = await requireAdminSecret(request);
   if (secretError) return secretError;
 
   const results: { step: string; success: boolean; message: string }[] = [];

@@ -8,7 +8,7 @@ import { requireAdminSecret } from '@/lib/api-auth';
  * Requires admin secret.
  */
 export async function POST(request: NextRequest) {
-  const authError = requireAdminSecret(request);
+  const authError = await requireAdminSecret(request);
   if (authError) return authError;
 
   const SUPABASE_PROJECT_REF = process.env.NEXT_PUBLIC_SUPABASE_URL

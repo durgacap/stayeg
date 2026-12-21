@@ -3,11 +3,15 @@
 /**
  * StayEg — Dedicated Admin Login (ADMIN_LOGIN view).
  *
- * ID + PASSWORD ONLY. This screen deliberately has NO OTP option — the
- * founder asked for a password-only admin entrance. The main admin is
- * self-provisioned on the server:
- *   Admin ID : AdminStayEg
- *   Password : Admin@Stay#Eg1998
+ * EMAIL + PASSWORD ONLY. This screen deliberately has NO OTP option — the
+ * founder asked for a password-only admin entrance. The ONLY account that
+ * exists by default is the founder's:
+ *   Email    : durgabizmeals@gmail.com
+ *   Password : BizMeals@1998
+ *
+ * The retired User ID (AdminStayEg) is rejected by the server. Any other
+ * email works ONLY if the founder explicitly granted access from the
+ * dashboard (Access Control panel).
  *
  * On success the StayEg JWT (role ADMIN) is saved through the app store's
  * login() so the app lands directly on the Admin Dashboard (Company OS).
@@ -16,7 +20,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Shield, ArrowLeft, Loader2, Eye, EyeOff, IdCard, Lock, AlertCircle,
+  Shield, ArrowLeft, Loader2, Eye, EyeOff, Mail, Lock, AlertCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,7 +31,7 @@ import type { User } from '@/lib/types';
 
 export default function AdminLogin() {
   const { login, setCurrentView, goBack } = useAppStore();
-  const [adminId, setAdminId] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -36,7 +40,7 @@ export default function AdminLogin() {
   const handleSubmit = async () => {
     if (submitting) return;
     setError('');
-    if (!adminId.trim()) { setError('Enter your Admin ID'); return; }
+    if (!adminEmail.trim()) { setError('Enter the admin email'); return; }
     if (!password) { setError('Enter your password'); return; }
 
     setSubmitting(true);
@@ -44,11 +48,11 @@ export default function AdminLogin() {
       const res = await fetch('/api/admin/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminId: adminId.trim(), password }),
+        body: JSON.stringify({ adminId: adminEmail.trim(), password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data?.error || 'Admin login failed. Check your ID and password.');
+        setError(data?.error || 'Admin login failed. Check your email and password.');
         return;
       }
 
@@ -103,15 +107,16 @@ export default function AdminLogin() {
 
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <Label htmlFor="admin-id" className="text-slate-300 text-sm">Admin ID</Label>
+                <Label htmlFor="admin-id" className="text-slate-300 text-sm">Admin email</Label>
                 <div className="relative">
-                  <IdCard className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-500" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-500" />
                   <Input
                     id="admin-id"
-                    value={adminId}
-                    onChange={(e) => setAdminId(e.target.value)}
+                    type="email"
+                    value={adminEmail}
+                    onChange={(e) => setAdminEmail(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-                    placeholder="e.g. AdminStayEg"
+                    placeholder="you@example.com"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
@@ -154,7 +159,7 @@ export default function AdminLogin() {
 
               <Button
                 onClick={handleSubmit}
-                disabled={submitting || !adminId.trim() || !password}
+                disabled={submitting || !adminEmail.trim() || !password}
                 className="w-full h-12 bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold rounded-2xl shadow-lg shadow-brand-teal/25"
               >
                 {submitting ? (
@@ -165,8 +170,9 @@ export default function AdminLogin() {
               </Button>
 
               <p className="text-center text-[11px] text-slate-500 leading-relaxed pt-1">
-                Only the main admin creates other admin accounts — inside the
-                dashboard under <span className="text-slate-400 font-medium">Control → Admin Accounts</span>.
+                Only the founder (durgabizmeals@gmail.com) can grant access to
+                others — inside the dashboard under{' '}
+                <span className="text-slate-400 font-medium">Control → Access Control</span>.
               </p>
             </div>
           </CardContent>

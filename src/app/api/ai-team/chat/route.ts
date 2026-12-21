@@ -16,8 +16,10 @@
  *   projects_read / project_create / project_update / project_task_* — StayEg OS project tree
  *   github_overview — recent commits of the StayEg repo (read-only)
  *
- * Auth: ADMIN/STAFF JWT session, OR `x-internal-secret: ADMIN_SECRET`
+ * Auth: ADMIN JWT session ONLY, OR `x-internal-secret: ADMIN_SECRET`
  * header (used by the Telegram bridge mini-service on this machine only).
+ * STAFF accounts are NOT allowed — the founder locked the Company OS to
+ * the admin after an outsider chatted here as if she were the founder.
  *
  * Request:  { agentId, messages: [{role:'user'|'assistant',content}], language?: 'en'|'hi'|'te'|'kn'|'auto', channel?: 'web'|'telegram', mode?: 'voice' }
  * Response: { success:true, reply, agent: {id,name,role}, toolCalls?: string[] }
@@ -616,7 +618,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, reply: gate, fallback: true, gated: true }, { status: 403 });
   }
 
-  // ── Auth: founder console (JWT session, ADMIN/STAFF) OR internal bridge ──
+  // ── Auth: founder console (JWT session, ADMIN only) OR internal bridge ──
   let createdBy = 'founder';
   const internalSecret = request.headers.get('x-internal-secret');
   if (internalSecret && process.env.ADMIN_SECRET && internalSecret === process.env.ADMIN_SECRET) {
@@ -624,8 +626,8 @@ export async function POST(request: NextRequest) {
   } else {
     const auth = await requireSession(request);
     if ('error' in auth) return auth.error;
-    if (!['ADMIN', 'STAFF'].includes(auth.user.role)) {
-      return NextResponse.json({ error: 'Forbidden: the AI Team console requires ADMIN or STAFF role' }, { status: 403 });
+    if (auth.user.role !== 'ADMIN') {
+      return NextResponse.json({ error: 'Forbidden: the AI Team console is restricted to the admin' }, { status: 403 });
     }
     createdBy = auth.user.name || auth.user.email || 'founder';
   }

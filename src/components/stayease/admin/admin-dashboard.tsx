@@ -29,8 +29,9 @@ import {
   LayoutDashboard, Activity, RefreshCw, LifeBuoy, TrendingUp,
   Menu, PanelLeftClose, PanelLeftOpen, ChevronRight, Inbox,
   Radio, Zap, Clock, ArrowUpRight, ArrowUpDown, LogOut, ChevronDown,
-  UserCog, KeyRound, FileText,
+  UserCog, KeyRound, FileText, MessageSquare,
 } from 'lucide-react';
+import { AdminInboxView } from '@/components/stayease/admin/admin-inbox';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
 import AdminLogin from './admin-login';
@@ -93,9 +94,9 @@ const NotificationsPanel = dynamic(() => import('@/components/stayease/notificat
 // Types
 // ────────────────────────────────────────────────────────────
 
-type SectionKey = 'overview' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'report' | 'admins' | 'agents';
+type SectionKey = 'overview' | 'inbox' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'report' | 'admins' | 'agents';
 
-const SECTION_KEYS: SectionKey[] = ['overview', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'report', 'admins', 'agents'];
+const SECTION_KEYS: SectionKey[] = ['overview', 'inbox', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'report', 'admins', 'agents'];
 
 // The active section survives reloads: stored in sessionStorage AND mirrored
 // to ?tab= in the URL so a refresh, a deep link or a stray reload always
@@ -193,7 +194,6 @@ interface Signal {
 // Constants & helpers
 // ────────────────────────────────────────────────────────────
 
-const ADMIN_SECRET = 'stayeg-v1.2-secure-2025';
 const OVERVIEW_REFRESH_MS = 20_000;
 
 const NAV_GROUPS: {
@@ -202,7 +202,10 @@ const NAV_GROUPS: {
 }[] = [
   {
     group: 'Overview',
-    items: [{ key: 'overview', label: 'Mission Control', icon: LayoutDashboard, badgeKey: 'attention' }],
+    items: [
+      { key: 'overview', label: 'Mission Control', icon: LayoutDashboard, badgeKey: 'attention' },
+      { key: 'inbox', label: 'Visitor Inbox', icon: MessageSquare },
+    ],
   },
   {
     group: 'Platform Operations',
@@ -231,6 +234,7 @@ const NAV_GROUPS: {
 
 const SECTION_META: Record<SectionKey, { title: string; subtitle: string }> = {
   overview: { title: 'Mission Control', subtitle: 'Real-time pulse of the StayEg platform' },
+  inbox: { title: 'Visitor Inbox', subtitle: 'Recorded public chats and captured visitor leads' },
   verification: { title: 'PG Verification', subtitle: 'Review, approve and publish PG listings' },
   claims: { title: 'PG Claims', subtitle: 'Owner claims on directory listings' },
   'owner-approval': { title: 'Owner Approvals', subtitle: 'PG Owner signup review' },
@@ -297,7 +301,7 @@ async function fetchOverview(): Promise<OverviewData> {
     authFetch('/api/pgs?scope=admin'),
     authFetch('/api/auth'),
     authFetch('/api/pg-directory/claim/admin'),
-    authFetch('/api/admin/approve-owner', { headers: { 'x-admin-secret': ADMIN_SECRET } }),
+    authFetch('/api/admin/approve-owner'),
     authFetch('/api/hq/tickets'),
     fetch('/api/health'),
   ]);
@@ -382,7 +386,7 @@ function useOwnerApprovalAction() {
     mutationFn: async ({ userId, action, reason }: { userId: string; action: 'approve' | 'reject'; reason?: string }) => {
       const res = await authFetch('/api/admin/approve-owner', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'x-admin-secret': ADMIN_SECRET },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, action, reason }),
       });
       const body = await res.json().catch(() => ({}));
@@ -838,6 +842,7 @@ export default function AdminDashboard() {
                 />
               )}
 
+              {section === 'inbox' && <AdminInboxView />}
               {section === 'claims' && <ClaimApprovals />}
               {section === 'owner-approval' && <OwnerApproval />}
               {section === 'hq' && <HQConsole />}

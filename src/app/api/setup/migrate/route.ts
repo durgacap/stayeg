@@ -49,7 +49,7 @@ async function getClient(): Promise<any> {
 }
 
 export async function POST(request: NextRequest) {
-  const secretError = requireAdminSecret(request);
+  const secretError = await requireAdminSecret(request);
   if (secretError) return secretError;
 
   const results: { step: string; success: boolean; message: string }[] = [];

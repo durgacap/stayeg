@@ -32,7 +32,7 @@ async function tryConnect(connectionString: string): Promise<{ client: any; pool
 
 export async function POST(request: NextRequest) {
   try {
-    const authError = requireAdminSecret(request);
+    const authError = await requireAdminSecret(request);
     if (authError) return authError;
 
     const body = await request.json();

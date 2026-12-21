@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const denied = requireAdminSecret(request);
+  const denied = await requireAdminSecret(request);
   if (denied) return denied;
 
   try {

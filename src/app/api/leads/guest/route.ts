@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   // Admin CRM view
-  const adminError = requireAdminSecret(request);
+  const adminError = await requireAdminSecret(request);
   if (adminError) {
     // Fall back to OWNER session: owners see leads for their own PGs
     const auth = await requireSession(request).catch(() => null);

@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
 import { verifyToken, extractToken } from '@/lib/jwt';
-import { MAIN_ADMIN_USERNAME, isMainAdminEmail } from '@/lib/admin-access';
+import { MAIN_ADMIN_EMAIL, isMainAdminEmail } from '@/lib/admin-access';
 
 export async function GET(request: NextRequest) {
   try {
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       user,
       isMainAdmin: isMainAdminEmail(String(user.email)),
-      mainAdminUsername: MAIN_ADMIN_USERNAME,
+      mainAdminEmail: MAIN_ADMIN_EMAIL,
       passwordOnly: true,
     });
   } catch (error) {

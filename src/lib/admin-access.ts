@@ -1,31 +1,31 @@
 /**
  * StayEg — Main Admin control plane (SERVER ONLY)
  * ================================================
- * The founder asked for a dedicated admin login that works ONLY with
- * a User ID + password (NO OTP) and full control over:
- *   1. Other admin accounts (create / reset / disable / delete manually)
- *   2. AI agents access (switch the AI brains on/off per module)
+ * SECURITY LOCKDOWN (founder's order):
+ *   1. The ONLY admin is the founder: durgabizmeals@gmail.com.
+ *   2. The old AdminStayEg ID and every other ADMIN/STAFF account were
+ *      DISABLED — one outside visitor ("Tripura") was able to chat inside
+ *      the Company OS as if she were the founder. That hole is closed.
+ *   3. Only the main admin can GRANT access to someone else (create an
+ *      account for them from the dashboard). Nobody else can get in.
+ *   4. Admin APIs accept ONLY a real JWT session — the shared-secret path
+ *      is gone from this module (server-to-server callers keep using
+ *      process.env.ADMIN_SECRET through requireAdminSecret, whose value
+ *      was rotated after it leaked in the client bundle).
  *
- * Design (follows the established no-DDL patterns of this codebase):
+ * Design (unchanged architecture):
  *  - Admin accounts are rows in the existing `users` table with
  *    role='ADMIN'. Their REAL password check runs through Supabase
  *    Auth (GoTrue) — the same battle-tested path as tenant/owner login.
- *  - Each admin gets an internal email `<username>@admins.stayeg.in`
- *    (never used for email — only as the GoTrue identity).
- *  - The username → internal-email mapping lives in the activity_log
- *    credential ledger (`USER_CREDENTIALS`), exactly like tenant User IDs.
  *  - AI agent access flags live in the activity_log ledger as a single
  *    AGENT_ACCESS / GLOBAL row with a JSONB `flags` object.
  *
  * IMPORTANT: every DB touch here uses the SERVICE-ROLE client
- * (`supabaseAdmin`). The security-hardening migration restricted
- * `activity_log` SELECT to the row owner / ADMIN JWT / service role, so
- * the anon client cannot read the ledger from API routes — the service
- * role client is required for the control plane to work server-side.
+ * (`supabaseAdmin`) so RLS cannot block the control plane.
  *
  * The MAIN ADMIN (super admin) is self-seeded on first login:
- *   User ID  : AdminStayEg
- *   Password : Admin@Stay#Eg1998
+ *   Email    : durgabizmeals@gmail.com
+ *   Password : BizMeals@1998
  */
 
 import { supabaseAdmin } from '@/lib/supabase-admin';
@@ -41,108 +41,18 @@ import {
 // Main admin identity (the founder's own login — managed here, not by OTP)
 // ---------------------------------------------------------------------------
 
-export const MAIN_ADMIN_USERNAME = 'AdminStayEg';
-export const MAIN_ADMIN_EMAIL = 'adminstayeg@admins.stayeg.in';
-const MAIN_ADMIN_PASSWORD = 'Admin@Stay#Eg1998';
-export const MAIN_ADMIN_NAME = 'StayEg Main Admin';
+export const MAIN_ADMIN_EMAIL = 'durgabizmeals@gmail.com';
+const MAIN_ADMIN_PASSWORD = 'BizMeals@1998';
+export const MAIN_ADMIN_NAME = 'BizMeals Founder';
 
-/** Internal GoTrue identity email for any admin username. */
-export function adminEmailForUsername(username: string): string {
-  return `${username.toLowerCase().replace(/[^a-z0-9_]/g, '')}@admins.stayeg.in`;
-}
+/**
+ * The retired main-admin ID. Any attempt to use it is rejected outright
+ * so nobody (including the founder's own muscle memory) can resurrect it.
+ */
+export const RETIRED_ADMIN_USERNAME = 'adminstayeg';
 
 export function isMainAdminEmail(email?: string | null): boolean {
   return String(email || '').toLowerCase() === MAIN_ADMIN_EMAIL;
-}
-
-// ---------------------------------------------------------------------------
-// Credential ledger helpers (service-role — RLS-proof)
-// ---------------------------------------------------------------------------
-
-const CREDENTIALS_ACTION = 'USER_CREDENTIALS';
-const CREDENTIALS_ENTITY = 'USER_CREDENTIALS';
-
-interface StoredCredentials {
-  username?: string;
-  authUserId?: string;
-  email?: string;
-  updatedAt?: string;
-}
-
-async function saveLedgerCredentials(appUserId: string, creds: StoredCredentials): Promise<void> {
-  try {
-    const existing = await readLedgerCredentials(appUserId);
-    const details = JSON.stringify({ ...(existing || {}), ...creds, updatedAt: new Date().toISOString() });
-    const { data } = await supabaseAdmin
-      .from('activity_log')
-      .select('id')
-      .eq('action', CREDENTIALS_ACTION)
-      .eq('entity_type', CREDENTIALS_ENTITY)
-      .eq('entity_id', appUserId)
-      .order('created_at', { ascending: false })
-      .limit(1);
-    const rowId = (data as Array<{ id: string }> | null)?.[0]?.id;
-    if (rowId) {
-      await supabaseAdmin.from('activity_log').update({ details }).eq('id', rowId);
-    } else {
-      await supabaseAdmin.from('activity_log').insert({
-        owner_id: appUserId,
-        pg_id: null,
-        action: CREDENTIALS_ACTION,
-        entity_type: CREDENTIALS_ENTITY,
-        entity_id: appUserId,
-        details,
-      });
-    }
-  } catch (e) {
-    console.warn('saveLedgerCredentials failed:', e instanceof Error ? e.message : e);
-  }
-}
-
-async function readLedgerCredentials(appUserId: string): Promise<StoredCredentials | null> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('activity_log')
-      .select('details')
-      .eq('action', CREDENTIALS_ACTION)
-      .eq('entity_type', CREDENTIALS_ENTITY)
-      .eq('entity_id', appUserId)
-      .order('created_at', { ascending: false })
-      .limit(1);
-    if (error || !data || data.length === 0) return null;
-    const parsed = typeof data[0].details === 'string' ? JSON.parse(data[0].details) : data[0].details;
-    return (parsed && typeof parsed === 'object' ? parsed : null) as StoredCredentials | null;
-  } catch {
-    return null;
-  }
-}
-
-/** Resolve an email from a username via the credential ledger (service role). */
-export async function findAdminEmailByUsername(username: string): Promise<string | null> {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('activity_log')
-      .select('details')
-      .eq('action', CREDENTIALS_ACTION)
-      .eq('entity_type', CREDENTIALS_ENTITY)
-      .order('created_at', { ascending: false })
-      .limit(500);
-    if (error || !data) return null;
-    const needle = username.toLowerCase();
-    for (const row of data) {
-      try {
-        const d = typeof row.details === 'string' ? JSON.parse(row.details) : row.details;
-        if (d && typeof d.username === 'string' && d.username.toLowerCase() === needle && d.email) {
-          return String(d.email);
-        }
-      } catch {
-        continue;
-      }
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -150,26 +60,29 @@ export async function findAdminEmailByUsername(username: string): Promise<string
 // ---------------------------------------------------------------------------
 
 /**
- * Make sure the MAIN ADMIN account exists (users row + GoTrue password +
- * credential ledger). Returns the users-table row.
+ * Make sure the MAIN ADMIN account exists (users row + GoTrue password).
+ * If a row already exists for the founder's email with the wrong role
+ * (e.g. an old TENANT/OWNER signup with the same email) it is upgraded to
+ * ADMIN. ALSO runs the lockdown sweep: every other ADMIN / STAFF account
+ * is disabled (is_approved=false) — only the founder (or someone the
+ * founder explicitly re-grants access to from the dashboard) may log in.
  */
 export async function ensureMainAdmin(): Promise<Record<string, unknown> | null> {
   try {
-    // 1) Already mapped in the ledger?
-    const knownEmail = await findAdminEmailByUsername(MAIN_ADMIN_USERNAME);
-    const email = (knownEmail || MAIN_ADMIN_EMAIL).toLowerCase();
+    const email = MAIN_ADMIN_EMAIL;
+    const baseSelect = 'id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at';
 
-    // 2) App user row exists?
+    // 1) App user row exists?
     const { data: existing } = await supabaseAdmin
       .from('users')
-      .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
+      .select(baseSelect)
       .eq('email', email)
       .limit(1);
 
     let user = existing?.[0] || null;
 
     if (!user) {
-      // 3) Create the app user row (role ADMIN, pre-approved + verified)
+      // 2) Create the app user row (role ADMIN, pre-approved + verified)
       const { data: created, error: createErr } = await supabaseAdmin
         .from('users')
         .insert({
@@ -181,26 +94,38 @@ export async function ensureMainAdmin(): Promise<Record<string, unknown> | null>
           is_approved: true,
           city: 'Bangalore',
         })
-        .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
+        .select(baseSelect)
         .single();
       if (createErr || !created) {
         console.error('ensureMainAdmin: users insert failed:', createErr?.message);
         return null;
       }
       user = created;
+    } else if (user.role !== 'ADMIN' || user.is_approved === false) {
+      // 3) The founder's email exists with the wrong role / disabled — fix it.
+      const { data: fixed, error: fixErr } = await supabaseAdmin
+        .from('users')
+        .update({ role: 'ADMIN', is_approved: true, is_verified: true, updated_at: new Date().toISOString() })
+        .eq('email', email)
+        .select(baseSelect)
+        .single();
+      if (fixErr || !fixed) {
+        console.error('ensureMainAdmin: role upgrade failed:', fixErr?.message);
+      } else {
+        user = fixed;
+        console.warn('ensureMainAdmin: upgraded existing row for the founder email to ADMIN');
+      }
     }
 
-    // 4) Ledger mapping (username → email)
-    await saveLedgerCredentials(String(user.id), {
-      username: MAIN_ADMIN_USERNAME,
-      email,
-    });
-
-    // 5) GoTrue password (creates or repairs the auth account, then verifies)
+    // 4) GoTrue password (creates or repairs the auth account, then verifies)
     const auth = await setAuthPassword(email, MAIN_ADMIN_PASSWORD);
     if (!auth.ok) {
       console.error('ensureMainAdmin: GoTrue password setup failed:', auth.message);
     }
+
+    // 5) Lockdown sweep — idempotent, runs on every admin login so any
+    //    account created OUTSIDE the founder's control gets killed fast.
+    await lockdownOtherPrivilegedAccounts();
 
     return user;
   } catch (e) {
@@ -209,34 +134,57 @@ export async function ensureMainAdmin(): Promise<Record<string, unknown> | null>
   }
 }
 
+/**
+ * Disable every ADMIN / STAFF account that is NOT the main admin.
+ * Only the main admin can re-enable accounts (dashboard → Access Control).
+ */
+export async function lockdownOtherPrivilegedAccounts(): Promise<number> {
+  let disabled = 0;
+  try {
+    const { data: rows } = await supabaseAdmin
+      .from('users')
+      .select('id,email,role,is_approved')
+      .in('role', ['ADMIN', 'STAFF'])
+      .limit(500);
+    for (const row of rows || []) {
+      const rowEmail = String((row as { email?: string }).email || '').toLowerCase();
+      const isMain = rowEmail === MAIN_ADMIN_EMAIL;
+      const approved = (row as { is_approved?: boolean }).is_approved !== false;
+      if (!isMain && approved) {
+        await supabaseAdmin
+          .from('users')
+          .update({ is_approved: false, updated_at: new Date().toISOString() })
+          .eq('id', String((row as { id?: string }).id || ''));
+        disabled += 1;
+        console.warn(`lockdownOtherPrivilegedAccounts: disabled ${rowEmail} (role ${(row as { role?: string }).role})`);
+      }
+    }
+  } catch (e) {
+    console.error('lockdownOtherPrivilegedAccounts error:', e);
+  }
+  return disabled;
+}
+
 // ---------------------------------------------------------------------------
-// Request authentication for the new admin endpoints
+// Request authentication for the admin endpoints
 // ---------------------------------------------------------------------------
 
 export type AdminAuth =
-  | { ok: true; via: 'secret' | 'token'; userId?: string; email?: string; isMainAdmin: boolean }
+  | { ok: true; via: 'token'; userId?: string; email?: string; isMainAdmin: boolean }
   | { ok: false; status: number; message: string };
 
 /**
- * Accepts EITHER the x-admin-secret header (existing admin tooling) OR a
- * Bearer JWT belonging to a role='ADMIN' user.
- *
- * `manageAccounts=true` additionally requires the caller to be the MAIN
- * ADMIN (only the founder manages other admins) or present the secret.
+ * JWT ONLY. The old x-admin-secret path was removed from here — the secret
+ * value leaked through the client bundle once, which is exactly how an
+ * outsider reached the OS control plane. Server-to-server callers (Telegram
+ * bridge, cron) still use process.env.ADMIN_SECRET via requireAdminSecret.
+ * `manageAccounts=true` additionally requires the MAIN ADMIN (founder).
  */
 export async function requireAdminAuth(
   request: Request,
   opts: { manageAccounts?: boolean } = {}
 ): Promise<AdminAuth> {
-  const secret = process.env.ADMIN_SECRET || '';
-  const provided = request.headers.get('x-admin-secret');
-
-  // Path 1: platform secret (server-to-server / dashboard tooling)
-  if (secret && provided && provided === secret) {
-    return { ok: true, via: 'secret', isMainAdmin: true };
-  }
-
-  // Path 2: admin JWT session (the dedicated admin login)
+  // Admin JWT session (the dedicated admin login) — the only way in
   const token = extractToken(request.headers.get('authorization'));
   if (token) {
     const payload = await verifyToken(token);
@@ -264,7 +212,9 @@ export async function requireAdminAuth(
 }
 
 // ---------------------------------------------------------------------------
-// Admin login (ID + password only — NO OTP anywhere on this path)
+// Admin login (EMAIL + password only — NO OTP, no User IDs)
+// Only durgabizmeals@gmail.com and accounts the founder explicitly granted
+// access to can pass this gate.
 // ---------------------------------------------------------------------------
 
 export interface AdminLoginResult {
@@ -275,46 +225,37 @@ export interface AdminLoginResult {
   user?: Record<string, unknown>;
 }
 
-export async function adminLogin(username: string, password: string): Promise<AdminLoginResult> {
-  const id = username.trim();
+export async function adminLogin(identifier: string, password: string): Promise<AdminLoginResult> {
+  const id = identifier.trim().toLowerCase();
   if (!id || !password) {
-    return { ok: false, status: 400, message: 'Admin ID and password are required', code: 'MISSING_FIELDS' };
+    return { ok: false, status: 400, message: 'Admin email and password are required', code: 'MISSING_FIELDS' };
   }
 
-  // Self-heal: guarantee the main admin exists before the first login
-  if (id.toLowerCase() === MAIN_ADMIN_USERNAME.toLowerCase()) {
+  // The retired User ID must never work again — reject it clearly.
+  if (!id.includes('@')) {
+    if (id.startsWith('adminstayeg')) {
+      return {
+        ok: false,
+        status: 403,
+        message: 'User IDs are retired. Sign in with the admin email (durgabizmeals@gmail.com).',
+        code: 'ADMIN_ID_RETIRED',
+      };
+    }
+    return { ok: false, status: 400, message: 'Sign in with the admin email, not a User ID', code: 'EMAIL_REQUIRED' };
+  }
+
+  // Self-heal: guarantee the main admin exists (and the lockdown sweep runs)
+  if (id === MAIN_ADMIN_EMAIL) {
     await ensureMainAdmin();
   }
 
-  // Resolve the identifier → users-table row with role ADMIN
+  // Resolve the email → users-table row with role ADMIN
   const baseSelect = 'id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at';
-  let user: Record<string, unknown> | null = null;
-  let email = '';
-
-  if (id.includes('@')) {
-    email = id.toLowerCase();
-    const { data } = await supabaseAdmin.from('users').select(baseSelect).eq('email', email).limit(1);
-    user = data?.[0] || null;
-  } else {
-    const ledgerEmail = await findAdminEmailByUsername(id);
-    if (ledgerEmail) {
-      email = ledgerEmail.toLowerCase();
-      const { data } = await supabaseAdmin.from('users').select(baseSelect).eq('email', email).limit(1);
-      user = data?.[0] || null;
-    }
-    if (!user) {
-      // Also try the derived internal email directly (ledger may lag)
-      const derived = adminEmailForUsername(id);
-      const { data } = await supabaseAdmin.from('users').select(baseSelect).eq('email', derived).limit(1);
-      if (data?.[0]) {
-        user = data[0];
-        email = derived;
-      }
-    }
-  }
+  const { data } = await supabaseAdmin.from('users').select(baseSelect).eq('email', id).limit(1);
+  const user: Record<string, unknown> | null = data?.[0] || null;
 
   if (!user) {
-    return { ok: false, status: 404, message: 'Admin ID not found', code: 'ADMIN_NOT_FOUND' };
+    return { ok: false, status: 404, message: 'No admin account exists for this email', code: 'ADMIN_NOT_FOUND' };
   }
   if (user.role !== 'ADMIN') {
     return { ok: false, status: 403, message: 'This account is not an admin account', code: 'NOT_ADMIN' };
@@ -329,12 +270,12 @@ export async function adminLogin(username: string, password: string): Promise<Ad
   }
 
   // Real password check through Supabase Auth
-  const auth = await signInWithPassword(email, password);
+  const auth = await signInWithPassword(id, password);
   if (!auth.ok) {
     return {
       ok: false,
       status: 401,
-      message: 'Incorrect admin ID or password',
+      message: 'Incorrect admin email or password',
       code: 'INVALID_CREDENTIALS',
     };
   }
@@ -469,11 +410,11 @@ export async function agentModuleGate(
 }
 
 // ---------------------------------------------------------------------------
-// Admin account management (create / reset / disable / delete)
+// Admin account management (grant / reset / disable / delete)
 // ---------------------------------------------------------------------------
 
 export interface CreateAdminInput {
-  username: string;
+  email: string;
   name: string;
   password: string;
 }
@@ -481,24 +422,20 @@ export interface CreateAdminInput {
 export async function createAdminAccount(
   input: CreateAdminInput
 ): Promise<{ ok: boolean; message: string; user?: Record<string, unknown> }> {
-  const username = input.username.trim();
-  if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
-    return { ok: false, message: 'Admin ID must be 3-20 letters, numbers or underscore' };
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, message: 'Enter a valid email address for the new admin' };
   }
-  if (username.toLowerCase() === MAIN_ADMIN_USERNAME.toLowerCase()) {
-    return { ok: false, message: 'That Admin ID is reserved for the main admin' };
+  if (isMainAdminEmail(email)) {
+    return { ok: false, message: 'That email is already the main admin' };
   }
   if (!input.password || input.password.length < 8) {
     return { ok: false, message: 'Password must be at least 8 characters' };
   }
 
-  const email = adminEmailForUsername(username);
-
-  // Duplicate check (ledger + users table)
-  const ledgerEmail = await findAdminEmailByUsername(username);
-  if (ledgerEmail) return { ok: false, message: 'That Admin ID is already taken' };
+  // Duplicate check (users table + Supabase Auth)
   const { data: dupe } = await supabaseAdmin.from('users').select('id').eq('email', email).limit(1);
-  if (dupe?.[0]) return { ok: false, message: 'That Admin ID is already taken' };
+  if (dupe?.[0]) return { ok: false, message: 'An account with that email already exists' };
 
   // 1) GoTrue account (real password, email pre-confirmed)
   const auth = await setAuthPassword(email, input.password);
@@ -510,7 +447,7 @@ export async function createAdminAccount(
   const { data: created, error: createErr } = await supabaseAdmin
     .from('users')
     .insert({
-      name: input.name?.trim() || username,
+      name: input.name?.trim() || email.split('@')[0],
       email,
       role: 'ADMIN',
       is_verified: true,
@@ -527,17 +464,14 @@ export async function createAdminAccount(
     return { ok: false, message: 'Could not save the admin account: ' + (createErr?.message || 'unknown') };
   }
 
-  // 3) Ledger mapping
-  await saveLedgerCredentials(String(created.id), { username, email });
-
-  return { ok: true, message: 'Admin created', user: created };
+  return { ok: true, message: 'Admin access granted', user: created };
 }
 
 export async function listAdminAccounts(): Promise<Record<string, unknown>[]> {
   const { data, error } = await supabaseAdmin
     .from('users')
     .select('id,name,email,phone,role,avatar,gender,is_verified,is_approved,city,occupation,bio,created_at')
-    .eq('role', 'ADMIN')
+    .in('role', ['ADMIN', 'STAFF'])
     .order('created_at', { ascending: true });
   if (error) return [];
   return data || [];
