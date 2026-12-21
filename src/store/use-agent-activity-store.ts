@@ -44,7 +44,16 @@ function loadInitial(): AgentAction[] {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as AgentAction[];
-    return Array.isArray(parsed) ? parsed.slice(-MAX_ACTIONS) : [];
+    const list = Array.isArray(parsed) ? parsed.slice(-MAX_ACTIONS) : [];
+    // A page reload mid-request leaves a dangling "is working…" line in the
+    // persisted feed (its reply never arrived on the dead page). Drop every
+    // trailing working entry that has no later tool/reply for that agent —
+    // the founder must never see a work state that will never end.
+    const lastReplyByAgent = new Map<string, number>();
+    list.forEach((a, i) => {
+      if (a.kind !== 'working') lastReplyByAgent.set(a.agentId, i);
+    });
+    return list.filter((a, i) => !(a.kind === 'working' && (lastReplyByAgent.get(a.agentId) ?? -1) < i));
   } catch {
     return [];
   }

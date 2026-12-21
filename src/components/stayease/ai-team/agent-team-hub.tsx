@@ -100,12 +100,13 @@ function initials(name: string) {
   return name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
 }
 
-async function postJson(url: string, body: unknown): Promise<{ ok: boolean; data: Record<string, unknown> | null }> {
+async function postJson(url: string, body: unknown, signal?: AbortSignal): Promise<{ ok: boolean; data: Record<string, unknown> | null }> {
   try {
     const res = await authFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     });
     const data = await res.json().catch(() => null);
     return { ok: res.ok, data };
@@ -1540,12 +1541,21 @@ export default function AgentTeamHub() {
     activity.push({ agentId: targetId, agentName: targetAgent.name, kind: 'working', text: 'working…' });
 
     try {
-      const { ok, data } = await postJson('/api/ai-team/chat', {
-        agentId: targetId,
-        messages: history.slice(-16),
-        language,
-        channel: 'web',
-      });
+      // Guard against a hung AI provider: the founder must NEVER stare at
+      // "is working…" forever. 55s cap (under the route's 60s maxDuration);
+      // on timeout the catch below shows a clear error and frees the agent.
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 55_000);
+      const { ok, data } = await postJson(
+        '/api/ai-team/chat',
+        {
+          agentId: targetId,
+          messages: history.slice(-16),
+          language,
+          channel: 'web',
+        },
+        ctrl.signal,
+      ).finally(() => clearTimeout(timer));
       const reply = ok && data?.success ? String(data.reply || '') : '';
       const toolCalls = Array.isArray(data?.toolCalls) ? (data.toolCalls as string[]) : undefined;
       if (!reply) {

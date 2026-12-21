@@ -42,7 +42,17 @@ export const maxDuration = 60;
 const BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
 const MAX_ITERATIONS = 6;
 const MAX_TOOL_CHARS = 6000;
-const HISTORY_CAP = 20;
+// SPEED: old messages rarely change what tools an agent runs today, but they
+// cost input tokens on EVERY pass. 12 turns keep full context for the work.
+const HISTORY_CAP = 12;
+
+/**
+ * FAST LANE (founder's speed order: "agents must act within seconds"):
+ * injected ONLY when the founder's latest message is a work order. It makes
+ * the agent act on its FIRST output — all tool calls batched together —
+ * instead of narrating plans first (which used to trigger slow nudge passes).
+ */
+const WORK_ORDER_RULE = 'SPEED RULE (highest priority): the founder gave a work order — ACT NOW. Your FIRST output must contain EVERY needed tool call, each as its own {"tool":"<name>","args":{...}} line, ALL batched together in one output. Never narrate before acting, never write "I will now...", never ask permission for routine steps. Use these EXACT arg names: project_create {"name", "priority"?, "leadAgent"?}; project_task_create {"projectId" (the real id or the exact project name), "title", "assignee"?, "priority"?}; tasks_create {"title", "assignee"?, "priority"?} — the task text always goes in "title". After the tool results arrive, answer the human in 1-3 short plain-text lines stating exactly what was done. For assignee use ONLY real team ids you can see in the data (nitya, captain, qa, cto, backend, support...).';
 
 const FALLBACK_TEXT: Record<string, string> = {
   en: 'Sorry, I could not complete that right now. Please try again in a moment.',
@@ -58,6 +68,57 @@ const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'ob
 const asArray = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
 const str = (v: unknown): string => (v == null ? '' : String(v));
 const num = (v: unknown): number => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
+ * One short, TRUTHFUL line describing what a tool really did. Used to give
+ * the founder an honest action summary even when the AI provider drops the
+ * connection mid-turn — the board work is real, so the report must be real.
+ */
+/**
+ * Turn-scoped action signature for idempotency. Models occasionally repeat a
+ * whole tool batch after a partial failure; replaying it must NOT duplicate
+ * rows on the founder's board. Returns '' for tools where duplication is
+ * harmless or desirable (reads, stats, updates).
+ */
+function toolSignature(tool: string, args: Record<string, unknown>): string {
+  const lo = (v: unknown) => String(v ?? '').trim().toLowerCase();
+  if (tool === 'project_create') {
+    const name = lo(args.name);
+    return name ? `project_create:${name}` : '';
+  }
+  if (tool === 'project_task_create') {
+    const title = lo(args.title || args.taskTitle || args.task);
+    const proj = lo(args.projectId || args.project || args.projectName);
+    return title ? `project_task_create:${proj}|${title}` : '';
+  }
+  if (tool === 'tasks_create') {
+    const title = lo(args.title || args.taskTitle || args.task);
+    return title ? `tasks_create:${title}` : '';
+  }
+  return '';
+}
+
+function describeToolResult(tool: string, r: Record<string, unknown>): string {
+  if (r && r.ok === false) return `${tool} failed — ${String(r.error || 'unknown error')}`;
+  if (r && r.duplicate === true) return 'skipped — an identical open task already exists (no duplicate created)';
+  const c = asRecord(r?.created);
+  switch (tool) {
+    case 'project_create': return `created project "${String(c.name || '')}"`;
+    case 'project_update': return `updated project #${String(c.id || '')}`;
+    case 'project_task_create': return `added task "${String(c.title || '')}"${c.assignee ? ` (assignee: ${String(c.assignee)})` : ''}`;
+    case 'project_task_update': return 'updated a project task';
+    case 'tasks_create': return `added board task "${String(c.title || '')}"`;
+    case 'tasks_update': return 'updated a board task';
+    case 'sops_read': return 'read the standing orders';
+    case 'tasks_read': return `read ${typeof r?.count === 'number' ? r.count : 'the'} board task(s)`;
+    case 'projects_read': return 'read the project board';
+    case 'platform_stats': return 'pulled live platform stats';
+    case 'system_health': return 'checked system health';
+    case 'web_search': return 'ran a web search';
+    case 'github_overview': return 'checked recent commits';
+    default: return `ran ${tool}`;
+  }
+}
 
 // ────────────────────────────────────────────────────────────
 // Tools
@@ -180,6 +241,18 @@ async function toolTasksCreate(args: Record<string, unknown>, createdBy: string)
   const warning = rawAssignee && !resolved ? `assignee "${rawAssignee}" is not on the team — task assigned to Captain Aarya instead.` : undefined;
   const priority = PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
   try {
+    // Cross-request idempotency: models replay tasks from chat history. An
+    // identical OPEN task on the board must never be duplicated — point the
+    // model at the existing row instead.
+    const open = await prisma.aiTeamTask.findMany({
+      where: { status: { in: ['TODO', 'IN_PROGRESS', 'BLOCKED'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 60,
+    });
+    const dupe = open.find((t) => t.title.trim().toLowerCase() === title.toLowerCase());
+    if (dupe) {
+      return { ok: true, duplicate: true, already: { id: dupe.id, title: dupe.title, status: dupe.status, assignee: dupe.assignee }, note: 'An identical open task already exists on the board — NOT created again.' };
+    }
     const task = await prisma.aiTeamTask.create({
       data: {
         title: title.slice(0, 300),
@@ -376,6 +449,20 @@ async function toolProjectTaskCreate(args: Record<string, unknown>, createdBy: s
   }
   const priority = SOP_PRIORITIES.includes(str(args.priority).toUpperCase()) ? str(args.priority).toUpperCase() : 'MEDIUM';
   try {
+    // Cross-request idempotency: the model sometimes re-creates a task that
+    // is already open in this project (replayed from chat history). An
+    // identical OPEN task is never duplicated — the founder sees one row.
+    if (projectId) {
+      const open = await prisma.aiProjectTask.findMany({
+        where: { projectId, status: { in: ['TODO', 'IN_PROGRESS', 'BLOCKED'] } },
+        orderBy: { createdAt: 'desc' },
+        take: 80,
+      });
+      const dupe = open.find((t) => t.title.trim().toLowerCase() === title.toLowerCase());
+      if (dupe) {
+        return { ok: true, duplicate: true, already: { id: dupe.id, title: dupe.title, status: dupe.status, assignee: dupe.assignee }, note: 'An identical open task already exists in this project — NOT created again.' };
+      }
+    }
     const task = await prisma.aiProjectTask.create({
       data: {
         title: title.slice(0, 300),
@@ -652,53 +739,89 @@ export async function POST(request: NextRequest) {
     : '';
 
   // Live snapshots — deterministic grounding so agents report real numbers.
+  // SPEED (founder's order): these four reads are independent, so they run IN
+  // PARALLEL instead of one-by-one — this section sits before the very first
+  // AI pass of every turn, so its latency used to be pure wait time.
+  type SopRows = Awaited<ReturnType<typeof prisma.agentSop.findMany>>;
+  type BoardProjects = Awaited<ReturnType<typeof prisma.aiProject.findMany>>;
+  type BoardCounts = Awaited<ReturnType<typeof prisma.aiProjectTask.groupBy>>;
+
+  const sopsTask: Promise<SopRows> = (async (): Promise<SopRows> => {
+    try {
+      return await prisma.agentSop.findMany({
+        where: { status: 'ACTIVE', OR: [{ agentId: agent.id }, { dept: agent.dept }, { dept: 'ALL' }] },
+        orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }],
+        take: 10,
+      });
+    } catch {
+      return [] as unknown as SopRows; // SOP read failure must never break the chat
+    }
+  })();
+
+  const boardTask: Promise<{ projects: BoardProjects; counts: BoardCounts }> = agent.tools.includes('projects_read')
+    ? (async (): Promise<{ projects: BoardProjects; counts: BoardCounts }> => {
+        try {
+          const [projects, counts] = await Promise.all([
+            prisma.aiProject.findMany({ orderBy: [{ createdAt: 'desc' }], take: 12 }),
+            prisma.aiProjectTask.groupBy({ by: ['projectId', 'status'], _count: { _all: true } }),
+          ]);
+          return { projects, counts };
+        } catch {
+          return { projects: [] as BoardProjects, counts: [] as unknown as BoardCounts };
+        }
+      })()
+    : Promise.resolve({ projects: [] as BoardProjects, counts: [] as unknown as BoardCounts });
+
+  const statsTask: Promise<Record<string, unknown> | null> = agent.tools.includes('platform_stats')
+    ? statsSnapshot()
+    : Promise.resolve(null);
+  const tasksTextTask: Promise<string> = agent.tools.includes('tasks_read')
+    ? tasksSnapshotText()
+    : Promise.resolve('');
+
+  const [sops, board, liveStats, tasksText] = await Promise.all([sopsTask, boardTask, statsTask, tasksTextTask]);
+
   const snapshotParts: string[] = [];
-  if (agent.tools.includes('platform_stats')) {
-    const s = await statsSnapshot();
-    snapshotParts.push('LIVE PLATFORM STATS (real, use these exact numbers, never invent others):\n' + JSON.stringify(s));
+  if (liveStats) {
+    snapshotParts.push('LIVE PLATFORM STATS (real, use these exact numbers, never invent others):\n' + JSON.stringify(liveStats));
   }
-  if (agent.tools.includes('tasks_read')) {
-    snapshotParts.push(await tasksSnapshotText() + '\nIf the human asks about tasks, progress, status or the board, base your answer ONLY on the board above (or call tasks_read for a fresh read).');
+  if (tasksText) {
+    snapshotParts.push(tasksText + '\nIf the human asks about tasks, progress, status or the board, base your answer ONLY on the board above (or call tasks_read for a fresh read).');
   }
   if (agent.tools.includes('free_tools_catalog')) {
     snapshotParts.push('FREE TOOLS CATALOG (real, your curated list):\n' + freeToolsCatalogText());
   }
 
   // Founder's standing orders — EVERY agent obeys the SOPs addressed to them.
-  try {
-    const sops = await prisma.agentSop.findMany({
-      where: { status: 'ACTIVE', OR: [{ agentId: agent.id }, { dept: agent.dept }, { dept: 'ALL' }] },
-      orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }],
-      take: 10,
-    });
-    if (sops.length > 0) {
-      snapshotParts.push(
-        "FOUNDER'S STANDING ORDERS (SOPs) — these are real instructions from the founder. Follow them in every answer; they override your defaults:\n" +
-        sops
-          .map((x, i) => `${i + 1}. [${x.priority}] ${x.title}: ${x.content.slice(0, 400)}`)
-          .join('\n')
-      );
-    }
-  } catch {
-    // SOP read failure must never break the chat.
+  if (sops.length > 0) {
+    snapshotParts.push(
+      "FOUNDER'S STANDING ORDERS (SOPs) — these are real instructions from the founder. Follow them in every answer; they override your defaults:\n" +
+      sops
+        .map((x, i) => `${i + 1}. [${x.priority}] ${x.title}: ${x.content.slice(0, 400)}`)
+        .join('\n')
+    );
   }
 
   // Project board snapshot for coordination agents.
-  if (agent.tools.includes('projects_read')) {
-    try {
-      const projects = await prisma.aiProject.findMany({ orderBy: [{ createdAt: 'desc' }], take: 15 });
-      if (projects.length > 0) {
-        const counts = await prisma.aiProjectTask.groupBy({ by: ['projectId', 'status'], _count: { _all: true } });
-        const line = (p: { id: string; name: string; status: string; progress: number; parentId: string | null; leadAgent: string | null }) => {
-          const open = counts.filter((c) => c.projectId === p.id && ['TODO', 'IN_PROGRESS', 'BLOCKED'].includes(c.status)).reduce((a, c) => a + c._count._all, 0);
-          return `- id: ${p.id} — ${p.name}${p.parentId ? ' (sub-project)' : ''}: ${p.status}, ${p.progress}% done, lead: ${p.leadAgent || 'none'}, open tasks: ${open}`;
-        };
-        snapshotParts.push('LIVE PROJECT BOARD (real data, use these exact statuses). To add a task to one of these projects you MUST pass its id as projectId in project_task_create:\n' + projects.map(line).join('\n'));
-      }
-    } catch {
-      // ignore
-    }
+  if (board.projects.length > 0) {
+    const line = (p: { id: string; name: string; status: string; progress: number; parentId: string | null; leadAgent: string | null }) => {
+      const open = board.counts.filter((c) => c.projectId === p.id && ['TODO', 'IN_PROGRESS', 'BLOCKED'].includes(c.status)).reduce((a, c) => a + c._count._all, 0);
+      return `- id: ${p.id} — ${p.name}${p.parentId ? ' (sub-project)' : ''}: ${p.status}, ${p.progress}% done, lead: ${p.leadAgent || 'none'}, open tasks: ${open}`;
+    };
+    snapshotParts.push('LIVE PROJECT BOARD (real data, use these exact statuses). To add a task to one of these projects you MUST pass its id as projectId in project_task_create:\n' + board.projects.map(line).join('\n'));
   }
+
+  // Fast lane: detect a WORK ORDER before the prompt is built so the very
+  // first AI pass already carries the act-immediately rule.
+  const ACTION_WORDS = /\b(create|created|creates|add|added|assign|assigned|update|updated|delete|remove|make|made|build|plan|schedule|run|track|report|stats|statistics|status|health|github|commit|search|research|find|list|show|read|post|campaign|ticket|sop|sops|project|projects|task|tasks|board|onboard|draft|write|prepare|summar|analy)/i;
+  const lastFounderText = (() => {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const c = history[i].content;
+      if (history[i].role === 'user' && !c.startsWith('TOOL_RESULT') && !c.startsWith('SYSTEM_NOTE')) return c;
+    }
+    return '';
+  })();
+  const workIntent = ACTION_WORDS.test(lastFounderText);
 
   const system: ChatMessage = {
     role: 'assistant',
@@ -710,6 +833,7 @@ export async function POST(request: NextRequest) {
       `LANGUAGE: ${languageInstruction(lang)}`,
       channelRule,
       ...(voiceRule ? [voiceRule] : []),
+      ...(workIntent && agent.tools.length > 0 ? [WORK_ORDER_RULE] : []),
       `Today is ${new Date().toISOString().slice(0, 10)} (IST). The human you are talking to is the founder (or a team member they authorised) — address them naturally, never call them by your own name.`,
       ...(snapshotParts.length > 0 ? ['REAL-TIME DATA (authoritative):\n' + snapshotParts.join('\n\n')] : []),
     ].join('\n\n'),
@@ -730,6 +854,14 @@ export async function POST(request: NextRequest) {
   // Tool loop.
   const messages: ChatMessage[] = [system, ...history];
   const toolCalls: string[] = [];
+  // Truthful action log — what REALLY ran, for an honest report even if the
+  // AI provider dies mid-turn (the founder must never see "Sorry" after the
+  // board actually got the work done).
+  const executedResults: string[] = [];
+  // Turn-scoped idempotency: signatures of actions that ALREADY succeeded in
+  // this turn (a repeated batch is reported back as "already done", never
+  // executed twice — duplicate projects/tasks on the board look like lies).
+  const executedSigs = new Map<string, Record<string, unknown>>();
 
   const stripFences = (raw: string): string => raw.trim().replace(/```[a-zA-Z]*\n?/g, '').trim();
 
@@ -737,7 +869,6 @@ export async function POST(request: NextRequest) {
   // than small talk? Used to decide whether a natural-language model turn may
   // pass through directly or must first be nudged onto the tool protocol —
   // otherwise the model "claims" it created projects without calling tools.
-  const ACTION_WORDS = /\b(create|created|creates|add|added|assign|assigned|update|updated|delete|remove|make|made|build|plan|schedule|run|track|report|stats|statistics|status|health|github|commit|search|research|find|list|show|read|post|campaign|ticket|sop|sops|project|projects|task|tasks|board|onboard|draft|write|prepare|summar|analy)/i;
   // Claims of COMPLETED work — used only to catch "I created it" lies, never
   // to block normal conversation (the old JSON straitjacket is gone).
   // NOTE: no single leading \b — a \b before the group would kill the
@@ -752,16 +883,11 @@ export async function POST(request: NextRequest) {
   // Observed verbatim from a real turn where the model created NOTHING — the
   // first-person-future patterns above missed this participle style.
   const ACTION_NARRATION = /(^|[.!?]\s+["']?)(adding|creating|assigning|updating|deleting|removing|scheduling|setting up|building|making|writing|preparing|drafting|posting)\s+(a|an|the|one|another|\d|["'])/i;
-  const lastFounderMessage = (() => {
-    for (let idx = messages.length - 1; idx >= 0; idx--) {
-      const c = messages[idx].content;
-      if (messages[idx].role === 'user' && !c.startsWith('TOOL_RESULT') && !c.startsWith('SYSTEM_NOTE')) return c;
-    }
-    return '';
-  })();
-  const workIntent = ACTION_WORDS.test(lastFounderMessage);
+  // SPEED (founder's order): one corrective pass is enough — every extra
+  // nudge used to double the response time. The fast-lane rule above makes
+  // the first pass act, so nudges should now be rare.
   let nudges = 0;
-  const MAX_NUDGES = 2;
+  const MAX_NUDGES = 1;
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
     let content = '';
@@ -769,6 +895,17 @@ export async function POST(request: NextRequest) {
       content = await llmChatComplete(messages);
     } catch (e) {
       console.error('ai-team chat (loop) LLM error:', e);
+      // HONEST RECOVERY: if tools already ran this turn, report exactly what
+      // the board received instead of a generic failure — silent success is
+      // how "the agent did nothing" complaints start.
+      if (executedResults.length > 0) {
+        return NextResponse.json({
+          success: true,
+          reply: `Done — the work is on the board:\n- ${executedResults.join('\n- ')}`,  
+          agent: { id: agent.id, name: agent.name, role: agent.role },
+          toolCalls,
+        });
+      }
       return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
     }
 
@@ -789,9 +926,16 @@ export async function POST(request: NextRequest) {
         const promisesMore = ACTION_PROMISE.test(cleaned) || (toolCalls.length === 0 && ACTION_NARRATION.test(cleaned));
         const claimsWork = workIntent && toolCalls.length === 0 && CLAIM_WORDS.test(cleaned);
         if ((!claimsWork && !promisesMore) || nudges >= MAX_NUDGES) {
+          // Never let an unbacked "I created it / I will create it" claim reach
+          // the founder as if it were fact — after the nudge budget is spent,
+          // the reply carries an honest correction line.
+          const unbacked = (claimsWork || promisesMore) && toolCalls.length === 0;
+          const reply = unbacked
+            ? `${cleaned.slice(0, 6000)}\n\n(I could not complete that action on the board just now — nothing was changed. Say "retry" and I will run it immediately.)`
+            : cleaned.slice(0, 6000);
           return NextResponse.json({
             success: true,
-            reply: cleaned.slice(0, 6000),
+            reply,
             agent: { id: agent.id, name: agent.name, role: agent.role },
             toolCalls,
           });
@@ -813,7 +957,10 @@ export async function POST(request: NextRequest) {
       if (nudges >= MAX_NUDGES) {
         const readable = cleaned.replace(/\{[^\n]*\}/g, ' ').replace(/[{}]/g, ' ').replace(/\s+/g, ' ').trim();
         const rescue = readable.length >= 20 ? readable.slice(0, 3000) : FALLBACK_TEXT.en;
-        return NextResponse.json({ success: true, reply: rescue, agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
+        const rescueReply = executedResults.length > 0
+          ? `Done — the work is on the board:\n- ${executedResults.join('\n- ')}`
+          : rescue;
+        return NextResponse.json({ success: true, reply: rescueReply, agent: { id: agent.id, name: agent.name, role: agent.role }, toolCalls });
       }
       nudges += 1;
       messages.push({
@@ -841,8 +988,20 @@ export async function POST(request: NextRequest) {
         executed = true;
         continue;
       }
+      // Idempotency guard: the exact same successful action in this turn is
+      // never executed twice.
+      const sig = toolSignature(toolName, asRecord(turn.args));
+      if (sig && executedSigs.has(sig)) {
+        const prev = executedSigs.get(sig) || { ok: true };
+        console.error('ai-team chat: duplicate tool call skipped (turn-scoped):', sig);
+        messages.push({ role: 'user', content: `TOOL_RESULT: ${JSON.stringify({ ...prev, duplicate: true, note: 'This exact action already ran successfully earlier in this turn — it was NOT executed again. Never repeat a tool call that already succeeded; answer the human now.' }).slice(0, MAX_TOOL_CHARS)} — Now reply to the human in plain text, no JSON.` });
+        executed = true;
+        continue;
+      }
       toolCalls.push(toolName);
       const result = await executeTool(toolName, asRecord(turn.args), { channel, agentId: agent.id, agentDept: agent.dept }, createdBy);
+      if (sig && result && result.ok !== false) executedSigs.set(sig, asRecord(result));
+      executedResults.push(describeToolResult(toolName, asRecord(result)));
       // Transparent machinery: every real tool result lands in dev.log so the
       // founder can audit that agents DO the work they claim.
       console.error('ai-team chat: tool', toolName, '→', JSON.stringify(result).slice(0, 240));
@@ -863,5 +1022,15 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Loop budget exhausted — if real work ran, the honest report beats a
+  // generic apology.
+  if (executedResults.length > 0) {
+    return NextResponse.json({
+      success: true,
+      reply: `Done — the work is on the board:\n- ${executedResults.join('\n- ')}`,
+      agent: { id: agent.id, name: agent.name, role: agent.role },
+      toolCalls,
+    });
+  }
   return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
 }

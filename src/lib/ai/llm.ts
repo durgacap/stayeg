@@ -81,11 +81,26 @@ function geminiModelCandidates(): string[] {
 // Remember which model answered, so later calls skip retired names (fast on warm servers).
 let geminiWorkingModel: string | null = null;
 
+/**
+ * One shared client for the whole process — creating it on every LLM pass
+ * adds connection setup latency to EVERY agent turn (agents often need
+ * several passes), so it is memoized here. A failed create resets the cache
+ * so a transient gateway error cannot poison later turns.
+ */
+let _zaiClient: Promise<ZaiClient> | null = null;
 async function zaiClient(): Promise<ZaiClient> {
-  const mod = (await import('z-ai-web-dev-sdk')) as unknown as {
-    default: { create(): Promise<ZaiClient> };
-  };
-  return mod.default.create();
+  if (!_zaiClient) {
+    _zaiClient = (async () => {
+      const mod = (await import('z-ai-web-dev-sdk')) as unknown as {
+        default: { create(): Promise<ZaiClient> };
+      };
+      return mod.default.create();
+    })().catch((e) => {
+      _zaiClient = null;
+      throw e;
+    });
+  }
+  return _zaiClient;
 }
 
 // ────────────────────────────────────────────────────────────
