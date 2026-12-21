@@ -745,6 +745,11 @@ export async function POST(request: NextRequest) {
   // Promises of FUTURE work in the reply itself ("now I'll create the task") —
   // the model narrating what it is ABOUT to do instead of actually doing it.
   const ACTION_PROMISE = /\b(now i'?ll|i will|i'?ll|let me|going to|shall i)\s+(now\s+)?(create|add|assign|update|delete|remove|make|build|set up|schedule|post|fix|write|prepare|break(ing)? (it )?down|split)/i;
+  // Performative narration: the reply OPENS by announcing the action it claims
+  // to be doing ("Adding \"X\" to the project right away", "Creating a task…").
+  // Observed verbatim from a real turn where the model created NOTHING — the
+  // first-person-future patterns above missed this participle style.
+  const ACTION_NARRATION = /(^|[.!?]\s+["']?)(adding|creating|assigning|updating|deleting|removing|scheduling|setting up|building|making|writing|preparing|drafting|posting)\s+(a|an|the|one|another|\d|["'])/i;
   const lastFounderMessage = (() => {
     for (let idx = messages.length - 1; idx >= 0; idx--) {
       const c = messages[idx].content;
@@ -775,7 +780,11 @@ export async function POST(request: NextRequest) {
       //     model narrating instead of executing. One gentle internal nudge
       //     forces the real tool call; conversation itself is never blocked.
       if (cleaned.length > 0 && !cleaned.startsWith('{')) {
-        const promisesMore = ACTION_PROMISE.test(cleaned);
+        // Explicit future promises always nudge (the model may owe MORE steps
+        // after one tool). Participle narration only nudges when NOTHING ran
+        // yet — after real tools it is just a summary, and nudging could cause
+        // duplicate actions.
+        const promisesMore = ACTION_PROMISE.test(cleaned) || (toolCalls.length === 0 && ACTION_NARRATION.test(cleaned));
         const claimsWork = workIntent && toolCalls.length === 0 && CLAIM_WORDS.test(cleaned);
         if ((!claimsWork && !promisesMore) || nudges >= MAX_NUDGES) {
           return NextResponse.json({
