@@ -235,13 +235,28 @@ export async function speakText(
     for (let ci = 0; ci < chunks.length; ci++) {
       const chunk = chunks[ci];
       const blob = await serverTtsChunk(chunk, voice, speed);
-      if (!blob) break; // fall to device voice for everything remaining
+      if (!blob) {
+        // This chunk failed on the server (Edge stall). NEVER drop the rest of
+        // the reply silently — the founder heard "incomplete" answers because
+        // of exactly this. Speak everything remaining with the device voice.
+        const rest = chunks.slice(ci).join(' ');
+        if (rest.trim()) {
+          const okRest = await browserSpeak(rest);
+          return okRest ? 'device' : (spokeAny ? 'server' : 'failed');
+        }
+        break;
+      }
       try {
         await playAudioBlob(blob, registerAudio, speed);
         spokeAny = true;
         // Small human pause between sentences (not after the last one).
         if (ci < chunks.length - 1) await new Promise((r) => setTimeout(r, 220));
       } catch {
+        const rest = chunks.slice(ci).join(' ');
+        if (rest.trim()) {
+          const okRest = await browserSpeak(rest);
+          return okRest ? 'device' : (spokeAny ? 'server' : 'failed');
+        }
         break;
       }
     }

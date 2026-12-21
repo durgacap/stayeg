@@ -1,6 +1,8 @@
 #!/bin/bash
 # StayEg fast keep-alive watcher
-# Restarts the dev server within ~60s if it dies, and guards .env
+# Restarts the dev server within ~60s if it dies, guards .env, AND keeps the
+# South Indian voice service (port 3031) alive — without it Nitya falls back
+# to the generic AI voice and the founder hears "the same old AI".
 cd /home/z/my-project
 
 while true; do
@@ -11,7 +13,7 @@ while true; do
   fi
 
   # 2. Check server health
-  HTTP=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://localhost:3000/ 2>/dev/null)
+  HTTP=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 http://127.0.0.1:3000/ 2>/dev/null)
   if [ "$HTTP" != "200" ]; then
     # Kill any stale/zombie next processes holding port 3000
     ps aux | grep -E 'next dev|next-server' | grep -v grep | awk '{print $2}' | xargs -r kill -9 2>/dev/null
@@ -24,6 +26,12 @@ while true; do
     # Restart
     nohup npx next dev -p 3000 >> dev.log 2>&1 &
     sleep 20
+  fi
+
+  # 3. Keep the Indian voice service alive (fast curl check, restart if dead)
+  VS=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 3 http://127.0.0.1:3031/health 2>/dev/null)
+  if [ "$VS" != "200" ]; then
+    ./scripts/ensure-voice-service.sh >/dev/null 2>&1
   fi
 
   sleep 40

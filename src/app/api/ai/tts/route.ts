@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     cache.delete(key);
     cache.set(key, hit);
     return new NextResponse(new Uint8Array(hit.buf), {
-      headers: { 'Content-Type': hit.type, 'Cache-Control': 'no-store' },
+      headers: { 'Content-Type': hit.type, 'Cache-Control': 'no-store', 'X-Voice-Engine': hit.type === 'audio/mpeg' ? 'edge-indian' : 'sdk' },
     });
   }
 
@@ -77,12 +77,14 @@ export async function POST(request: NextRequest) {
 
     if (isEdgeVoice(voice)) {
       // Speed is applied at playback time (client playbackRate) — the free
-      // Edge neural voices ignore prosody server-side.
+      // Edge neural voices ignore prosody server-side. 27s budget matches the
+      // voice-service's own fail-fast budget (9s x3 + gaps) so a stalled Edge
+      // connection falls back in seconds, never after a 30s silence.
       const svcRes = await fetch(`${VOICE_SERVICE_URL}/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: capped, voice }),
-        signal: AbortSignal.timeout(32000),
+        signal: AbortSignal.timeout(27000),
       });
       if (!svcRes.ok) throw new Error(`voice service ${svcRes.status}`);
       buf = Buffer.from(await svcRes.arrayBuffer());
@@ -109,12 +111,13 @@ export async function POST(request: NextRequest) {
     cache.set(key, { buf, type });
 
     return new NextResponse(new Uint8Array(buf), {
-      headers: { 'Content-Type': type, 'Cache-Control': 'no-store' },
+      headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Voice-Engine': isEdgeVoice(voice) ? 'edge-indian' : 'sdk' },
     });
   } catch (error) {
     console.error('TTS error:', error);
     // Edge voice failed (network) — retry once with the built-in SDK voice so
-    // the agent still speaks instead of staying silent.
+    // the agent still speaks instead of staying silent. The X-Voice-Engine
+    // header lets the client know this is the generic fallback.
     if (isEdgeVoice(voice)) {
       try {
         const ZAI = (await import('z-ai-web-dev-sdk')).default;
@@ -128,7 +131,7 @@ export async function POST(request: NextRequest) {
         });
         const buf = Buffer.from(await response.arrayBuffer());
         return new NextResponse(new Uint8Array(buf), {
-          headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' },
+          headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store', 'X-Voice-Engine': 'sdk-fallback' },
         });
       } catch { /* fallthrough */ }
     }

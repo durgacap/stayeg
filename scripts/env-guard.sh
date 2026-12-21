@@ -58,4 +58,14 @@ if [ -n "$ADMIN_SECRET_LINE" ]; then
     -H "x-internal-secret: $ADMIN_SECRET_LINE" \
     -o /dev/null 2>/dev/null || true
 fi
+
+# ── Voice service guard ────────────────────────────────────────
+# The sandbox reaps background processes; without Nitya's South Indian neural
+# voice service the TTS route silently falls back to the generic AI voice
+# (the founder's #1 complaint). Cheap curl check — starts it only when dead.
+VS=$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 3 \
+  http://127.0.0.1:3031/health 2>/dev/null)
+if [ "$VS" != "200" ]; then
+  "$PROJ/scripts/ensure-voice-service.sh" >/dev/null 2>&1 || true
+fi
 exit 0

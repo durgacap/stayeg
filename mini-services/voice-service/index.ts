@@ -52,7 +52,11 @@ const SERVICE_DIR = join(dirname(fileURLToPath(import.meta.url)));
 // small phrase cache. Failures still fall through to the SDK voice upstream,
 // so Nitya ALWAYS speaks — worst case with the fallback voice.
 let queueTail: Promise<unknown> = Promise.resolve();
-const MIN_SPACING_MS = 1200;
+const MIN_SPACING_MS = 1500;
+const WORKER_TIMEOUT_MS = 9000;   // a healthy synthesis takes 2-3s; 9s is generous
+const RETRY_GAPS_MS = [2000, 4000]; // two retries, then give up FAST so the caller falls back instead of stalling
+const MAX_QUEUE_WAIT = 5;         // more than this many queued syntheses -> fail fast (503)
+let queueDepth = 0;
 let lastStart = 0;
 const phraseCache = new Map<string, Buffer>();
 const PHRASE_CACHE_MAX = 60;
@@ -88,6 +92,12 @@ async function synthesize(text: string, edgeVoiceName: string): Promise<Buffer> 
   }
 
   // Serialize: every synthesis waits its turn, spaced from the previous one.
+  // Queue guard: when a Microsoft stall piles requests up, new ones fail fast
+  // (503) so the TTS route falls back in seconds instead of hanging 30+.
+  if (queueDepth >= MAX_QUEUE_WAIT) {
+    throw new Error('voice service busy — try the fallback engine');
+  }
+  queueDepth += 1;
   const run = queueTail.then(async () => {
     const wait = Math.max(0, MIN_SPACING_MS - (Date.now() - lastStart));
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -95,21 +105,29 @@ async function synthesize(text: string, edgeVoiceName: string): Promise<Buffer> 
     try {
       return await spawnWorker(text, edgeVoiceName);
     } catch (e) {
-      // One gentler retry — often the very next connection is accepted.
-      await new Promise((r) => setTimeout(r, 5000));
-      lastStart = Date.now();
-      return await spawnWorker(text, edgeVoiceName);
+      // Gentle retries — the very next connection is often accepted.
+      for (const gap of RETRY_GAPS_MS) {
+        await new Promise((r) => setTimeout(r, gap));
+        lastStart = Date.now();
+        try {
+          return await spawnWorker(text, edgeVoiceName);
+        } catch { /* try the next gap */ }
+      }
+      throw e;
     }
   });
   queueTail = run.then(() => undefined, () => undefined);
-  const buf = (await run) as Buffer;
-
-  if (phraseCache.size >= PHRASE_CACHE_MAX) {
-    const oldest = phraseCache.keys().next().value;
-    if (oldest !== undefined) phraseCache.delete(oldest);
+  try {
+    const buf = (await run) as Buffer;
+    if (phraseCache.size >= PHRASE_CACHE_MAX) {
+      const oldest = phraseCache.keys().next().value;
+      if (oldest !== undefined) phraseCache.delete(oldest);
+    }
+    phraseCache.set(cacheKey, buf);
+    return buf;
+  } finally {
+    queueDepth -= 1;
   }
-  phraseCache.set(cacheKey, buf);
-  return buf;
 }
 
 function spawnWorker(text: string, edgeVoiceName: string): Promise<Buffer> {
@@ -117,7 +135,7 @@ function spawnWorker(text: string, edgeVoiceName: string): Promise<Buffer> {
     execFile(
       'node',
       ['-e', WORKER_SCRIPT, text, edgeVoiceName],
-      { cwd: SERVICE_DIR, timeout: 28000, maxBuffer: 20 * 1024 * 1024 },
+      { cwd: SERVICE_DIR, timeout: WORKER_TIMEOUT_MS, maxBuffer: 20 * 1024 * 1024 },
       (err, stdout, stderr) => {
         if (err || !stdout) {
           const reason = String(stderr || '').split('\n').find((l) => l.startsWith('WORKER_FAIL')) || (err ? err.message : 'no audio');
