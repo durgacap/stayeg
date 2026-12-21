@@ -57,6 +57,13 @@ if [ -n "$ADMIN_SECRET_LINE" ]; then
     "http://127.0.0.1:3000/api/ai-team/automations/tick" \
     -H "x-internal-secret: $ADMIN_SECRET_LINE" \
     -o /dev/null 2>/dev/null || true
+
+  # Autonomous Tech Team — one monitor cycle per env-guard heartbeat (~5 min).
+  curl -s --noproxy '*' --max-time 110 \
+    -X POST "http://127.0.0.1:3000/api/ops/tick" \
+    -H "Content-Type: application/json" \
+    -H "x-admin-secret: $ADMIN_SECRET_LINE" \
+    -o /dev/null 2>/dev/null || true
 fi
 
 # ── Voice service guard ────────────────────────────────────────

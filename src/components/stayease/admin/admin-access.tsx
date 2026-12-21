@@ -15,8 +15,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   UserPlus, Loader2, Shield, ShieldOff, Trash2, KeyRound, Copy, Check,
-  Bot, MessageSquare, Mic, Send, Power, Users, Lock, AlertTriangle,
-} from 'lucide-react';
+  Bot, MessageSquare, Mic, Send, Power, Users, Lock, AlertTriangle, Wrench } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -348,9 +347,11 @@ interface AccessFlags {
   chat: boolean;
   voice: boolean;
   telegram: boolean;
+  ops_autofix: boolean;
 }
 
 const MODULES: { key: keyof AccessFlags; label: string; desc: string; icon: typeof Bot }[] = [
+  { key: 'ops_autofix', label: 'Auto-Fix Tech Team', desc: 'Agents monitor the platform, diagnose failures and fix them automatically', icon: Wrench },
   { key: 'ai_team', label: 'AI Agent Team', desc: 'The 14-agent team console (Nitya & co.)', icon: Bot },
   { key: 'chat', label: 'AI Chat Assistants', desc: 'Tenant & PG Owner AI chat brains', icon: MessageSquare },
   { key: 'voice', label: 'Voice AI', desc: 'Speech-to-text + text-to-speech features', icon: Mic },
@@ -371,7 +372,7 @@ export function AgentAccessView() {
     },
   });
 
-  const flags: AccessFlags = draft ?? data?.flags ?? { master: true, ai_team: true, chat: true, voice: true, telegram: true };
+  const flags: AccessFlags = draft ?? data?.flags ?? { master: true, ai_team: true, chat: true, voice: true, telegram: true, ops_autofix: true };
   const canManage = data?.canManage !== false;
   const dirty = draft !== null;
 

@@ -298,6 +298,8 @@ export interface AgentAccessFlags {
   voice: boolean;
   /** Telegram agent bridge. */
   telegram: boolean;
+  /** Autonomous Tech Team: monitor + auto-fix platform issues. */
+  ops_autofix: boolean;
 }
 
 export const DEFAULT_AGENT_ACCESS: AgentAccessFlags = {
@@ -306,6 +308,7 @@ export const DEFAULT_AGENT_ACCESS: AgentAccessFlags = {
   chat: true,
   voice: true,
   telegram: true,
+  ops_autofix: true,
 };
 
 const AGENT_ACCESS_TYPE = 'AGENT_ACCESS';
