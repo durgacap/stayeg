@@ -1,11 +1,11 @@
 /**
  * POST /api/admin/auth/login — dedicated StayEg admin login.
  *
- * ID + PASSWORD ONLY. No OTP exists anywhere on this path.
- * The main admin self-seeds on first use:
- *   ID: AdminStayEg   Password: Admin@Stay#Eg1998
+ * EMAIL + PASSWORD ONLY. No OTP exists anywhere on this path.
+ * The main admin (founder) self-seeds on first use:
+ *   Email: durgabizmeals@gmail.com  (password lives only in admin-access.ts)
  *
- * Body: { adminId, password }  (adminId = User ID, email also accepted)
+ * Body: { adminId, password }  (adminId = the admin email)
  * Returns the StayEg JWT (role ADMIN) + user — same shape as /api/auth/login
  * so the app store can take over and land on ADMIN_DASHBOARD.
  */
