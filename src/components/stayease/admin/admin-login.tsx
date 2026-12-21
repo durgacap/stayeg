@@ -5,9 +5,8 @@
  *
  * EMAIL + PASSWORD ONLY. This screen deliberately has NO OTP option — the
  * founder asked for a password-only admin entrance. The ONLY account that
- * exists by default is the founder's:
- *   Email    : durgabizmeals@gmail.com
- *   Password : BizMeals@1998
+ * exists by default is the founder's (durgabizmeals@gmail.com); the password
+ * lives ONLY in the server-side admin-access module — never in client code.
  *
  * The retired User ID (AdminStayEg) is rejected by the server. Any other
  * email works ONLY if the founder explicitly granted access from the
