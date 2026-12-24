@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { runDueAutomations } from '@/lib/ai-team/automations';
+import { claimAndRunDueTasks } from '@/lib/ai-team/task-worker';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -43,11 +44,27 @@ export async function GET(request: NextRequest) {
 
   try {
     const result = await runDueAutomations(3);
+
+    /* ── Task Worker: agents now PICK UP board TODOs themselves ──
+       The founder's order: agents take up todos immediately and finish in
+       minutes. Every heartbeat claims due tasks and executes them with the
+       assigned agent's own brain. Budgeted (2 tasks / 45s) so the tick
+       never exceeds its maxDuration. */
+    let worker: { claimed: number; results: unknown[]; skippedStale: number } | null = null;
+    let workerError: string | null = null;
+    try {
+      worker = await claimAndRunDueTasks(2);
+    } catch (e) {
+      workerError = e instanceof Error ? e.message : 'worker failed';
+    }
+
     return NextResponse.json({
       success: true,
       via,
       ran: result.ran,
       results: result.results,
+      worker,
+      workerError,
       checkedAt: new Date().toISOString(),
     });
   } catch (e) {
