@@ -187,7 +187,7 @@ function StatBox({ value, label }: { value: number; label: string }) {
 // ─── Main Component ─────────────────────────────────────────────────────────
 
 export default function OwnerPricing() {
-  const { setCurrentView, goBack } = useAppStore();
+  const { setCurrentView, goBack, currentUser } = useAppStore();
   const [currentPlan, setCurrentPlan] = useState<string>('free');
   const [claimDialogOpen, setClaimDialogOpen] = useState(false);
   const [upgradeDialogOpen, setUpgradeDialogOpen] = useState(false);
@@ -205,14 +205,30 @@ export default function OwnerPricing() {
   const handleClaimFreeYear = async () => {
     setIsClaiming(true);
     try {
-      await authFetch('/api/subscription/claim-free', {
+      // Real server claim — success only when the API confirms it persisted.
+      const res = await authFetch('/api/subscription/claim-free', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ plan: 'pro-yearly', type: 'early_bird' }),
       });
-      setCurrentPlan('pro-yearly');
-      toast.success('1 Year Pro activated! Enjoy all premium features.');
-      setClaimDialogOpen(false);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setCurrentPlan('pro-yearly');
+        toast.success(
+          data.claimCode
+            ? `1 Year Pro activated! Claim ID ${data.claimCode} — keep it for support.`
+            : '1 Year Pro activated! Enjoy all premium features.',
+        );
+        setClaimDialogOpen(false);
+      } else if (res.status === 409 || data?.error === 'OFFER_CLOSED') {
+        toast.error(data?.message || 'The first 1000 early-bird spots are filled.');
+      } else if (res.status === 403) {
+        toast.error('This offer is only for PG owner accounts.');
+      } else if (res.status === 401) {
+        toast.error('Please log in as a PG owner to claim the offer.');
+      } else {
+        toast.error(data?.error || 'Could not activate the offer right now. Please try again.');
+      }
     } catch {
       // Honest error — never fake a successful upgrade
       toast.error('Could not activate the offer right now. Please try again.');
@@ -226,10 +242,29 @@ export default function OwnerPricing() {
     setUpgradeDialogOpen(true);
   };
 
-  const confirmUpgrade = () => {
-    setCurrentPlan('pro-yearly');
+  // Paid checkout is not live yet — record a real, persistent upgrade intent
+  // via the contact pipeline instead of pretending the plan changed.
+  const confirmUpgrade = async () => {
     setUpgradeDialogOpen(false);
-    toast.success(`Successfully upgraded to ${selectedPlanName}! Welcome aboard 🚀`);
+    try {
+      const res = await authFetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: currentUser?.name || 'PG Owner',
+          email: currentUser?.email || '',
+          subject: `Upgrade intent: ${selectedPlanName}`,
+          message: `PG owner ${currentUser?.name || '(no name)'} (${currentUser?.email || 'unknown email'}) wants to upgrade to the ${selectedPlanName} plan. Paid checkout is not live yet — contact them to complete the upgrade.`,
+        }),
+      });
+      if (res.ok) {
+        toast.success(`Interest recorded for ${selectedPlanName}. Our team will contact you to complete the upgrade.`);
+      } else {
+        toast.error('Could not record your interest. Please use the Contact page.');
+      }
+    } catch {
+      toast.error('Could not record your interest. Please use the Contact page.');
+    }
   };
 
   return (

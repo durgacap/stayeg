@@ -252,6 +252,7 @@ model AiTeamTask {
   assignee  String   @default("captain") // agent id, e.g. "captain", "backend"
   priority  String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
   status    String   @default("TODO") // TODO, IN_PROGRESS, BLOCKED, DONE
+  workLog   String   @default("") // agent work log — REQUIRED by the task worker to record results
   dueDate   String? // ISO date string
   createdBy String   @default("founder") // "founder" | agent id
   createdAt DateTime @default(now())

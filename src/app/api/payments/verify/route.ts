@@ -28,31 +28,64 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Order ID and Payment ID are required' }, { status: 400 });
     }
 
-    // Verify payment signature
+    // Verify payment signature.
+    // FAIL-CLOSED: verifyPayment now returns false for any real order without
+    // a valid signature (simulated `order_mock_` orders are the only ones that
+    // pass without one), so a missing signature can never record a COMPLETED
+    // payment for a live RazorPay order.
     const isValid = await verifyPayment({ orderId, paymentId, signature });
-    if (!isValid && signature) {
+    if (!isValid) {
       return NextResponse.json({ error: 'Payment verification failed' }, { status: 400 });
     }
 
-    // Record the payment in database
-    const { data: payment, error } = await supabase
-      .from('payments')
-      .insert({
-        user_id: authResult.user.id,
-        pg_id: pgId || null,
-        booking_id: bookingId || null,
-        amount: amount || 0,
-        type: type || 'RENT',
-        method: method || 'RAZORPAY',
-        status: 'COMPLETED',
-        paid_date: new Date().toISOString(),
-        razorpay_order_id: orderId,
-        razorpay_payment_id: paymentId,
-      })
-      .select()
-      .single();
+    // Record the payment in database.
+    // Preferred: first-class razorpay_* columns (migration 008).
+    // Fallback: if the migration has not been applied yet (PGRST204), insert
+    // without them and preserve the ids inside `notes` so no payment data is
+    // lost — a payment must NEVER be lost after successful verification.
+    const razorpayMeta = `razorpay_order_id=${orderId}; razorpay_payment_id=${paymentId}`;
+    let inserted: Record<string, unknown> | null = null;
+    let insertError: { message: string; code?: string } | null = null;
 
-    if (error) throw error;
+    const baseRow = {
+      user_id: authResult.user.id,
+      pg_id: pgId || null,
+      booking_id: bookingId || null,
+      amount: amount || 0,
+      type: type || 'RENT',
+      method: method || 'RAZORPAY',
+      status: 'COMPLETED',
+      paid_date: new Date().toISOString(),
+    };
+
+    {
+      const res = await supabase
+        .from('payments')
+        .insert({ ...baseRow, razorpay_order_id: orderId, razorpay_payment_id: paymentId })
+        .select()
+        .single();
+      if (res.error) {
+        insertError = res.error;
+      } else {
+        inserted = res.data as Record<string, unknown>;
+      }
+    }
+
+    if (!inserted) {
+      const res = await supabase
+        .from('payments')
+        .insert({ ...baseRow, notes: razorpayMeta })
+        .select()
+        .single();
+      if (res.error) {
+        console.error('POST /api/payments/verify insert error:', insertError?.message, '| fallback:', res.error.message);
+        return NextResponse.json({ error: 'Could not record the payment. Please contact support with your payment ID.' }, { status: 500 });
+      }
+      inserted = res.data as Record<string, unknown>;
+      insertError = null;
+    }
+
+    const payment = inserted;
 
     // Send payment confirmation notification
     try {

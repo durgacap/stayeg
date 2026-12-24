@@ -481,6 +481,32 @@ export default function AdminDashboard() {
     return () => clearInterval(i);
   }, []);
 
+  // ── AI-team worker heartbeat ─────────────────────────────────────────────
+  // Production cadence fix: while the founder has this dashboard open, ping
+  // /api/ai-team/automations/tick every 60s so due automations run and TODO
+  // tasks get claimed and executed live (sandbox keep-alive and the daily
+  // Vercel cron are the fallbacks). Only fires when the tab is visible.
+  useEffect(() => {
+    if (gateState !== 'ok') return;
+    let stopped = false;
+    const ping = async () => {
+      if (stopped) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      try {
+        const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
+        await fetch('/api/ai-team/automations/tick', {
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+          cache: 'no-store',
+        });
+      } catch {
+        // Heartbeat is best-effort; a missed tick is retried next interval
+      }
+    };
+    ping();
+    const i = setInterval(ping, 60_000);
+    return () => { stopped = true; clearInterval(i); };
+  }, [gateState]);
+
   const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: ['admin-overview'],
     queryFn: fetchOverview,

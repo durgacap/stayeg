@@ -62,6 +62,12 @@ export async function createOrder(params: {
 
 /**
  * Verify a RazorPay payment signature.
+ *
+ * FAIL-CLOSED (production fix):
+ *  - Real secret configured  -> strict HMAC verification (order|payment).
+ *  - No secret (simulated)   -> only mock orders (`order_mock_` prefix from
+ *    createOrder's simulated mode) pass; anything else is rejected so a
+ *    caller can never record a real-looking payment without a signature.
  */
 export async function verifyPayment(params: {
   orderId: string;
@@ -71,9 +77,16 @@ export async function verifyPayment(params: {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
 
   if (!keySecret) {
-    // Simulated mode — always return true
-    return true;
+    // Simulated mode — ONLY the mock orders created by createOrder() pass.
+    return typeof params.orderId === 'string' && params.orderId.startsWith('order_mock_');
   }
+
+  // A live secret must never accept simulated orders.
+  if (typeof params.orderId === 'string' && params.orderId.startsWith('order_mock_')) {
+    return false;
+  }
+
+  if (!params.signature) return false;
 
   const crypto = await import('crypto');
   const expectedSignature = crypto
@@ -89,9 +102,12 @@ export async function verifyPayment(params: {
  */
 export function verifyWebhookSignature(rawBody: string, signature: string): boolean {
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keySecret) return true; // Simulated mode
+  // FAIL-CLOSED: with no secret configured there is no way to authenticate a
+  // webhook, so reject. (Without Razorpay configured, no genuine webhooks exist.)
+  if (!keySecret) return false;
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- sync hmac in webhook path
   const crypto = require('crypto') as typeof import('crypto');
+  if (!signature) return false;
   const expectedSignature = crypto
     .createHmac('sha256', keySecret)
     .update(rawBody)
