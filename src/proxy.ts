@@ -1,7 +1,7 @@
 /**
- * StayEg Next.js Middleware — Edge-level request protection.
+ * StayEg Next.js Proxy — Edge-level request protection.
  *
- * This middleware runs at the edge before any API route or page is hit.
+ * This proxy runs at the edge before any API route or page is hit.
  * It provides:
  *  1. Basic rate limiting hint (X-RateLimit headers) for auth endpoints
  *  2. CORS headers for API responses
@@ -46,7 +46,7 @@ function getClientIp(request: NextRequest): string {
   );
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const response = NextResponse.next();
   const clientIp = getClientIp(request);
   const path = request.nextUrl.pathname;
