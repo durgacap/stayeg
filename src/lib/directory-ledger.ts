@@ -24,6 +24,7 @@ import { supabase } from '@/lib/supabase';
 
 export type LedgerEntityType =
   | 'PG_DIRECTORY_REVIEW'
+  | 'PG_REVIEW'
   | 'PG_INTEREST'
   | 'PG_CLAIM'
   | 'APP_FEEDBACK'
@@ -121,6 +122,32 @@ export async function ledgerFetch(
     parsed.push({ id: r.id, entity_type: r.entity_type, entity_id: r.entity_id, details, created_at: r.created_at });
   }
   return parsed;
+}
+
+/** Get one ledger row by its id (parsed details). */
+export async function ledgerGetById(rowId: string): Promise<LedgerRow | null> {
+  const { data, error } = await supabase
+    .from('activity_log')
+    .select('id,entity_type,entity_id,details,created_at')
+    .eq('id', rowId)
+    .single();
+  if (error || !data) return null;
+  let details: Record<string, unknown> = {};
+  try {
+    details =
+      typeof data.details === 'string'
+        ? JSON.parse(data.details)
+        : (data.details as Record<string, unknown>) || {};
+  } catch {
+    details = {};
+  }
+  return {
+    id: data.id,
+    entity_type: data.entity_type,
+    entity_id: data.entity_id,
+    details,
+    created_at: data.created_at,
+  };
 }
 
 /** Update the details JSON of a ledger row (merge). */

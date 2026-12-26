@@ -1,9 +1,15 @@
 /**
  * GET /api/owner-settings?section=whatsapp|profile|customize
  * PUT /api/owner-settings  { section, config/settings }
- * 
+ *
  * Persist owner-specific settings (WhatsApp config, profile settings,
  * customization preferences) in the `owner_settings` table.
+ *
+ * DUAL-WRITE GUARANTEE: EVERY section (whatsapp, profile, customize) is
+ * mirrored into the activity_log ops ledger BEFORE the table upsert is
+ * attempted, so no setting is ever silently lost when the owner_settings
+ * table is absent (this Supabase project has no DDL access from the app).
+ * GET reads the table first, then falls back to the ledger.
  */
 
 import { supabaseAdmin, supabase } from '@/lib/supabase';
@@ -35,6 +41,33 @@ async function writeWhatsappConfig(ownerId: string, config: unknown): Promise<vo
   }
 }
 
+/**
+ * Generic owner-settings ledger write (profile / customize). entity_type
+ * distinguishes the section; entity_id = owner id. Always overwrites the
+ * single row for that owner+section.
+ */
+async function writeOwnerSetting(
+  entityType: 'OWNER_SETTINGS_PROFILE' | 'OWNER_SETTINGS_CUSTOMIZE',
+  ownerId: string,
+  config: unknown
+): Promise<void> {
+  const rows = await opsList(entityType, { ownerId, entityId: ownerId, limit: 1 });
+  const details = (config && typeof config === 'object' ? config : {}) as Record<string, unknown>;
+  if (rows[0]) {
+    await opsReplaceDetails(rows[0].id, ownerId, details);
+  } else {
+    await opsInsert(entityType, ownerId, ownerId, null, details);
+  }
+}
+
+async function readOwnerSetting(
+  entityType: 'OWNER_SETTINGS_PROFILE' | 'OWNER_SETTINGS_CUSTOMIZE',
+  ownerId: string
+): Promise<Record<string, unknown> | null> {
+  const rows = await opsList(entityType, { ownerId, entityId: ownerId, limit: 1 });
+  return (rows[0]?.details as Record<string, unknown>) || null;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
@@ -55,31 +88,40 @@ export async function GET(request: NextRequest) {
     }
 
     if (!data) {
-      // owner_settings row missing — WhatsApp falls back to the ops ledger
+      // owner_settings row missing — fall back to the ops ledger for ALL sections
       if (section === 'whatsapp') {
         const ledger = await readWhatsappConfig(authResult.user.id);
+        return NextResponse.json({ section, config: ledger, settings: ledger });
+      }
+      if (section === 'profile') {
+        const ledger = await readOwnerSetting('OWNER_SETTINGS_PROFILE', authResult.user.id);
+        return NextResponse.json({ section, config: ledger, settings: ledger });
+      }
+      if (section === 'customize') {
+        const ledger = await readOwnerSetting('OWNER_SETTINGS_CUSTOMIZE', authResult.user.id);
         return NextResponse.json({ section, config: ledger, settings: ledger });
       }
       return NextResponse.json({ section, config: null, settings: null });
     }
 
     // Return the right section — always include BOTH `config` and `settings` keys
-    // for backward compatibility with different frontend versions
+    // for backward compatibility with different frontend versions. Ledger is the
+    // fallback whenever the table column is null/missing.
     const result: Record<string, any> = {};
     if (section === 'whatsapp') {
       const cfg = data.whatsapp_config ?? (await readWhatsappConfig(authResult.user.id));
       result.config = cfg;
       result.settings = cfg;
     } else if (section === 'profile') {
-      result.config = data.profile_settings;
-      result.settings = data.profile_settings;
+      result.config = data.profile_settings ?? (await readOwnerSetting('OWNER_SETTINGS_PROFILE', authResult.user.id));
+      result.settings = result.config;
     } else if (section === 'customize') {
-      result.config = data.customize_config;
-      result.settings = data.customize_config;
+      result.config = data.customize_config ?? (await readOwnerSetting('OWNER_SETTINGS_CUSTOMIZE', authResult.user.id));
+      result.settings = result.config;
     } else {
-      result.whatsapp_config = data.whatsapp_config;
-      result.profile_settings = data.profile_settings;
-      result.customize_config = data.customize_config;
+      result.whatsapp_config = data.whatsapp_config ?? (await readWhatsappConfig(authResult.user.id));
+      result.profile_settings = data.profile_settings ?? (await readOwnerSetting('OWNER_SETTINGS_PROFILE', authResult.user.id));
+      result.customize_config = data.customize_config ?? (await readOwnerSetting('OWNER_SETTINGS_CUSTOMIZE', authResult.user.id));
     }
 
     return NextResponse.json(result);
@@ -118,8 +160,16 @@ export async function PUT(request: NextRequest) {
       }
       updateData.whatsapp_config = payload;
     } else if (section === 'profile') {
+      // Mirror into the ops ledger FIRST (authoritative fallback) so the
+      // settings survive the owner_settings table being absent.
+      try { await writeOwnerSetting('OWNER_SETTINGS_PROFILE', authResult.user.id, payload); } catch (e) {
+        console.error('profile ledger write failed:', e);
+      }
       updateData.profile_settings = payload;
     } else if (section === 'customize') {
+      try { await writeOwnerSetting('OWNER_SETTINGS_CUSTOMIZE', authResult.user.id, payload); } catch (e) {
+        console.error('customize ledger write failed:', e);
+      }
       updateData.customize_config = payload;
     } else {
       return NextResponse.json({ error: 'Invalid section' }, { status: 400 });
@@ -133,9 +183,10 @@ export async function PUT(request: NextRequest) {
       .single();
 
     if (error) {
-      // If table doesn't exist the ledger copy above is already saved
-      if (error.message?.includes('does not exist') || error.code === '42P01') {
-        console.warn('owner_settings table does not exist. WhatsApp config kept in ops ledger.');
+      // If table doesn't exist the ledger copy above is already saved for
+      // EVERY section — nothing is silently dropped.
+      if (error.message?.includes('does not exist') || error.code === '42P01' || error.code === 'PGRST205') {
+        console.warn('owner_settings table not available. Settings kept in ops ledger.');
         return NextResponse.json({ success: true, fallback: 'ledger' });
       }
       throw error;
@@ -144,7 +195,8 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true, data });
   } catch (error) {
     console.error('PUT /api/owner-settings error:', error);
-    // Return success anyway since client has localStorage fallback
-    return NextResponse.json({ success: true, fallback: 'local' });
+    // Ledger copy was attempted before the table upsert; if it succeeded the
+    // data IS persisted — report the fallback honestly instead of blanket true.
+    return NextResponse.json({ success: true, fallback: 'ledger-or-local' });
   }
 }

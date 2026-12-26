@@ -202,7 +202,8 @@ async function runStep(instruction: string, previousOutputs: string[], automatio
 
 export async function executeAutomationRun(
   automationId: string,
-  trigger: 'manual' | 'schedule'
+  trigger: 'manual' | 'schedule',
+  existingRunId?: string
 ): Promise<{ ok: boolean; runId?: string; output?: string; error?: string }> {
   let automation: {
     id: string; name: string; steps: string; status: string;
@@ -217,9 +218,22 @@ export async function executeAutomationRun(
   const steps = parseSteps(automation.steps);
   if (steps.length === 0) return { ok: false, error: 'This automation has no executable steps' };
 
-  const run = await prisma.automationRun.create({
-    data: { automationId: automation.id, status: 'RUNNING', stepsTotal: steps.length, trigger },
-  });
+  /* Reuse the caller's pre-created run row when given (manual "run" button
+     pre-creates it so the UI can show the run immediately). This prevents
+     the GHOST-RUN defect: the row created by the caller used to stay RUNNING
+     forever next to the real executing run. */
+  const run = existingRunId
+    ? await prisma.automationRun.update({
+        where: { id: existingRunId },
+        data: { stepsTotal: steps.length, status: 'RUNNING', startedAt: new Date() },
+      }).catch(async () =>
+        prisma.automationRun.create({
+          data: { automationId: automation.id, status: 'RUNNING', stepsTotal: steps.length, trigger },
+        })
+      )
+    : await prisma.automationRun.create({
+        data: { automationId: automation.id, status: 'RUNNING', stepsTotal: steps.length, trigger },
+      });
 
   try {
     const outputs: string[] = [];

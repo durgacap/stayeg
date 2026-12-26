@@ -221,7 +221,10 @@ export async function PATCH(request: NextRequest) {
     });
     after(async () => {
       try {
-        await executeAutomationRun(id, 'manual');
+        // Pass the pre-created run row so this is the run that actually
+        // executes — previously a SECOND row was created and this one
+        // stayed RUNNING forever (ghost runs in the history).
+        await executeAutomationRun(id, 'manual', run.id);
       } catch (e) {
         console.error('automation background run failed:', e);
       }
