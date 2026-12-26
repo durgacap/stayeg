@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
 import { GoogleSignInButton } from '@/components/stayease/auth/google-sign-in-button';
+import { FirebaseSignInButton } from '@/components/stayease/auth/firebase-sign-in-button';
 import type { User } from '@/lib/types';
 
 /* ───────── gradient button (outside render) ───────── */
@@ -534,6 +535,9 @@ export default function LoginPage() {
                             </div>
                             <div className="mt-4">
                               <GoogleSignInButton />
+                            </div>
+                            <div className="mt-3">
+                              <FirebaseSignInButton />
                             </div>
 
                             <p className="text-[11px] text-muted-foreground mt-3 flex items-start gap-1.5">
