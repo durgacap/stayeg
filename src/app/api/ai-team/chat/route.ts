@@ -29,7 +29,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/lib/ai-team/store';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getAgent, languageInstruction, AGENTS, type AgentToolName } from '@/lib/ai-team/agents';
 import { freeToolsCatalogText } from '@/lib/ai-team/free-tools';

@@ -13,7 +13,7 @@
 
 import { NextRequest, NextResponse, after } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/lib/ai-team/store';
 import {
   designAutomationFromPrompt,
   executeAutomationRun,

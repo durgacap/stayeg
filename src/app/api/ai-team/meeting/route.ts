@@ -18,7 +18,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/lib/ai-team/store';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getAgent, languageInstruction, AGENTS } from '@/lib/ai-team/agents';
 import { llmChatComplete } from '@/lib/ai/llm';

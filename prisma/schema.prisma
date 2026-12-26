@@ -242,8 +242,10 @@ model OwnerProfile {
 
 // ────────────────────────────────────────────────────────────
 // AI Agent Team — shared task board managed by the PM agent
-// (Captain Aarya) and the founder. Local SQLite; operational
-// internal-tool data, intentionally kept out of Supabase.
+// (Captain Aarya) and the founder. Dual-mode storage: the app store
+// (src/lib/ai-team/store.ts) writes to SUPABASE once migration 009
+// is applied, and transparently falls back to this local SQLite
+// schema until then. Firebase = auth; Supabase = application backend.
 // ────────────────────────────────────────────────────────────
 model AiTeamTask {
   id        String   @id @default(cuid())

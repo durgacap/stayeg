@@ -16,7 +16,6 @@ import {
   InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator,
 } from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
-import { GoogleSignInButton } from '@/components/stayease/auth/google-sign-in-button';
 import { FirebaseSignInButton } from '@/components/stayease/auth/firebase-sign-in-button';
 import type { User } from '@/lib/types';
 
@@ -527,16 +526,13 @@ export default function LoginPage() {
                               )}
                             </AnimatePresence>
 
-                            {/* ── Google Sign-In (official, free, auto-verified) ── */}
+                            {/* ── Google Sign-In via Firebase (the single Google path) ── */}
                             <div className="mt-4 flex items-center gap-3">
                               <div className="h-px flex-1 bg-border" />
                               <span className="text-[10px] uppercase tracking-wider text-muted-foreground">or</span>
                               <div className="h-px flex-1 bg-border" />
                             </div>
                             <div className="mt-4">
-                              <GoogleSignInButton />
-                            </div>
-                            <div className="mt-3">
                               <FirebaseSignInButton />
                             </div>
 

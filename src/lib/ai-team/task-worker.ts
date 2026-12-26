@@ -26,7 +26,7 @@
  * (scripts/env-guard.sh) pings every ~5 minutes and Vercel Cron daily.
  */
 
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/lib/ai-team/store';
 import { llmChatComplete } from '@/lib/ai/llm';
 import { getAgent } from '@/lib/ai-team/agents';
 

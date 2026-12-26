@@ -20,7 +20,7 @@
  *   weekly_mon_9am every Monday 09:00 IST
  */
 
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/lib/ai-team/store';
 import { llmChatComplete } from '@/lib/ai/llm';
 
 export interface AutomationStep {
