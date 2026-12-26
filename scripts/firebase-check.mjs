@@ -139,10 +139,11 @@ console.log('All 5 keys are filled. Live-verifying against Google (real network 
 let liveOk = false;
 let detail = '';
 try {
+  /* Classic Identity Toolkit endpoint — works for every Firebase Auth
+   * project including the free Spark plan. (The v1 "Identity Platform"
+   * endpoint returns 404 for Spark projects, which is expected.) */
   const url =
-    'https://identitytoolkit.googleapis.com/v1/projects/' +
-    encodeURIComponent(projectId) +
-    '/config?alt=json&key=' +
+    'https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=' +
     encodeURIComponent(apiKey);
   const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (res.ok) {
@@ -152,17 +153,13 @@ try {
     const hasLocal = domains.some((d) => d === 'localhost');
     const hasVercel = domains.some((d) => d.includes('vercel.app'));
     detail =
-      'API key is VALID for project "' + projectId + '". Authorized domains: ' +
-      domains.length + ' found' + (hasLocal ? ' (localhost included)' : ' (localhost NOT in list)') +
-      (hasVercel ? ', vercel.app included' : '');
-  } else if (res.status === 404) {
-    detail =
-      'Google returned 404: project "' + projectId + '" was NOT found. ' +
-      'The projectId value is wrong or the Firebase project does not exist. ' +
-      'Re-copy firebaseConfig from Project settings > General.';
+      'API key is VALID. Google reports project number ' + (cfg.projectId || '?') +
+      '. Authorized domains: ' + domains.length + ' found' +
+      (hasLocal ? ' (localhost included)' : ' (localhost NOT in list)') +
+      (hasVercel ? ', vercel.app included' : ' (no vercel.app domain yet)');
   } else if (res.status === 400 || res.status === 403) {
     detail =
-      'Google REJECTED the API key for project "' + projectId + '" (HTTP ' + res.status + '). ' +
+      'Google REJECTED the API key (HTTP ' + res.status + '). ' +
       'Most likely the apiKey was copied from the wrong project, or the Identity Toolkit API ' +
       'is disabled. Re-copy firebaseConfig from Project settings > General.';
   } else {
