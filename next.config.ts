@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   allowedDevOrigins: [
     "*.space.z.ai",
+    // The preview gateway serves the app on preview-<bot>.space-z.ai
+    // (hyphen domain — distinct from space.z.ai). Without this entry the
+    // Next dev cross-origin guard blocks /_next assets and the preview
+    // renders a blank page.
+    "*.space-z.ai",
   ],
   // msedge-tts must stay unbundled: the WebSocket handshake + SecMsGec token
   // generation break when webpack/turbopack transforms the package (empty
