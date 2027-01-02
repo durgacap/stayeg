@@ -83,41 +83,53 @@ export async function GET(request: NextRequest) {
     if (pgIds.length > 0) {
       const paymentsRes = await supabase
         .from('payments')
-        .select('amount, status, created_at, type')
+        .select('amount, status, created_at, paid_date, due_date, type')
         .in('pg_id', pgIds);
 
       const payments = paymentsRes.data ?? [];
+      const paymentMonthOf = (p: { paid_date?: string | null; due_date?: string | null; created_at?: string | null }) =>
+        String(p.paid_date || p.due_date || p.created_at || '');
 
-      // Monthly revenue = sum of COMPLETED payments for the current month
+      // Monthly revenue = sum of COMPLETED payments attributed to the current month
       monthlyRevenue = payments
-        .filter((p: { status: string; created_at: string }) =>
-          p.status === 'COMPLETED' && p.created_at?.startsWith(currentMonth)
+        .filter((p: { status: string; paid_date?: string | null; due_date?: string | null; created_at: string }) =>
+          p.status === 'COMPLETED' && paymentMonthOf(p).startsWith(currentMonth)
         )
-        .reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+        .reduce((sum: number, p: { amount: number }) => sum + (Number(p.amount) || 0), 0);
 
       // Rent actually collected this month (rent payments only)
       collectedThisMonth = payments
-        .filter((p: { status: string; type: string; created_at: string }) =>
-          p.status === 'COMPLETED' && p.type === 'RENT' && p.created_at?.startsWith(currentMonth)
+        .filter((p: { status: string; type: string; paid_date?: string | null; due_date?: string | null; created_at: string }) =>
+          p.status === 'COMPLETED' && p.type === 'RENT' && paymentMonthOf(p).startsWith(currentMonth)
         )
-        .reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+        .reduce((sum: number, p: { amount: number }) => sum + (Number(p.amount) || 0), 0);
 
       // Pending payments
-      const pendingRecs = payments.filter((p: { status: string }) => p.status === 'PENDING');
+      const pendingRecs = payments.filter((p: { status: string }) => p.status === 'PENDING' || p.status === 'OVERDUE');
       pendingPayments = pendingRecs.length;
-      pendingAmount = pendingRecs.reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+      pendingAmount = pendingRecs.reduce((sum: number, p: { amount: number }) => sum + (Number(p.amount) || 0), 0);
     }
 
-    // Expected monthly rent = sum of every active booking's bed price
+    // Load per-tenant rent configs once (shared by expectedMonthly & rentDue)
+    const rentConfigs = pgIds.length > 0
+      ? await opsList('TENANT_RENT_CONFIG', { ownerId: effectiveOwnerId, limit: 1000 })
+      : [];
+    const overrideByBooking = new Map(rentConfigs.map((o) => [o.entity_id, o.details]));
+
+    // Expected monthly rent = sum of every active booking's effective rent (override → bed price)
     let expectedMonthly = 0;
     if (pgIds.length > 0) {
       const expectedRes = await supabase
         .from('bookings')
-        .select('beds:bed_id (price)')
+        .select('id, beds:bed_id (price)')
         .in('pg_id', pgIds)
         .in('status', ['ACTIVE', 'CONFIRMED']);
       expectedMonthly = (expectedRes.data ?? []).reduce(
-        (sum: number, b: { beds?: { price?: number } | null }) => sum + (Number(b.beds?.price) || 0),
+        (sum: number, b: { id: string; beds?: { price?: number } | null }) => {
+          const cfg = overrideByBooking.get(b.id) || {};
+          const effective = Number(cfg.rentAmount) > 0 ? Number(cfg.rentAmount) : (Number(b.beds?.price) || 0);
+          return sum + effective;
+        },
         0
       );
     }
@@ -177,7 +189,7 @@ export async function GET(request: NextRequest) {
       const logsRes = await supabase
         .from('activity_log')
         .select('action, details, created_at')
-        .eq('owner_id', ownerId)
+        .eq('owner_id', effectiveOwnerId)
         .order('created_at', { ascending: false })
         .limit(20);
 
@@ -197,7 +209,7 @@ export async function GET(request: NextRequest) {
     if (pgIds.length > 0) {
       const paymentsRes = await supabase
         .from('payments')
-        .select('amount, status, created_at')
+        .select('amount, status, created_at, paid_date, due_date')
         .in('pg_id', pgIds)
         .eq('status', 'COMPLETED');
 
@@ -207,8 +219,10 @@ export async function GET(request: NextRequest) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         const revenue = completedPayments
-          .filter((p: { created_at: string }) => p.created_at?.startsWith(monthKey))
-          .reduce((sum: number, p: { amount: number }) => sum + (p.amount || 0), 0);
+          .filter((p: { paid_date?: string | null; due_date?: string | null; created_at: string }) =>
+            String(p.paid_date || p.due_date || p.created_at || '').startsWith(monthKey)
+          )
+          .reduce((sum: number, p: { amount: number }) => sum + (Number(p.amount) || 0), 0);
         revenueTrend.push({
           month: MONTH_NAMES[d.getMonth()],
           revenue,
@@ -220,6 +234,7 @@ export async function GET(request: NextRequest) {
     // 7. Rent Due / Overdue
     // ----------------------------------------------------------------
     let rentDue: {
+      bookingId: string;
       tenantName: string;
       phone: string;
       pgName: string;
@@ -234,10 +249,8 @@ export async function GET(request: NextRequest) {
     if (pgIds.length > 0) {
       const today = now.getDate();
 
-      // Per-PG default due day (owner-configurable) + per-tenant overrides
+      // Per-PG default due day (owner-configurable)
       const opsByPg = new Map<string, number>();
-      const rentConfigs = await opsList('TENANT_RENT_CONFIG', { ownerId: effectiveOwnerId, limit: 1000 });
-      const overrideByBooking = new Map(rentConfigs.map((o) => [o.entity_id, o.details]));
       const dueDayForPg = async (pgId: string): Promise<number> => {
         if (!opsByPg.has(pgId)) {
           const s = await getPgOpsSettings(pgId);
@@ -246,86 +259,72 @@ export async function GET(request: NextRequest) {
         return opsByPg.get(pgId)!;
       };
 
-      // Only include when rent is approaching or past due (min due day across PGs)
-      const minDueDayForWindow = async () => {
-        let min = 31;
-        for (const pid of pgIds) min = Math.min(min, await dueDayForPg(pid));
-        return min;
-      };
-      const windowDay = await minDueDayForWindow();
+      // Always fetch active bookings so overdue/upcoming tenants are visible from day 1
+      const activeBookingsRes = await supabase
+        .from('bookings')
+        .select(`
+          id, user_id, pg_id, bed_id,
+          users:user_id (name, phone),
+          beds:bed_id (bed_number, price, room_id, rooms:room_id (room_code)),
+          pgs:pg_id (name)
+        `)
+        .in('pg_id', pgIds)
+        .in('status', ['ACTIVE', 'CONFIRMED']);
 
-      if (today >= windowDay - 3) {
-        // Fetch active bookings with user, bed (room), and pg info via Supabase joins
-        const activeBookingsRes = await supabase
-          .from('bookings')
-          .select(`
-            id, user_id, pg_id, bed_id,
-            users:user_id (name, phone),
-            beds:bed_id (bed_number, price, room_id, rooms:room_id (room_code)),
-            pgs:pg_id (name)
-          `)
+      const activeBookings = activeBookingsRes.data ?? [];
+
+      if (activeBookings.length > 0) {
+        // Fetch completed RENT payments across owner's PGs and match by paid_date/due_date/created_at
+        const rentPaymentsRes = await supabase
+          .from('payments')
+          .select('booking_id, user_id, pg_id, created_at, paid_date, due_date')
           .in('pg_id', pgIds)
-          .in('status', ['ACTIVE', 'CONFIRMED']);
+          .eq('type', 'RENT')
+          .eq('status', 'COMPLETED');
 
-        const activeBookings = activeBookingsRes.data ?? [];
+        const paidKeys = new Set(
+          (rentPaymentsRes.data ?? [])
+            .filter((p: { paid_date?: string | null; due_date?: string | null; created_at: string }) =>
+              String(p.paid_date || p.due_date || p.created_at || '').startsWith(currentMonth)
+            )
+            .map((p: { booking_id: string; user_id: string; pg_id: string }) =>
+              p.booking_id || `${p.user_id}:${p.pg_id}`
+            )
+        );
 
-        if (activeBookings.length > 0) {
-          // Fetch all completed RENT payments for current month across owner's PGs
-          const rentPaymentsRes = await supabase
-            .from('payments')
-            .select('booking_id, user_id, pg_id, created_at')
-            .in('pg_id', pgIds)
-            .eq('type', 'RENT')
-            .eq('status', 'COMPLETED');
+        for (const booking of activeBookings) {
+          const bookingKey = booking.id || `${booking.user_id}:${booking.pg_id}`;
+          if (paidKeys.has(bookingKey)) continue;
+          if (booking.user_id && booking.pg_id && paidKeys.has(`${booking.user_id}:${booking.pg_id}`)) continue;
 
-          // Build a set of keys identifying tenants who have paid this month
-          // Key can be booking_id directly, or "user_id:pg_id" as fallback
-          const paidKeys = new Set(
-            (rentPaymentsRes.data ?? [])
-              .filter((p: { created_at: string }) => p.created_at?.startsWith(currentMonth))
-              .map((p: { booking_id: string; user_id: string; pg_id: string }) =>
-                p.booking_id || `${p.user_id}:${p.pg_id}`
-              )
-          );
+          const user = (booking.users as any) || {};
+          const bed = (booking.beds as any) || {};
+          const pg = (booking.pgs as any) || {};
+          const room = bed.rooms || {};
 
-          for (const booking of activeBookings) {
-            // Skip if already paid this month
-            const bookingKey = booking.id || `${booking.user_id}:${booking.pg_id}`;
-            if (paidKeys.has(bookingKey)) continue;
-            // Also check the composite key even if booking.id exists
-            if (booking.user_id && booking.pg_id && paidKeys.has(`${booking.user_id}:${booking.pg_id}`)) continue;
+          // Per-tenant override → PG default
+          const cfg = overrideByBooking.get(booking.id) || {};
+          const dueDay = Number(cfg.rentDueDay) > 0 ? Number(cfg.rentDueDay) : await dueDayForPg(booking.pg_id);
+          const amount = Number(cfg.rentAmount) > 0 ? Number(cfg.rentAmount) : (Number(bed.price) || 0);
 
-            const user = (booking.users as any) || {};
-            const bed = (booking.beds as any) || {};
-            const pg = (booking.pgs as any) || {};
-            const room = bed.rooms || {};
+          // Show tenants who are overdue or due within the next 5 days
+          if (today < dueDay - 5) continue;
 
-            // Per-tenant due day: booking override → PG default
-            const cfg = overrideByBooking.get(booking.id) || {};
-            const dueDay = Number(cfg.rentDueDay) > 0 ? Number(cfg.rentDueDay) : await dueDayForPg(booking.pg_id);
+          const status = today > dueDay ? 'OVERDUE' : 'DUE_SOON';
+          const dueDate = new Date(now.getFullYear(), now.getMonth(), dueDay);
 
-            let status: string;
-            if (today > dueDay) {
-              status = 'OVERDUE';
-            } else {
-              status = 'DUE_SOON';
-            }
-
-            const dueDate = new Date(now.getFullYear(), now.getMonth(), dueDay);
-            const dueDateStr = dueDate.toISOString();
-
-            rentDue.push({
-              tenantName: user.name || 'Unknown',
-              phone: user.phone || '',
-              pgName: pg.name || 'Unknown PG',
-              roomLabel: room.room_code || '',
-              bedLabel: `Bed ${bed.bed_number || ''}`,
-              amount: bed.price || 0,
-              dueDate: dueDateStr,
-              dueDay,
-              status,
-            });
-          }
+          rentDue.push({
+            bookingId: String(booking.id || ''),
+            tenantName: user.name || 'Unknown',
+            phone: user.phone || '',
+            pgName: pg.name || 'Unknown PG',
+            roomLabel: room.room_code || '',
+            bedLabel: `Bed ${bed.bed_number || ''}`,
+            amount,
+            dueDate: dueDate.toISOString(),
+            dueDay,
+            status,
+          });
         }
       }
     }

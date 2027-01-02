@@ -12,7 +12,7 @@
  * user flow, so errors are logged and the caller continues.
  */
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -54,7 +54,7 @@ export interface TelemetryEvent {
 /** Record a user-activity event. Soft-fails (never throws). */
 export async function recordTelemetry(event: TelemetryEvent): Promise<boolean> {
   try {
-    if (!event.userId || !event.actionType) return false;
+    if (!event.userId || !event.actionType || !isSupabaseReady()) return false;
     const { error } = await supabase.from('user_activity_telemetry').insert({
       id: safeId('tel'),
       user_id: event.userId,
@@ -71,12 +71,16 @@ export async function recordTelemetry(event: TelemetryEvent): Promise<boolean> {
       details: event.details ? String(event.details).slice(0, 500) : null,
     });
     if (error) {
-      console.error('recordTelemetry error:', error.message);
+      if (!isSupabaseNetworkError(error)) {
+        console.error('recordTelemetry error:', error.message);
+      }
       return false;
     }
     return true;
   } catch (e) {
-    console.error('recordTelemetry failed:', e instanceof Error ? e.message : e);
+    if (!isSupabaseNetworkError(e)) {
+      console.error('recordTelemetry failed:', e instanceof Error ? e.message : e);
+    }
     return false;
   }
 }
@@ -105,7 +109,7 @@ export interface GuestLeadInput {
  */
 export async function upsertGuestLead(input: GuestLeadInput): Promise<string | null> {
   try {
-    if (!input.visitorId) return null;
+    if (!input.visitorId || !isSupabaseReady()) return null;
     const phone10 = normalizePhone10(input.phone || '');
     const leadId = phone10
       ? `lead-${phone10}`
@@ -138,12 +142,16 @@ export async function upsertGuestLead(input: GuestLeadInput): Promise<string | n
       { onConflict: 'id' }
     );
     if (error) {
-      console.error('upsertGuestLead error:', error.message);
+      if (!isSupabaseNetworkError(error)) {
+        console.error('upsertGuestLead error:', error.message);
+      }
       return null;
     }
     return leadId;
   } catch (e) {
-    console.error('upsertGuestLead failed:', e instanceof Error ? e.message : e);
+    if (!isSupabaseNetworkError(e)) {
+      console.error('upsertGuestLead failed:', e instanceof Error ? e.message : e);
+    }
     return null;
   }
 }
@@ -159,6 +167,7 @@ export async function recordOtpIssued(
   channel: string = 'SMS_OR_EMAIL'
 ): Promise<void> {
   try {
+    if (!isSupabaseReady()) return;
     await supabase.from('otp_verifications').insert({
       id: safeId('otp'),
       destination: destination.slice(0, 120),
@@ -168,13 +177,16 @@ export async function recordOtpIssued(
       issued_at: new Date().toISOString(),
     });
   } catch (e) {
-    console.error('recordOtpIssued failed:', e instanceof Error ? e.message : e);
+    if (!isSupabaseNetworkError(e)) {
+      console.error('recordOtpIssued failed:', e instanceof Error ? e.message : e);
+    }
   }
 }
 
 /** Mark the latest OTP for a destination as verified. Soft-fails. */
 export async function markOtpVerified(destination: string): Promise<void> {
   try {
+    if (!isSupabaseReady()) return;
     await supabase
       .from('otp_verifications')
       .update({ verified: true, verified_at: new Date().toISOString() })
@@ -183,6 +195,8 @@ export async function markOtpVerified(destination: string): Promise<void> {
       .order('issued_at', { ascending: false })
       .limit(1);
   } catch (e) {
-    console.error('markOtpVerified failed:', e instanceof Error ? e.message : e);
+    if (!isSupabaseNetworkError(e)) {
+      console.error('markOtpVerified failed:', e instanceof Error ? e.message : e);
+    }
   }
 }

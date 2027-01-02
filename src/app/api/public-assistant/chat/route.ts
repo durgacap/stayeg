@@ -27,6 +27,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { llmChatComplete } from '@/lib/ai/llm';
+import { supabase, isSupabaseReady } from '@/lib/supabase';
+import { upsertGuestLead } from '@/lib/backend/activity';
 
 export const maxDuration = 60;
 
@@ -281,6 +283,9 @@ export async function POST(request: NextRequest) {
       phone: session.visitorPhone,
       intent: session.intent,
     };
+    let capturedCity: string | null = null;
+    let capturedNotes: string | null = null;
+    let capturedDetails: unknown = null;
     try {
       const transcript = history
         .map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${m.content}`)
@@ -293,9 +298,52 @@ export async function POST(request: NextRequest) {
       const extracted = parseJsonLoose(raw);
       if (extracted) {
         captured = await persistCaptured(sessionId, extracted);
+        capturedCity = asString(extracted.city, 80);
+        capturedNotes = asString(extracted.notes, 600);
+        capturedDetails = extracted.details && typeof extracted.details === 'object' ? extracted.details : null;
       }
     } catch (e) {
       console.error('public-assistant: extraction failed:', e instanceof Error ? e.message : e);
+    }
+
+    // 5) Durable Supabase mirror so Company OS never loses chats/leads when Prisma DATABASE_URL is unset
+    if (isSupabaseReady()) {
+      const nowIso = new Date().toISOString();
+      try {
+        await supabase.from('activity_log').insert({
+          owner_id: 'admin-1',
+          action: 'PUBLIC_CHAT_TURN',
+          entity_type: 'PUBLIC_CHAT',
+          entity_id: sessionId,
+          details: JSON.stringify({
+            sessionId,
+            pageUrl,
+            userMessage: message.slice(0, 1200),
+            assistantReply: reply.slice(0, 2000),
+            captured: {
+              ...captured,
+              city: capturedCity,
+              notes: capturedNotes,
+              details: capturedDetails,
+            },
+            updatedAt: nowIso,
+          }),
+        });
+      } catch (e) {
+        console.warn('public-assistant: supabase ledger mirror failed (non-fatal)');
+      }
+
+      if (captured.email || captured.phone) {
+        await upsertGuestLead({
+          visitorId: `chat-${sessionId}`,
+          fullName: captured.name || 'Website Visitor',
+          email: captured.email,
+          phone: captured.phone,
+          areaOfInterest: capturedCity || 'Bengaluru',
+          sourceAction: captured.intent === 'PG_OWNER' ? 'OWNER_CHAT' : 'CHAT_LEAD',
+          notes: capturedNotes || `Intent: ${captured.intent} | ${message.slice(0, 200)}`,
+        });
+      }
     }
 
     return NextResponse.json({

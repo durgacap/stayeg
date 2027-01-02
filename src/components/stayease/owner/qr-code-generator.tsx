@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import { BADGE } from '@/lib/constants';
 import type { PG } from '@/lib/types';
 
@@ -43,7 +44,7 @@ export default function QRCodeGenerator() {
     }
     (async () => {
       try {
-        const pgsRes = await fetch(`/api/pgs?ownerId=${ownerId}`);
+        const pgsRes = await authFetch(`/api/pgs?ownerId=${ownerId}`);
         if (pgsRes.ok) {
           const json = await pgsRes.json();
           const data = json && typeof json === 'object' && 'data' in json ? json.data : json;

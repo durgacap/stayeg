@@ -627,7 +627,7 @@ export default function TenantManagement() {
                                 <Phone className="size-3.5 text-emerald-600" />{tenant.phone}
                               </a>
                               <a
-                                href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}`}
+                                href={`https://wa.me/${(() => { const d = tenant.phone.replace(/\D/g, ''); return d.length === 10 ? `91${d}` : d; })()}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="p-1.5 rounded-md bg-green-100 text-green-700 hover:bg-green-200 transition-colors"
@@ -652,7 +652,7 @@ export default function TenantManagement() {
                               <>
                                 <button onClick={() => { setSelectedTenant(tenant); setChatOpen(true); }} className="p-2 rounded-lg bg-brand-teal/10 text-brand-teal hover:bg-brand-teal/20 transition-colors" title="Chat with tenant"><MessageCircle className="size-3.5" /></button>
                                 {tenant.phone && (
-                                  <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                                  <a href={`https://wa.me/${(() => { const d = tenant.phone.replace(/\D/g, ''); return d.length === 10 ? `91${d}` : d; })()}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                                 )}
                                 <button onClick={() => openRentDialog(tenant)} className="p-2 rounded-lg bg-teal-100 text-teal-700 hover:bg-teal-200 transition-colors" title="Rent details"><IndianRupee className="size-3.5" /></button>
                                 <button onClick={() => openProfilePopup(tenant)} className="p-2 rounded-lg bg-muted text-muted-foreground hover:bg-muted/70 transition-colors" title="Open full profile"><ChevronRight className="size-3.5" /></button>
@@ -717,7 +717,7 @@ export default function TenantManagement() {
                           <>
                             <button onClick={(e) => { e.stopPropagation(); setSelectedTenant(tenant); setChatOpen(true); }} className="p-2 rounded-lg bg-brand-teal/10 text-brand-teal hover:bg-brand-teal/20 transition-colors" title="Chat with tenant"><MessageCircle className="size-3.5" /></button>
                             {tenant.phone && (
-                              <a href={`https://wa.me/${tenant.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
+                              <a href={`https://wa.me/${(() => { const d = tenant.phone.replace(/\D/g, ''); return d.length === 10 ? `91${d}` : d; })()}?text=${encodeURIComponent(`Hi ${tenant.name}, this is regarding your stay at our PG. - ${currentUser?.name || 'StayEg Owner'}`)}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="p-2 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp"><MessageSquare className="size-3.5" /></a>
                             )}
                           </>
                         )}

@@ -9,14 +9,15 @@
  * Auth: admin JWT session ONLY (requireAdminAuth).
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
+import { opsDb as prisma } from '@/lib/ops/store';
 import { requireAdminAuth } from '@/lib/admin-access';
 import { tick, appendWorkLog } from '@/lib/ops/engine';
 
 export const maxDuration = 120;
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   const auth = await requireAdminAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
@@ -69,4 +70,9 @@ export async function POST(request: NextRequest) {
     console.error('POST /api/ops/issue-action error:', error);
     return NextResponse.json({ error: 'Failed to run the action' }, { status: 500 });
   }
+}
+
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
 }

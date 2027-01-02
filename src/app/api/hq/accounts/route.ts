@@ -1,3 +1,4 @@
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSessionWithRole } from '@/lib/api-auth';
 import { supabase } from '@/lib/supabase';
@@ -59,7 +60,7 @@ async function withTiers(
   }));
 }
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN', 'STAFF']);
     if ('error' in auth) return auth.error;
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN']);
     if ('error' in auth) return auth.error;
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUTHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN']);
     if ('error' in auth) return auth.error;
@@ -298,4 +299,17 @@ export async function PUT(request: NextRequest) {
     console.error('PUT /api/hq/accounts error:', error);
     return NextResponse.json({ success: false, error: 'Failed to update account' }, { status: 500 });
   }
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
+}
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
+}
+
+export async function PUT(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _PUTHandler(request));
 }

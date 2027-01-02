@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { supabase, isSupabaseReady } from '@/lib/supabase';
 import { requireAdminAuth } from '@/lib/admin-access';
 
 const STATUSES = new Set(['NEW', 'CONTACTED', 'QUALIFIED', 'CONVERTED', 'CLOSED']);
@@ -22,15 +23,51 @@ export async function GET(request: NextRequest) {
 
   try {
     const type = new URL(request.url).searchParams.get('type');
-    const where = type && ['TENANT', 'PG_OWNER', 'JOB_SEEKER', 'GENERAL'].includes(type)
-      ? { type }
-      : {};
+    const validType = type && ['TENANT', 'PG_OWNER', 'JOB_SEEKER', 'GENERAL'].includes(type) ? type : null;
+    const where = validType ? { type: validType } : {};
 
-    const leads = await prisma.visitorLead.findMany({
+    let leads: Array<{
+      id: string;
+      sessionId?: string | null;
+      type: string;
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+      city: string | null;
+      details: string;
+      notes: string;
+      status: string;
+      createdAt?: unknown;
+      updatedAt?: unknown;
+    }> = await prisma.visitorLead.findMany({
       where,
       orderBy: { updatedAt: 'desc' },
       take: 200,
-    });
+    }).catch(() => []);
+
+    if (leads.length === 0 && isSupabaseReady()) {
+      const { data: guestRows } = await supabase
+        .from('guest_visitor_leads')
+        .select('*')
+        .order('last_active_at', { ascending: false })
+        .limit(200);
+
+      const mapped = (guestRows || []).map((g) => ({
+        id: String(g.id),
+        sessionId: null,
+        type: String(g.source_action || '').toUpperCase().includes('OWNER') ? 'PG_OWNER' : 'TENANT',
+        name: g.full_name ? String(g.full_name) : null,
+        email: g.email ? String(g.email) : null,
+        phone: g.phone ? String(g.phone) : null,
+        city: g.area_of_interest ? String(g.area_of_interest) : null,
+        details: JSON.stringify({ targetPgName: g.target_pg_name || '', sourceAction: g.source_action || '' }),
+        notes: g.notes ? String(g.notes) : '',
+        status: 'NEW',
+        createdAt: g.first_seen_at || null,
+        updatedAt: g.last_active_at || g.first_seen_at || null,
+      }));
+      leads = validType ? mapped.filter((m) => m.type === validType) : mapped;
+    }
 
     const counts = {
       total: leads.length,

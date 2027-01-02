@@ -175,8 +175,22 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
     }
   };
 
-  const handleReport = () => {
-    toast.info('Report submitted. Our team will review this review.');
+  const handleReport = async (reviewId: string) => {
+    try {
+      await authFetch('/api/app-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: 'BUG',
+          message: `Reported PG review ${reviewId} (PG ${pgId}) for moderation.`,
+          name: currentUser?.name || undefined,
+          email: currentUser?.email || undefined,
+        }),
+      });
+      toast.info('Report recorded — our team will review this shortly.');
+    } catch {
+      toast.error('Could not send report. Please try again.');
+    }
   };
 
   const handleSubmitReview = async () => {
@@ -239,12 +253,6 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
       toast.error('Failed to submit review');
       setIsSubmittingReview(false);
     }
-  };
-
-  const formatStar = (rating: number) => {
-    const fullStars = Math.floor(rating);
-    const hasHalf = rating - fullStars >= 0.3;
-    return { fullStars, hasHalf };
   };
 
   const renderStars = (rating: number, size: 'sm' | 'md' | 'lg' = 'md') => {
@@ -615,7 +623,7 @@ export default function RatingsReviews({ pgId }: { pgId: string }) {
                         Helpful ({review.helpfulCount || 0})
                       </button>
                       <button
-                        onClick={handleReport}
+                        onClick={() => handleReport(review.id)}
                         className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground hover:bg-red-50 hover:text-red-600 transition-colors"
                       >
                         <Flag className="size-3" />

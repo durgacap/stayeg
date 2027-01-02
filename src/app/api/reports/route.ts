@@ -8,17 +8,17 @@ export async function POST(request: NextRequest) {
     if ('error' in authResult) return authResult.error;
 
     const body = await request.json();
-    const { reporterId, targetId, targetType, reason, description, contactEmail } = body;
+    const { targetId, targetType, reason, description, contactEmail } = body;
 
-    if (!reporterId || !targetId || !targetType || !reason || !description) {
+    if (!targetId || !targetType || !reason || !description) {
       return NextResponse.json(
-        { error: 'reporterId, targetId, targetType, reason, and description are required' },
+        { error: 'targetId, targetType, reason, and description are required' },
         { status: 400 }
       );
     }
 
     const { error } = await supabase.from('reports').insert({
-      reporter_id: reporterId,
+      reporter_id: authResult.user.id,
       target_id: targetId,
       target_type: targetType,
       reason,

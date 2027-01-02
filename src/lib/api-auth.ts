@@ -11,8 +11,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady } from '@/lib/supabase';
 import { verifyToken, extractToken, type TokenPayload } from '@/lib/jwt';
+import { verifyFirebaseIdToken, isLikelyFirebaseToken } from '@/lib/firebase/auth-verify';
+import { isMainAdminEmail } from '@/lib/admin-access';
 
 // ============================
 // Types
@@ -97,46 +99,112 @@ export async function requireAdminSecret(request: NextRequest): Promise<NextResp
 export async function requireSession(
   request: NextRequest
 ): Promise<AuthResult> {
-  // --- JWT Bearer token ---
   const authHeader = request.headers.get('authorization');
   const token = extractToken(authHeader);
 
   if (token) {
-    const payload: TokenPayload | null = await verifyToken(token);
-    if (payload) {
-      // SECURITY FIX (v2.1): consult the logout blacklist — POST /api/auth/logout
-      // writes revoked tokens here; previously the blacklist was write-only so
-      // "logged out" tokens stayed valid for their full 7-day lifetime.
-      const { isTokenBlacklisted } = await import('@/lib/token-blacklist');
-      if (isTokenBlacklisted(token)) {
-        return {
-          error: NextResponse.json(
-            { error: 'Session revoked: token was logged out' },
-            { status: 401 }
-          ),
-        };
-      }
+    // Path 1: StayEg server-signed JWT
+    if (!isLikelyFirebaseToken(token)) {
+      const payload: TokenPayload | null = await verifyToken(token);
+      if (payload) {
+        const { isTokenBlacklisted } = await import('@/lib/token-blacklist');
+        if (isTokenBlacklisted(token)) {
+          return {
+            error: NextResponse.json(
+              { error: 'Session revoked: token was logged out' },
+              { status: 401 }
+            ),
+          };
+        }
 
-      // Fetch latest user data from DB to get is_approved, is_verified etc.
-      const { data: user, error } = await supabase
-        .from('users')
-        .select('id, email, role, is_verified, is_approved, name')
-        .eq('id', payload.userId)
-        .limit(1)
-        .single();
+        if (isSupabaseReady()) {
+          const { data: user, error } = await supabase
+            .from('users')
+            .select('id, email, role, is_verified, is_approved, name')
+            .eq('id', payload.userId)
+            .limit(1)
+            .single();
 
-      if (!error && user) {
-        return {
-          user: {
-            id: user.id,
-            email: user.email,
-            role: user.role,
-            is_verified: user.is_verified,
-            is_approved: user.is_approved,
-            name: user.name,
-          },
-        };
+          if (!error && user) {
+            return {
+              user: {
+                id: user.id,
+                email: user.email,
+                role: user.role,
+                is_verified: user.is_verified,
+                is_approved: user.is_approved,
+                name: user.name,
+              },
+            };
+          }
+        } else {
+          // Supabase on placeholder env — trust verified server-signed JWT claims.
+          return {
+            user: {
+              id: payload.userId,
+              email: payload.email,
+              role: payload.role,
+              is_verified: true,
+              is_approved: true,
+              name: payload.email.split('@')[0],
+            },
+          };
+        }
       }
+    }
+  }
+
+  // Path 2: Verified Firebase ID token (X-Firebase-Id-Token or Bearer)
+  const fbCandidate =
+    request.headers.get('x-firebase-id-token')?.trim() ||
+    (isLikelyFirebaseToken(token) ? token : null);
+
+  if (fbCandidate) {
+    const verdict = await verifyFirebaseIdToken(fbCandidate);
+    if (verdict.ok) {
+      const { sub, email, emailVerified, signInProvider, name } = verdict.claims;
+      const role =
+        signInProvider === 'password' && emailVerified && isMainAdminEmail(email)
+          ? 'ADMIN'
+          : 'TENANT';
+      if (isSupabaseReady()) {
+        const { data: user } = await supabase
+          .from('users')
+          .select('id, email, role, is_verified, is_approved, name')
+          .eq('email', email)
+          .limit(1)
+          .maybeSingle();
+        if (user) {
+          if (signInProvider === 'google.com' && (user.role === 'ADMIN' || user.role === 'STAFF')) {
+            return {
+              error: NextResponse.json(
+                { error: 'Admin accounts must sign in with email and password.' },
+                { status: 403 }
+              ),
+            };
+          }
+          return {
+            user: {
+              id: user.id,
+              email: user.email,
+              role: user.role,
+              is_verified: user.is_verified,
+              is_approved: user.is_approved,
+              name: user.name,
+            },
+          };
+        }
+      }
+      return {
+        user: {
+          id: sub,
+          email,
+          role,
+          is_verified: emailVerified,
+          is_approved: true,
+          name: name || email.split('@')[0],
+        },
+      };
     }
   }
 

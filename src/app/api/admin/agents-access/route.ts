@@ -8,6 +8,7 @@
  * Saving is restricted to the MAIN ADMIN (or the platform secret).
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   requireAdminAuth,
@@ -20,7 +21,7 @@ const BOOL_KEYS: (keyof Omit<AgentAccessFlags, never>)[] = [
   'master', 'ai_team', 'chat', 'voice', 'telegram',
 ];
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   const auth = await requireAdminAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ flags, canManage: auth.isMainAdmin });
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUTHandler(request: NextRequest) {
   const auth = await requireAdminAuth(request, { manageAccounts: true });
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
@@ -47,4 +48,13 @@ export async function PUT(request: NextRequest) {
 
   const flags = await setAgentAccess(patch, { id: auth.userId || 'main-admin', name: 'Main Admin' });
   return NextResponse.json({ success: true, flags });
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
+}
+
+export async function PUT(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _PUTHandler(request));
 }

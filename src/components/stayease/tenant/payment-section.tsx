@@ -90,12 +90,8 @@ const BANKS = [
   'Punjab National Bank', 'Bank of Baroda', 'Canara Bank', 'Union Bank',
 ];
 
-// Mock saved payment methods
-const SAVED_PAYMENT_METHODS = [
-  { id: 'pm1', type: 'CREDIT_CARD' as PaymentMethod, label: 'Visa ending 4242', icon: 'visa' },
-  { id: 'pm2', type: 'UPI' as PaymentMethod, label: 'rajesh@okicici', icon: 'upi' },
-  { id: 'pm3', type: 'DEBIT_CARD' as PaymentMethod, label: 'MasterCard ending 8888', icon: 'mastercard' },
-];
+// Online payment gateway (Razorpay) is launching soon — no fake saved cards.
+const SAVED_PAYMENT_METHODS: { id: string; type: PaymentMethod; label: string; icon: string }[] = [];
 
 export default function PaymentSection() {
   const { currentUser, appliedCoupon, setAppliedCoupon, showToast } = useAppStore();
@@ -299,7 +295,7 @@ export default function PaymentSection() {
   };
 
   const handleAddPaymentMethod = () => {
-    showToast('Payment method saved successfully');
+    showToast('Online card/UPI vault launches soon — StayEg is 100% free today!');
     setShowAddMethod(false);
     setNewCardDetails({ number: '', name: '', expiry: '', cvv: '' });
     setNewUpiId('');
@@ -353,14 +349,14 @@ export default function PaymentSection() {
                   <Zap className="size-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-lg">Pay via StayEg & Get 10% Cashback!</h3>
-                  <p className="text-white/80 text-sm mt-0.5">
-                    On your first 3 rent payments made through StayEg platform
+                  <h3 className="font-bold text-lg">Online Rent Checkout &amp; Card Offers — Coming Soon</h3>
+                  <p className="text-white/85 text-sm mt-0.5">
+                    StayEg is 100% free today — pay rent directly to your PG and record receipts in My Stay. Browse upcoming coupon &amp; card offers below.
                   </p>
                 </div>
               </div>
               <Badge className="bg-white/20 text-white border-white/30 hover:bg-white/30 shrink-0">
-                Limited Offer
+                Coming Soon
               </Badge>
             </div>
           </div>
@@ -944,38 +940,38 @@ export default function PaymentSection() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-3">
-                    {SAVED_PAYMENT_METHODS.map((method, index) => {
-                      const Icon = PAYMENT_METHOD_ICONS[method.type] || CreditCard;
-                      return (
-                        <motion.div
-                          key={method.id}
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: index * 0.05 }}
-                          className="flex items-center gap-4 p-3.5 bg-muted/80 rounded-xl hover:bg-muted transition-colors group"
-                        >
-                          <div className="size-10 bg-card rounded-xl border border-border flex items-center justify-center shadow-sm group-hover:border-brand-teal/20 transition-colors">
-                            <Icon className="size-5 text-muted-foreground group-hover:text-brand-teal transition-colors" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="text-sm font-medium text-foreground">{method.label}</div>
-                            <div className="text-xs text-muted-foreground">{PAYMENT_METHOD_LABELS[method.type]}</div>
-                          </div>
-                          <Badge variant="outline" className="text-xs text-brand-lime border-brand-lime/20 bg-brand-lime/15">
-                            Default
-                          </Badge>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs text-muted-foreground hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                  {SAVED_PAYMENT_METHODS.length === 0 ? (
+                    <div className="text-center py-8 px-4 rounded-xl border border-dashed border-border">
+                      <CreditCard className="size-8 text-muted-foreground mx-auto mb-2" />
+                      <p className="text-sm font-medium text-foreground">No saved cards or UPI IDs yet</p>
+                      <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                        We never store raw card details. Online UPI &amp; card rent payments with cashback offers are launching soon — today, pay your PG directly and record receipts in My Stay for free.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {SAVED_PAYMENT_METHODS.map((method, index) => {
+                        const Icon = PAYMENT_METHOD_ICONS[method.type] || CreditCard;
+                        return (
+                          <motion.div
+                            key={method.id}
+                            initial={{ opacity: 0, x: -10 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ delay: index * 0.05 }}
+                            className="flex items-center gap-4 p-3.5 bg-muted/80 rounded-xl hover:bg-muted transition-colors group"
                           >
-                            Remove
-                          </Button>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
+                            <div className="size-10 bg-card rounded-xl border border-border flex items-center justify-center shadow-sm group-hover:border-brand-teal/20 transition-colors">
+                              <Icon className="size-5 text-muted-foreground group-hover:text-brand-teal transition-colors" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-sm font-medium text-foreground">{method.label}</div>
+                              <div className="text-xs text-muted-foreground">{PAYMENT_METHOD_LABELS[method.type]}</div>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

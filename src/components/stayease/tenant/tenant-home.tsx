@@ -131,10 +131,10 @@ export default function TenantHome() {
   const quickActions = [
     { label: 'Scan PG QR', icon: ScanLine, view: 'QR_SCAN' as AppView, color: 'bg-amber-100 text-amber-700' },
     { label: 'Search PGs', icon: Search, view: 'TENANT_EXPLORE' as AppView, color: 'bg-brand-teal/10 text-brand-teal' },
+    { label: 'Nearby', icon: MapPin, view: 'NEARBY_SERVICES' as AppView, color: 'bg-emerald-100 text-emerald-700' },
     { label: 'My Bookings', icon: Home, view: 'TENANT_MY_STAY' as AppView, color: 'bg-green-100 text-green-700' },
     { label: 'Community', icon: UsersRound, view: 'COMMUNITY' as AppView, color: 'bg-sky-100 text-sky-700' },
-    { label: "What's Next", icon: BarChart3, view: 'POLLS' as AppView, color: 'bg-violet-100 text-violet-700' },
-    { label: 'Suggest', icon: MessageSquare, view: 'FEEDBACK' as AppView, color: 'bg-rose-100 text-rose-700' },
+    { label: 'Feedback', icon: MessageSquare, view: 'FEEDBACK' as AppView, color: 'bg-rose-100 text-rose-700' },
   ];
 
   // ---------------------------------------------------------------------------
@@ -203,6 +203,20 @@ export default function TenantHome() {
           <ChevronRight className="size-4 text-amber-700 shrink-0" />
         </motion.button>
       )}
+
+      {/* ---- Launch-phase verification & free-for-tenants notice ---- */}
+      <motion.div
+        variants={slideUp}
+        initial="hidden"
+        animate="visible"
+        className="rounded-2xl border border-brand-teal/20 bg-brand-teal/5 px-3.5 py-2.5 flex items-center gap-2.5"
+      >
+        <ShieldCheck className="size-4 text-brand-teal shrink-0" />
+        <p className="text-[11px] sm:text-xs text-foreground/85 leading-snug">
+          <span className="font-semibold text-brand-teal">100% Free for Tenants.</span>{' '}
+          2,400+ real PGs are live &amp; growing — our team is actively verifying listings right now. Thank you for your patience!
+        </p>
+      </motion.div>
 
       {/* ---- Quick Actions ---- */}
       <motion.div

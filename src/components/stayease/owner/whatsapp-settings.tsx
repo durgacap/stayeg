@@ -146,15 +146,19 @@ export default function WhatsAppSettings() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await authFetch('/api/owner-settings', {
+      const res = await authFetch('/api/owner-settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ section: 'whatsapp', config: config }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || 'Failed to save settings');
+      }
       localStorage.setItem('stayeg_whatsapp_config', JSON.stringify(config));
       toast.success('WhatsApp settings saved successfully!');
-    } catch {
-      toast.error('Failed to save settings. Please try again.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save settings. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -165,7 +169,8 @@ export default function WhatsAppSettings() {
       toast.error('Please enter your WhatsApp business number first');
       return;
     }
-    const phone = config.businessPhone.replace(/\D/g, '');
+    const raw = config.businessPhone.replace(/\D/g, '');
+    const phone = raw.length === 10 ? `91${raw}` : raw;
     const testMsg = encodeURIComponent(
       'Hi! This is a test message from StayEg. Your WhatsApp integration is working correctly! ✅'
     );

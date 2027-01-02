@@ -4,6 +4,9 @@ import { requireSessionWithRole } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
+    const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN', 'STAFF', 'VENDOR']);
+    if ('error' in authResult) return authResult.error;
+
     const searchParams = request.nextUrl.searchParams;
     const type = searchParams.get('type');
     const city = searchParams.get('city');

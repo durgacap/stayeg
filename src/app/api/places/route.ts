@@ -122,7 +122,7 @@ export async function GET(request: NextRequest) {
         address: (item.address?.road || item.address?.neighbourhood || item.address?.suburb || '')
           ? [item.address?.road, item.address?.neighbourhood || item.address?.suburb].filter(Boolean).join(', ')
           : shortName,
-        rating: Math.round((3.5 + Math.random() * 1.5) * 10) / 10,
+        rating: null,
         distance: distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`,
       };
 

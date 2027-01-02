@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import {
   SAMPLE_COMMUNITY_GROUPS,
   SAMPLE_COMMUNITY_POSTS,
@@ -474,10 +475,7 @@ export default function CommunityPage() {
     let cancelled = false;
     (async () => {
       try {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
-        const res = await fetch('/api/community?limit=50', {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
+        const res = await authFetch('/api/community?limit=50');
         if (!res.ok) throw new Error('community api unavailable');
         const json = await res.json();
         const posts = (json.posts || []) as Array<Record<string, unknown>>;
@@ -604,11 +602,9 @@ export default function CommunityPage() {
       // row when it returns so ids/timestamps are the server's truth.
       (async () => {
         try {
-          const token = typeof window !== 'undefined' ? localStorage.getItem('stayeg-jwt-token') : null;
-          if (!token) return;
-          const res = await fetch('/api/community', {
+          const res = await authFetch('/api/community', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ title, content, category }),
           });
           if (!res.ok) return;
@@ -646,7 +642,7 @@ export default function CommunityPage() {
                   Community
                 </h1>
                 <p className="text-sm text-muted-foreground mt-1">
-                  Connect, share, and explore with fellow StayEg members
+                  Bangalore community live now — Hyderabad, Pune, Chennai, Mumbai &amp; Delhi NCR groups launching soon!
                 </p>
               </div>
               {isLoggedIn && (

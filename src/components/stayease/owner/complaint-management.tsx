@@ -95,6 +95,8 @@ export default function ComplaintManagement() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-complaints-list'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-complaints'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       showToast('Complaint updated!');
       setResolveDialog(false);
       setResolution('');
@@ -194,8 +196,8 @@ export default function ComplaintManagement() {
 
       {/* Tab-based View */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-          <TabsList className="grid grid-cols-5 w-full sm:w-auto">
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="inline-flex min-w-max sm:grid sm:grid-cols-5 sm:w-auto">
             <TabsTrigger value="all" className="text-xs sm:text-sm">All ({(complaints || []).length})</TabsTrigger>
             <TabsTrigger value="OPEN" className="text-xs sm:text-sm">Open ({openCount})</TabsTrigger>
             <TabsTrigger value="IN_PROGRESS" className="text-xs sm:text-sm">In Progress ({inProgressCount})</TabsTrigger>
@@ -283,7 +285,7 @@ export default function ComplaintManagement() {
                             {/* Actions */}
                             {nextActions.length > 0 && (
                               <div className="mt-3 pt-3 border-t flex items-center gap-2 flex-wrap">
-                                {c.status === 'OPEN' && (workers || []).length > 0 && (
+                                {(c.status === 'OPEN' || c.status === 'IN_PROGRESS') && (workers || []).length > 0 && (
                                   <Select onValueChange={(v) => handleAssign(c, v)}>
                                     <SelectTrigger className="w-40 h-7 text-xs">
                                       <UserPlus className="size-3 mr-1" />

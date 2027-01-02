@@ -24,7 +24,8 @@
  *                  REAL check (QA), never by the agent's own claim.
  */
 
-import { prisma } from '@/lib/prisma';
+import { opsDb as prisma } from '@/lib/ops/store';
+import { prisma as aiStore } from '@/lib/ai-team/store';
 import { execFile } from 'child_process';
 import { promises as fs } from 'fs';
 import path from 'path';
@@ -276,9 +277,9 @@ async function applyPatch(patch: PatchSpec): Promise<{ ok: boolean; message: str
 
 async function ensureReliabilityProjectId(): Promise<string | null> {
   try {
-    const existing = await prisma.aiProject.findFirst({ where: { name: RELIABILITY_PROJECT_NAME } });
+    const existing = await aiStore.aiProject.findFirst({ where: { name: RELIABILITY_PROJECT_NAME } });
     if (existing) return existing.id;
-    const created = await prisma.aiProject.create({
+    const created = await aiStore.aiProject.create({
       data: {
         name: RELIABILITY_PROJECT_NAME,
         description: 'Autonomous tech team: platform health issues found by the monitor loop, fixed and verified by the agents.',
@@ -296,7 +297,7 @@ async function ensureReliabilityProjectId(): Promise<string | null> {
 
 async function mirrorTaskOnBoard(issueId: string, title: string, plan: string, assignee: string): Promise<void> {
   const projectId = await ensureReliabilityProjectId();
-  await prisma.aiProjectTask.create({
+  await aiStore.aiProjectTask.create({
     data: {
       projectId,
       title: `[${issueId.slice(-6)}] ${title}`.slice(0, 180),
@@ -311,12 +312,12 @@ async function mirrorTaskOnBoard(issueId: string, title: string, plan: string, a
 
 async function updateBoardTask(issueId: string, status: 'DONE' | 'BLOCKED', result: string): Promise<void> {
   try {
-    const task = await prisma.aiProjectTask.findFirst({
+    const task = await aiStore.aiProjectTask.findFirst({
       where: { title: { contains: issueId.slice(-6) } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }],
     });
     if (!task) return;
-    await prisma.aiProjectTask.update({
+    await aiStore.aiProjectTask.update({
       where: { id: task.id },
       data: { status, workLog: result.slice(0, 1500) },
     });

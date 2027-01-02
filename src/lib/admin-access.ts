@@ -23,13 +23,21 @@
  * IMPORTANT: every DB touch here uses the SERVICE-ROLE client
  * (`supabaseAdmin`) so RLS cannot block the control plane.
  *
- * The MAIN ADMIN (super admin) is self-seeded on first login:
- *   Email    : durgabizmeals@gmail.com
- *   Password : BizMeals@1998
+ * The MAIN ADMIN (super admin) email is durgabizmeals@gmail.com.
+ * Optional password bootstrap reads process.env.ADMIN_BOOTSTRAP_PASSWORD
+ * (no hardcoded credentials in source code).
  */
 
+import { isSupabaseReady } from '@/lib/supabase';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { verifyToken, extractToken } from '@/lib/jwt';
+import {
+  hasActiveFirebaseSession,
+  currentFirebaseUid,
+  fsGetDoc,
+  fsCreateDoc,
+  fsUpdateDoc,
+} from '@/lib/firebase/firestore-rest';
 import {
   setAuthPassword,
   signInWithPassword,
@@ -42,7 +50,6 @@ import {
 // ---------------------------------------------------------------------------
 
 export const MAIN_ADMIN_EMAIL = 'durgabizmeals@gmail.com';
-const MAIN_ADMIN_PASSWORD = 'BizMeals@1998';
 export const MAIN_ADMIN_NAME = 'BizMeals Founder';
 
 /**
@@ -117,10 +124,13 @@ export async function ensureMainAdmin(): Promise<Record<string, unknown> | null>
       }
     }
 
-    // 4) GoTrue password (creates or repairs the auth account, then verifies)
-    const auth = await setAuthPassword(email, MAIN_ADMIN_PASSWORD);
-    if (!auth.ok) {
-      console.error('ensureMainAdmin: GoTrue password setup failed:', auth.message);
+    // 4) GoTrue password bootstrap (only when ADMIN_BOOTSTRAP_PASSWORD env var is set)
+    const bootstrapPassword = (process.env.ADMIN_BOOTSTRAP_PASSWORD || '').trim();
+    if (bootstrapPassword) {
+      const auth = await setAuthPassword(email, bootstrapPassword);
+      if (!auth.ok) {
+        console.error('ensureMainAdmin: GoTrue password setup failed:', auth.message);
+      }
     }
 
     // 5) Lockdown sweep — idempotent, runs on every admin login so any
@@ -322,25 +332,50 @@ export async function getAgentAccess(force = false): Promise<AgentAccessFlags> {
   if (!force && _accessCache && Date.now() - _accessCache.at < ACCESS_CACHE_MS) {
     return _accessCache.flags;
   }
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('activity_log')
-      .select('details')
-      .eq('action', AGENT_ACCESS_TYPE)
-      .eq('entity_type', AGENT_ACCESS_TYPE)
-      .eq('entity_id', AGENT_ACCESS_ID)
-      .order('created_at', { ascending: false })
-      .limit(1);
-    if (!error && data?.[0]) {
-      const raw = typeof data[0].details === 'string' ? JSON.parse(data[0].details) : data[0].details;
-      const flags = (raw?.flags || {}) as Partial<AgentAccessFlags>;
-      const merged: AgentAccessFlags = { ...DEFAULT_AGENT_ACCESS, ...flags };
-      _accessCache = { flags: merged, at: Date.now() };
-      return merged;
+
+  // Primary store: Firebase Firestore (agent_access_config/GLOBAL)
+  if (hasActiveFirebaseSession()) {
+    try {
+      const doc = await fsGetDoc<Record<string, unknown>>('agent_access_config/GLOBAL');
+      if (doc) {
+        const merged: AgentAccessFlags = {
+          master: typeof doc.data.master === 'boolean' ? doc.data.master : DEFAULT_AGENT_ACCESS.master,
+          ai_team: typeof doc.data.ai_team === 'boolean' ? doc.data.ai_team : DEFAULT_AGENT_ACCESS.ai_team,
+          chat: typeof doc.data.chat === 'boolean' ? doc.data.chat : DEFAULT_AGENT_ACCESS.chat,
+          voice: typeof doc.data.voice === 'boolean' ? doc.data.voice : DEFAULT_AGENT_ACCESS.voice,
+          telegram: typeof doc.data.telegram === 'boolean' ? doc.data.telegram : DEFAULT_AGENT_ACCESS.telegram,
+          ops_autofix: typeof doc.data.ops_autofix === 'boolean' ? doc.data.ops_autofix : DEFAULT_AGENT_ACCESS.ops_autofix,
+        };
+        _accessCache = { flags: merged, at: Date.now() };
+        return merged;
+      }
+    } catch {
+      // fall through
     }
-  } catch {
-    // fall through to defaults
   }
+
+  if (isSupabaseReady()) {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('activity_log')
+        .select('details')
+        .eq('action', AGENT_ACCESS_TYPE)
+        .eq('entity_type', AGENT_ACCESS_TYPE)
+        .eq('entity_id', AGENT_ACCESS_ID)
+        .order('created_at', { ascending: false })
+        .limit(1);
+      if (!error && data?.[0]) {
+        const raw = typeof data[0].details === 'string' ? JSON.parse(data[0].details) : data[0].details;
+        const flags = (raw?.flags || {}) as Partial<AgentAccessFlags>;
+        const merged: AgentAccessFlags = { ...DEFAULT_AGENT_ACCESS, ...flags };
+        _accessCache = { flags: merged, at: Date.now() };
+        return merged;
+      }
+    } catch {
+      // fall through to defaults
+    }
+  }
+
   _accessCache = { flags: { ...DEFAULT_AGENT_ACCESS }, at: Date.now() };
   return { ...DEFAULT_AGENT_ACCESS };
 }
@@ -352,45 +387,66 @@ export async function setAgentAccess(
   const current = await getAgentAccess(true);
   const flags: AgentAccessFlags = { ...current, ...patch };
 
-  const details = JSON.stringify({
-    flags,
-    updatedBy: actor.id,
-    updatedByName: String(actor.name || ''),
-    updatedAt: new Date().toISOString(),
-  });
+  // Primary store: Firebase Firestore (agent_access_config/GLOBAL)
+  if (hasActiveFirebaseSession()) {
+    const uid = currentFirebaseUid() || actor.id;
+    const payload = {
+      ...flags,
+      updatedBy: String(uid).slice(0, 128),
+      updatedByName: String(actor.name || '').slice(0, 120),
+    };
+    try {
+      const existing = await fsGetDoc('agent_access_config/GLOBAL');
+      if (existing) {
+        await fsUpdateDoc('agent_access_config/GLOBAL', payload, ['updatedAt']);
+      } else {
+        await fsCreateDoc('agent_access_config', 'GLOBAL', payload, ['updatedAt']);
+      }
+      _accessCache = { flags, at: Date.now() };
+      return flags;
+    } catch (e) {
+      console.error('setAgentAccess firestore failed:', e instanceof Error ? e.message : e);
+    }
+  }
 
-  // owner_id has a FK to users(id) — resolve a REAL system user id for the
-  // ledger row (same pattern as saveUserCredentials in supabase-auth.ts).
-  let ownerId = actor.id;
-  try {
-    const { getSystemActorId } = await import('@/lib/otp-pool');
-    const sysId = await getSystemActorId();
-    if (sysId) ownerId = sysId;
-  } catch { /* keep actor.id */ }
-
-  // Replace the single config row (keep exactly one authoritative row)
-  const { data: existing } = await supabaseAdmin
-    .from('activity_log')
-    .select('id')
-    .eq('action', AGENT_ACCESS_TYPE)
-    .eq('entity_type', AGENT_ACCESS_TYPE)
-    .eq('entity_id', AGENT_ACCESS_ID)
-    .order('created_at', { ascending: false })
-    .limit(1);
-
-  if (existing?.[0]?.id) {
-    await supabaseAdmin.from('activity_log').update({ details }).eq('id', existing[0].id);
-  } else {
-    const { error } = await supabaseAdmin.from('activity_log').insert({
-      owner_id: ownerId,
-      pg_id: null,
-      action: AGENT_ACCESS_TYPE,
-      entity_type: AGENT_ACCESS_TYPE,
-      entity_id: AGENT_ACCESS_ID,
-      details,
+  if (isSupabaseReady()) {
+    const details = JSON.stringify({
+      flags,
+      updatedBy: actor.id,
+      updatedByName: String(actor.name || ''),
+      updatedAt: new Date().toISOString(),
     });
-    if (error) {
-      console.error('setAgentAccess insert failed:', error.message);
+
+    let ownerId = actor.id;
+    try {
+      const { getSystemActorId } = await import('@/lib/otp-pool');
+      const sysId = await getSystemActorId();
+      if (sysId) ownerId = sysId;
+    } catch { /* keep actor.id */ }
+
+    const { data: existing } = await supabaseAdmin
+      .from('activity_log')
+      .select('id')
+      .eq('action', AGENT_ACCESS_TYPE)
+      .eq('entity_type', AGENT_ACCESS_TYPE)
+      .eq('entity_id', AGENT_ACCESS_ID)
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (existing?.[0]?.id) {
+      await supabaseAdmin.from('activity_log').update({ details }).eq('id', existing[0].id);
+    } else {
+      const { error } = await supabaseAdmin.from('activity_log').insert({
+        owner_id: ownerId,
+        pg_id: null,
+        action: AGENT_ACCESS_TYPE,
+        entity_type: AGENT_ACCESS_TYPE,
+        entity_id: AGENT_ACCESS_ID,
+        details,
+      });
+      if (error) {
+        console.error('setAgentAccess insert failed:', error.message);
+      }
     }
   }
 

@@ -36,7 +36,7 @@ import type { ComplaintCategory, ComplaintPriority } from '@/lib/types';
 // FAQ Data
 // ---------------------------------------------------------------------------
 const FAQ_DATA = [
-  { q: 'How do I pay my rent?', a: 'Go to My Stay → Rent Payment section and click "Pay Now". We support UPI, cards, and net banking. Rent is due by the 5th of every month.' },
+  { q: 'How do I pay my rent?', a: 'StayEg is 100% free — pay rent directly to your PG via UPI/cash/bank transfer, then record your receipt under My Stay → Pay Rent so your payment history stays complete. Online in-app checkout & card offers are coming soon.' },
   { q: 'What if I want to change my room?', a: 'Contact your PG manager or raise a request through the Support section. Room changes are subject to availability and may require manager approval.' },
   { q: 'How do I check out?', a: 'Provide 30 days advance notice to your PG manager. Your security deposit will be refunded within 15 working days after check-out, subject to deductions.' },
   { q: 'Is my security deposit refundable?', a: 'Yes, the security deposit is fully refundable upon check-out, minus any deductions for damages or unpaid dues. Refunds are processed within 15 working days.' },
@@ -282,7 +282,9 @@ export default function TenantSupport() {
                           </Badge>
                         )}
                         <span className="text-[10px] text-muted-foreground ml-auto">
-                          {format(parseISO(c.created_at), 'dd MMM')}
+                          {c.created_at && !Number.isNaN(new Date(c.created_at).getTime())
+                            ? format(parseISO(String(c.created_at)), 'dd MMM')
+                            : 'Recent'}
                         </span>
                       </div>
                       {c.resolution && (
@@ -340,8 +342,25 @@ export default function TenantSupport() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-xs font-semibold text-foreground">StayEg Support</p>
-                  <p className="text-[11px] text-muted-foreground">In-app support — we reply within 24 hours</p>
+                  <p className="text-[11px] text-muted-foreground">In-app support &amp; feedback — our team reads every message</p>
                 </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {[
+                  { label: 'Police', num: '100' },
+                  { label: 'Ambulance', num: '108' },
+                  { label: 'Women Help', num: '1091' },
+                  { label: 'Fire', num: '101' },
+                ].map((em) => (
+                  <a
+                    key={em.num}
+                    href={`tel:${em.num}`}
+                    className="rounded-xl border border-red-200/70 bg-white dark:bg-card px-3 py-2 text-center hover:bg-red-50 transition-colors"
+                  >
+                    <p className="text-[10px] text-muted-foreground">{em.label}</p>
+                    <p className="text-sm font-bold text-red-600">{em.num}</p>
+                  </a>
+                ))}
               </div>
               {activePg && (
                 <div className="flex items-center gap-3 p-2.5 rounded-xl bg-red-50/50">

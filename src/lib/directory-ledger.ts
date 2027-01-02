@@ -20,7 +20,7 @@
  * Server-only. Import from API routes exclusively.
  */
 
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
 
 export type LedgerEntityType =
   | 'PG_DIRECTORY_REVIEW'
@@ -37,6 +37,7 @@ let cachedActorId: string | null = null;
 /** Resolve a valid owner_id (NOT NULL FK) for ledger rows. */
 export async function getLedgerActorId(): Promise<string> {
   if (cachedActorId) return cachedActorId;
+  if (!isSupabaseReady()) return '00000000-0000-0000-0000-000000000000';
   const { data } = await supabase
     .from('users')
     .select('id')
@@ -69,6 +70,7 @@ export async function ledgerInsert(
   entityId: string,
   details: Record<string, unknown>
 ): Promise<{ id: string } | null> {
+  if (!isSupabaseReady()) return null;
   const actorId = await getLedgerActorId();
   const { data, error } = await supabase
     .from('activity_log')
@@ -94,6 +96,7 @@ export async function ledgerFetch(
   entityType: LedgerEntityType,
   opts: { entityId?: string; userId?: string; limit?: number; newestFirst?: boolean } = {}
 ): Promise<LedgerRow[]> {
+  if (!isSupabaseReady()) return [];
   let query = supabase
     .from('activity_log')
     .select('id,entity_type,entity_id,details,created_at')
@@ -106,7 +109,9 @@ export async function ledgerFetch(
     : query.order('created_at', { ascending: false }));
 
   if (error) {
-    console.error(`ledgerFetch(${entityType}) failed:`, error.message);
+    if (!isSupabaseNetworkError(error)) {
+      console.error(`ledgerFetch(${entityType}) failed:`, error.message);
+    }
     return [];
   }
   const rows = (data as { id: string; entity_type: string; entity_id: string; details: unknown; created_at: string }[]) ?? [];
@@ -126,6 +131,7 @@ export async function ledgerFetch(
 
 /** Get one ledger row by its id (parsed details). */
 export async function ledgerGetById(rowId: string): Promise<LedgerRow | null> {
+  if (!isSupabaseReady()) return null;
   const { data, error } = await supabase
     .from('activity_log')
     .select('id,entity_type,entity_id,details,created_at')
@@ -152,6 +158,7 @@ export async function ledgerGetById(rowId: string): Promise<LedgerRow | null> {
 
 /** Update the details JSON of a ledger row (merge). */
 export async function ledgerUpdateDetails(rowId: string, patch: Record<string, unknown>): Promise<boolean> {
+  if (!isSupabaseReady()) return false;
   const { data, error } = await supabase
     .from('activity_log')
     .select('details')
@@ -174,6 +181,7 @@ export async function ledgerUpdateDetails(rowId: string, patch: Record<string, u
 
 /** Delete a ledger row (used for withdrawal of interest). */
 export async function ledgerDelete(rowId: string): Promise<boolean> {
+  if (!isSupabaseReady()) return false;
   const { error } = await supabase.from('activity_log').delete().eq('id', rowId);
   return !error;
 }
@@ -234,7 +242,7 @@ export async function countInterests(directoryIds: string[]): Promise<Record<str
  */
 export async function fetchListingsWithPendingClaims(directoryIds: string[]): Promise<Set<string>> {
   const pending = new Set<string>();
-  if (directoryIds.length === 0) return pending;
+  if (directoryIds.length === 0 || !isSupabaseReady()) return pending;
   const { data, error } = await supabase
     .from('activity_log')
     .select('entity_id,details')

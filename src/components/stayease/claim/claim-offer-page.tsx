@@ -6,7 +6,7 @@
  * (owner_activation_leads + audit ledger). No fake contact details anywhere.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion, AnimatePresence, useInView } from 'framer-motion';
 import {
   ArrowLeft, ArrowRight, Building2, User, MapPin, Phone, Mail, BedDouble,
@@ -138,8 +138,6 @@ export default function ClaimOfferPage() {
     } catch { /* clipboard unavailable */ }
   };
 
-  const selectedWhyChip = useMemo(() => WHY_OPTIONS.includes(form.whyJoin), [form.whyJoin]);
-
   return (
     <div className="min-h-screen bg-gradient-to-b from-brand-deep/[0.03] via-brand-teal/[0.05] to-background">
       {/* progress bar */}
@@ -208,7 +206,16 @@ export default function ClaimOfferPage() {
                   Apply for the free year <ArrowRight className="size-4 ml-1.5" aria-hidden="true" />
                 </Button>
                 <p className="mt-3 text-xs text-muted-foreground text-center">
-                  Takes about two minutes. Every field you share is stored with your explicit consent.
+                  *Terms &amp; Conditions apply. Every application is verified manually and recorded in our onboarding system.
+                </p>
+                <p className="mt-2 text-xs text-center">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentView('OWNER_CLAIM')}
+                    className="text-brand-teal font-semibold hover:underline"
+                  >
+                    Already listed in our 2,400+ directory? Claim your existing PG →
+                  </button>
                 </p>
               </FadeIn>
             </motion.div>
@@ -289,7 +296,7 @@ export default function ClaimOfferPage() {
                         type="button"
                         onClick={() => set('whyJoin', opt)}
                         className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                          selectedWhyChip
+                          form.whyJoin === opt
                             ? 'bg-brand-teal text-white border-brand-teal shadow-sm'
                             : 'bg-background text-muted-foreground border-border hover:border-brand-teal/40 hover:text-foreground'
                         }`}

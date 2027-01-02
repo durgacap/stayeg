@@ -118,9 +118,9 @@ const illustrationFeatures: Record<number, React.ReactNode> = {
   3: (
     <div className="space-y-2 mt-4">
       {[
-        { label: 'UPI Payment', sub: 'Instant & secure' },
-        { label: 'Card Payment', sub: 'Visa, Mastercard, Rupay' },
-        { label: 'Net Banking', sub: 'All major banks' },
+        { label: '₹0 Booking Fee', sub: 'Reserve your bed free online' },
+        { label: 'Zero Brokerage', sub: 'Connect directly with PGs' },
+        { label: 'Direct-to-PG Receipts', sub: 'Track rent history in My Stay' },
       ].map((item) => (
         <div
           key={item.label}

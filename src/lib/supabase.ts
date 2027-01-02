@@ -13,22 +13,64 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
  * vars appear again, so a restored `.env` heals the running app with NO restart.
  */
 
+const PLACEHOLDER_HOST_RE = /(?:^|\.)(?:your-project|your-supabase|example|placeholder)\.supabase\.co$/i;
+
+export function isPlaceholderSupabaseUrl(url: string): boolean {
+  if (!url) return true;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return true;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      PLACEHOLDER_HOST_RE.test(host) ||
+      host === 'your-project' ||
+      host === 'supabase.com' ||
+      host === 'www.supabase.com'
+    );
+  } catch {
+    return true;
+  }
+}
+
+export function isSupabaseNetworkError(error: unknown): boolean {
+  const message =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : String((error as { message?: unknown } | null)?.message || error || '');
+  return /fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|UND_ERR_|AbortError|network|Supabase env missing|missing Supabase credentials/i.test(
+    message
+  );
+}
+
 function envConfig() {
   return {
-    url: process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
-    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    url: (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim(),
+    anonKey: (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim(),
+    serviceKey: (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim(),
   };
 }
 
-/** True when Supabase env vars are currently present. */
+/** True when real (non-placeholder) Supabase env vars are currently present. */
 export function isSupabaseReady(): boolean {
   const { url, anonKey } = envConfig();
-  return !!(url && anonKey);
+  return !!(url && anonKey && !isPlaceholderSupabaseUrl(url));
+}
+
+function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  return fetch(input, { ...init, signal: init?.signal ?? ctrl.signal }).finally(() =>
+    clearTimeout(timer)
+  );
 }
 
 function buildClient(url: string, key: string, opts: { persistSession: boolean }): SupabaseClient {
   return createClient(url, key, {
+    global: {
+      fetch: fetchWithTimeout,
+    },
     auth: {
       autoRefreshToken: opts.persistSession,
       persistSession: opts.persistSession,
@@ -46,7 +88,7 @@ let cachedPrimaryId = '';
 
 function getPrimary(): SupabaseClient | null {
   const { url, anonKey, serviceKey } = envConfig();
-  if (!url || !anonKey) {
+  if (!url || !anonKey || isPlaceholderSupabaseUrl(url)) {
     cachedPrimary = null;
     cachedPrimaryId = '';
     return null;
@@ -66,7 +108,7 @@ let cachedAdminId = '';
 
 function getAdmin(): SupabaseClient | null {
   const { url, serviceKey } = envConfig();
-  if (!url || !serviceKey) {
+  if (!url || !serviceKey || isPlaceholderSupabaseUrl(url)) {
     cachedAdmin = null;
     cachedAdminId = '';
     return null;
@@ -85,7 +127,7 @@ function lazyClient(getter: () => SupabaseClient | null, label: string): Supabas
       if (!client) {
         throw new Error(
           `${label}: Supabase env missing (NEXT_PUBLIC_SUPABASE_URL / ANON_KEY / SERVICE_ROLE_KEY). ` +
-          'It will auto-heal once .env is restored — no restart needed.'
+          'It will auto-heal once real credentials are configured — no restart needed.'
         );
       }
       const value = (client as unknown as Record<string | symbol, unknown>)[prop];

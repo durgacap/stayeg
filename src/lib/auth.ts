@@ -2,13 +2,16 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 
-const JWT_SECRET = process.env.JWT_SECRET || '';
-if (!JWT_SECRET) {
-  throw new Error(
-    '[CRITICAL] JWT_SECRET environment variable is not set. ' +
-    'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64url\'))" ' +
-    'and add it to your .env file.'
-  );
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET || '';
+  if (!secret) {
+    throw new Error(
+      '[CRITICAL] JWT_SECRET environment variable is not set. ' +
+      'Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'base64url\'))" ' +
+      'and add it to your .env file.'
+    );
+  }
+  return secret;
 }
 const JWT_EXPIRES_IN = '7d';
 const BCRYPT_ROUNDS = 12;
@@ -39,7 +42,7 @@ export interface JWTPayload {
 
 /** Sign a JWT containing userId, role, and email. */
 export function signJWT(payload: JWTPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+  return jwt.sign(payload, getJwtSecret(), { expiresIn: JWT_EXPIRES_IN });
 }
 
 /**
@@ -48,7 +51,9 @@ export function signJWT(payload: JWTPayload): string {
  */
 export function verifyJWT(token: string): JWTPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as JWTPayload;
+    const secret = process.env.JWT_SECRET;
+    if (!secret) return null;
+    return jwt.verify(token, secret) as JWTPayload;
   } catch {
     return null;
   }

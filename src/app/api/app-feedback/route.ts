@@ -33,18 +33,21 @@ export async function POST(request: NextRequest) {
 
     // Optional session
     let userId: string | null = null;
+    let userRole = 'GUEST';
     let userName = (body.name || '').trim().slice(0, 80);
     let userEmail = (body.email || '').trim().slice(0, 120).toLowerCase();
     const auth = await requireSession(request).catch(() => ({ user: null }) as never);
-    const user = (auth as { user?: { id?: string; name?: string; email?: string } | null }).user || null;
+    const user = (auth as { user?: { id?: string; name?: string; email?: string; role?: string } | null }).user || null;
     if (user?.id) {
       userId = user.id;
+      if (user.role) userRole = String(user.role).toUpperCase();
       if (!userName) userName = user.name || '';
       if (!userEmail) userEmail = user.email || '';
     }
 
     const inserted = await ledgerInsert('APP_FEEDBACK', userId || 'GUEST', {
       userId,
+      userRole,
       userName: userName || 'Anonymous',
       userEmail,
       category,
@@ -63,7 +66,7 @@ export async function POST(request: NextRequest) {
       await supabaseAdmin.from('app_feature_feedbacks').insert({
         id: safeId('fb', inserted.id),
         user_name: userName || 'Anonymous',
-        user_role: 'TENANT',
+        user_role: userRole,
         feature_category: category,
         rating: rating || 5,
         feedback_text: message,

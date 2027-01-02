@@ -1,12 +1,16 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { supabase } from '@/lib/supabase';
+import { requireAdminSecret } from '@/lib/api-auth';
 
 const REQUIRED_TABLES = [
   'users', 'pgs', 'rooms', 'beds', 'bookings',
   'payments', 'complaints', 'vendors', 'workers',
 ];
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = await requireAdminSecret(request);
+  if (authError) return authError;
+
   try {
     const existing: string[] = [];
     const missing: string[] = [];

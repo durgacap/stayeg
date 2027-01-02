@@ -11,6 +11,7 @@
  * (Telegram bridge / scheduler on this machine).
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { prisma } from '@/lib/ai-team/store';
@@ -80,7 +81,7 @@ function serializeAutomation(a: AutomationRow) {
   };
 }
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   const authz = await authorize(request);
   if (!authz.ok) return NextResponse.json({ error: authz.message }, { status: authz.status });
 
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   const authz = await authorize(request);
   if (!authz.ok) return NextResponse.json({ error: authz.message }, { status: authz.status });
 
@@ -173,7 +174,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ success: true, designed: false, automation: serializeAutomation({ ...created, runs: [] }) });
 }
 
-export async function PATCH(request: NextRequest) {
+async function _PATCHHandler(request: NextRequest) {
   const authz = await authorize(request);
   if (!authz.ok) return NextResponse.json({ error: authz.message }, { status: authz.status });
 
@@ -238,7 +239,7 @@ export async function PATCH(request: NextRequest) {
   return NextResponse.json({ error: 'Unknown action (use pause, resume, run or schedule)' }, { status: 400 });
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETEHandler(request: NextRequest) {
   const authz = await authorize(request);
   if (!authz.ok) return NextResponse.json({ error: authz.message }, { status: authz.status });
 
@@ -250,4 +251,21 @@ export async function DELETE(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Automation not found' }, { status: 404 });
   }
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
+}
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
+}
+
+export async function PATCH(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _PATCHHandler(request));
+}
+
+export async function DELETE(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _DELETEHandler(request));
 }

@@ -13,14 +13,15 @@
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { isPlaceholderSupabaseUrl } from '@/lib/supabase';
 
 let cached: SupabaseClient | null = null;
 let cachedId = '';
 
 function getAdmin(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  if (!url || !key) {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !key || isPlaceholderSupabaseUrl(url)) {
     cached = null;
     cachedId = '';
     return null;

@@ -17,6 +17,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/fetch-with-auth';
 
 const stagger = {
   animate: { transition: { staggerChildren: 0.06 } },
@@ -48,13 +49,11 @@ export default function VendorHomeScreen() {
   const { data: vendors, isLoading } = useQuery({
     queryKey: ['vendors', currentUser?.id],
     queryFn: async () => {
-      const res = await fetch('/api/vendors?city=Bangalore');
-      if (!res.ok) throw new Error('Failed to fetch vendors');
+      const res = await authFetch('/api/vendors?city=Bangalore');
+      if (!res.ok) return null;
       const json = await res.json();
-      if (json.success && json.data && Array.isArray(json.data) && json.data.length > 0) {
-        return json.data;
-      }
-      return null;
+      const list = Array.isArray(json) ? json : (Array.isArray(json?.data) ? json.data : []);
+      return list.length > 0 ? list : null;
     },
   });
 

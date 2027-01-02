@@ -1,6 +1,16 @@
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
+import { getDemoPGs } from '@/lib/demo-data';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession, requireSessionWithRole } from '@/lib/api-auth';
+
+function sortDemoPGs<T extends { price?: number; rating?: number; created_at?: string }>(rows: T[], sortBy: string): T[] {
+  const copy = [...rows];
+  if (sortBy === 'price_asc') copy.sort((a, b) => (a.price ?? 0) - (b.price ?? 0));
+  else if (sortBy === 'price_desc') copy.sort((a, b) => (b.price ?? 0) - (a.price ?? 0));
+  else if (sortBy === 'newest') copy.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  else copy.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+  return copy;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,18 +26,6 @@ export async function GET(request: NextRequest) {
       if ('error' in auth) return auth.error;
     }
 
-    // Public tenant listings use INNER joins so that only PGs having at least
-    // one AVAILABLE bed are returned (auto-hide when all beds are full);
-    // the owner view keeps LEFT joins so draft/empty PGs stay visible.
-    const isPublicListing = !searchParams.get('ownerId') && !isAdminScope;
-    let query = supabase
-      .from('pgs')
-      .select(
-        isPublicListing
-          ? '*, owner:users(id,name,phone,avatar), rooms!inner(*, beds!inner(*))'
-          : '*, owner:users(id,name,phone,avatar), rooms(*, beds(*))'
-      );
-
     const ownerId = searchParams.get('ownerId') || '';
     const gender = searchParams.get('gender') || '';
     const queryStr = searchParams.get('query') || '';
@@ -36,6 +34,28 @@ export async function GET(request: NextRequest) {
     const sortBy = searchParams.get('sortBy') || (isAdminScope ? 'newest' : 'rating');
     const city = searchParams.get('city') || 'Bangalore';
     const amenities = searchParams.get('amenities')?.split(',').filter(Boolean) || [];
+
+    if (!isSupabaseReady()) {
+      const demo = sortDemoPGs(
+        getDemoPGs({ ownerId: ownerId || undefined, gender, query: queryStr, minPrice, maxPrice, city, amenities }),
+        sortBy
+      );
+      return NextResponse.json(isAdminScope ? [] : demo, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+
+    // Public tenant listings use INNER joins so that only PGs having at least
+    // one AVAILABLE bed are returned (auto-hide when all beds are full);
+    // the owner view keeps LEFT joins so draft/empty PGs stay visible.
+    const isPublicListing = !ownerId && !isAdminScope;
+    let query = supabase
+      .from('pgs')
+      .select(
+        isPublicListing
+          ? '*, owner:users(id,name,phone,avatar), rooms!inner(*, beds!inner(*))'
+          : '*, owner:users(id,name,phone,avatar), rooms(*, beds(*))'
+      );
 
     // Owner view: show all their PGs regardless of status.
     // Security: requires a session; non-ADMIN users may only list their OWN PGs
@@ -93,6 +113,15 @@ export async function GET(request: NextRequest) {
 
     const { data: pgs, error } = await query;
     if (error) {
+      if (isSupabaseNetworkError(error)) {
+        const demo = sortDemoPGs(
+          getDemoPGs({ ownerId: ownerId || undefined, gender, query: queryStr, minPrice, maxPrice, city, amenities }),
+          sortBy
+        );
+        return NextResponse.json(isAdminScope ? [] : demo, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
       console.error('Error fetching PGs:', error.message);
       return NextResponse.json({ error: 'Failed to fetch PGs' }, { status: 500 });
     }
@@ -111,12 +140,18 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json(formatted, {
-      // Admin scope must NEVER be cached — the moderation table would show
-      // stale statuses after approve/reject (public CDN cache is fine for
-      // the tenant listing feed only).
-      headers: { 'Cache-Control': isAdminScope ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=300' },
+      // Admin and owner-private scopes must NEVER be cached — toggling publish
+      // or editing rooms/photos would otherwise show stale data for 60–300s.
+      headers: {
+        'Cache-Control': isAdminScope || ownerId
+          ? 'no-store'
+          : 'public, s-maxage=60, stale-while-revalidate=300',
+      },
     });
   } catch (error) {
+    if (isSupabaseNetworkError(error)) {
+      return NextResponse.json(getDemoPGs(), { headers: { 'Cache-Control': 'no-store' } });
+    }
     console.error('Error fetching PGs:', error);
     return NextResponse.json({ error: 'Failed to fetch PGs' }, { status: 500 });
   }
@@ -124,6 +159,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    if (!isSupabaseReady()) {
+      return NextResponse.json({ error: 'Database not configured. Add real Supabase credentials to enable changes.' }, { status: 503 });
+    }
     // Auth guard: only OWNER and ADMIN can create PGs
     const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
@@ -151,8 +189,8 @@ export async function POST(request: NextRequest) {
         gender: gender || 'UNISEX',
         price: price || 0,
         security_deposit: securityDeposit || 0,
-        amenities: amenities ? amenities.join(',') : '',
-        images: images ? images.join(',') : '',
+        amenities: Array.isArray(amenities) ? amenities.filter(Boolean).join(',') : typeof amenities === 'string' ? amenities : '',
+        images: Array.isArray(images) ? images.filter(Boolean).join(',') : typeof images === 'string' ? images : '',
         status: 'PENDING',
         is_published: false,
       })
@@ -169,6 +207,9 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    if (!isSupabaseReady()) {
+      return NextResponse.json({ error: 'Database not configured. Add real Supabase credentials to enable changes.' }, { status: 503 });
+    }
     // Auth guard: only OWNER and ADMIN can update PGs
     const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;
@@ -209,11 +250,15 @@ export async function PUT(request: NextRequest) {
     // the API still guards that the PG has a bookable bed before publishing.
     if (data.isPublished !== undefined) {
       if (data.isPublished === true) {
-        const { data: bookable } = await supabase
-          .from('beds')
-          .select('id')
-          .in('status', ['AVAILABLE', 'RESERVED'])
-          .in('room_id', (await supabase.from('rooms').select('id').eq('pg_id', id)).data?.map((r: { id: string }) => r.id) || []);
+        const { data: pgRooms } = await supabase.from('rooms').select('id').eq('pg_id', id);
+        const pgRoomIds = (pgRooms || []).map((r: { id: string }) => r.id);
+        const { data: bookable } = pgRoomIds.length > 0
+          ? await supabase
+              .from('beds')
+              .select('id')
+              .eq('status', 'AVAILABLE')
+              .in('room_id', pgRoomIds)
+          : { data: [] };
         if (!bookable || bookable.length === 0) {
           return NextResponse.json(
             { error: 'Add at least one available bed before publishing. Beds get added under Rooms & Beds.' },
@@ -246,6 +291,9 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    if (!isSupabaseReady()) {
+      return NextResponse.json({ error: 'Database not configured. Add real Supabase credentials to enable changes.' }, { status: 503 });
+    }
     // Auth guard: only OWNER and ADMIN can delete PGs
     const authResult = await requireSessionWithRole(request, ['OWNER', 'ADMIN']);
     if ('error' in authResult) return authResult.error;

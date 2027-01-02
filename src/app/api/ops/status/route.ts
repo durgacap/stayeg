@@ -7,11 +7,12 @@
  * Auth: admin JWT session ONLY (requireAdminAuth).
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminAuth } from '@/lib/admin-access';
 import { opsSnapshot } from '@/lib/ops/engine';
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   const auth = await requireAdminAuth(request);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.message }, { status: auth.status });
@@ -24,4 +25,9 @@ export async function GET(request: NextRequest) {
     console.error('GET /api/ops/status error:', error);
     return NextResponse.json({ error: 'Failed to load ops status' }, { status: 500 });
   }
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
 }

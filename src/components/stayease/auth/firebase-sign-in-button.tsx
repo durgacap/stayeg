@@ -1,74 +1,36 @@
 'use client';
 
 /**
- * FirebaseSignInButton — Google sign-in through Firebase Authentication,
- * 100% free (Spark plan). Completes the third-party auth setup the founder
- * configured in the Supabase dashboard: Firebase mints the ID token, our
- * server (/api/auth/firebase) auto-verifies it against Google's public keys
- * and issues the normal StayEg session (identical shape to every other login).
- *
- * Graceful by design:
- *   - Firebase env config missing → renders nothing (feature off).
- *   - SDK blocked / fails         → small inline note, page keeps working.
- *   - Any API error               → toast, user can still use other logins.
- *
- * The Firebase JS SDK is dynamic-imported ONLY when configured, so the bundle
- * stays untouched for deployments that use the plain GIS button instead.
+ * FirebaseSignInButton — Google sign-in via Firebase Authentication
+ * (`signInWithPopup`). Powered by the provisioned `firebase-applet-config.json`.
  */
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useAppStore } from '@/store/use-app-store';
-
-/* Build-time constants — derived state, never set inside an effect. */
-const FB_API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
-const FB_AUTH_DOMAIN = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN;
-const FB_PROJECT_ID = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
-const FB_APP_ID = process.env.NEXT_PUBLIC_FIREBASE_APP_ID;
-const FB_CONFIGURED = Boolean(FB_API_KEY && FB_AUTH_DOMAIN && FB_PROJECT_ID && FB_APP_ID);
+import { useFirebaseAuth } from '@/components/layout/firebase-provider';
 
 interface FirebaseSignInButtonProps {
-  /** Called after a successful sign-in (session already stored). */
   onSuccess?: (user: { name?: string; email?: string }) => void;
-  /** Called with a friendly error message when sign-in fails. */
   onError?: (message: string) => void;
 }
 
 export function FirebaseSignInButton({ onSuccess, onError }: FirebaseSignInButtonProps) {
   const login = useAppStore((s) => s.login);
   const showToast = useAppStore((s) => s.showToast);
+  const { configured, signInWithGoogle } = useFirebaseAuth();
 
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
 
-  /* Latest parent callbacks via ref — keeps effects stable. */
   const callbacksRef = useRef({ onSuccess, onError });
   useEffect(() => {
     callbacksRef.current = { onSuccess, onError };
   });
 
   const handleClick = useCallback(async () => {
-    if (!FB_CONFIGURED || busy) return;
+    if (!configured || busy) return;
     setBusy(true);
     try {
-      /* Dynamic import — Firebase code loads only when the feature is on. */
-      const { initializeApp, getApps } = await import('firebase/app');
-      const { GoogleAuthProvider, getAuth, signInWithPopup } = await import('firebase/auth');
-
-      const app = getApps().length
-        ? getApps()[0]
-        : initializeApp({
-            apiKey: FB_API_KEY as string,
-            authDomain: FB_AUTH_DOMAIN as string,
-            projectId: FB_PROJECT_ID as string,
-            appId: FB_APP_ID as string,
-          });
-      const auth = getAuth(app);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-
-      const result = await signInWithPopup(auth, provider);
-      const idToken = await result.user.getIdToken();
+      const { idToken } = await signInWithGoogle();
 
       const res = await fetch('/api/auth/firebase', {
         method: 'POST',
@@ -87,31 +49,23 @@ export function FirebaseSignInButton({ onSuccess, onError }: FirebaseSignInButto
       showToast(msg);
       callbacksRef.current.onError?.(msg);
     } catch (e) {
-      // Popup closed by the user is not an error worth alarming anyone about.
       const code = (e as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setBusy(false);
         return;
       }
-      setFailed(true);
-      const msg = 'Google sign-in via Firebase is unavailable right now — use email or phone instead.';
+      const msg =
+        code === 'auth/popup-blocked'
+          ? 'Please allow popups for Google sign-in, then try again.'
+          : 'Google sign-in is unavailable right now — please use email instead.';
       showToast(msg);
       callbacksRef.current.onError?.(msg);
     }
     setBusy(false);
-  }, [busy, login, showToast]);
+  }, [busy, configured, login, showToast, signInWithGoogle]);
 
-  if (!FB_CONFIGURED) {
-    /* Feature gracefully off — nothing renders, other logins keep working. */
+  if (!configured) {
     return null;
-  }
-
-  if (failed) {
-    return (
-      <p className="text-center text-[11px] text-muted-foreground">
-        Google sign-in is unavailable right now — use email or phone instead.
-      </p>
-    );
   }
 
   return (
@@ -120,7 +74,7 @@ export function FirebaseSignInButton({ onSuccess, onError }: FirebaseSignInButto
       variant="outline"
       onClick={() => void handleClick()}
       disabled={busy}
-      className="w-full max-w-[320px] rounded-full h-11 gap-3"
+      className="w-full rounded-full h-11 gap-3"
       aria-label="Continue with Google through Firebase"
     >
       {busy ? (

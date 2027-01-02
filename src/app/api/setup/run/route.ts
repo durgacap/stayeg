@@ -32,11 +32,19 @@ interface SetupResponse {
 }
 
 // ─── Constants ───────────────────────────────────────────────────────
-const SUPABASE_PROJECT_REF = process.env.NEXT_PUBLIC_SUPABASE_URL
-  ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split('.')[0]
-  : '';
+const SUPABASE_PROJECT_REF = (() => {
+  const raw = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.hostname.endsWith('.supabase.co') ? parsed.hostname.split('.')[0] : '';
+  } catch {
+    return '';
+  }
+})();
 
-const DB_HOST = `db.${SUPABASE_PROJECT_REF}.supabase.co`;
+const DB_HOST = SUPABASE_PROJECT_REF ? `db.${SUPABASE_PROJECT_REF}.supabase.co` : '';
 const DB_PORT = 5432;
 const DB_NAME = 'postgres';
 const DB_USER = 'postgres';

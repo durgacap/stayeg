@@ -16,6 +16,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/lib/toast';
+import { authFetch } from '@/lib/api-client';
 import { BADGE } from '@/lib/constants';
 
 /* ------------------------------------------------------------------ */
@@ -133,6 +134,15 @@ export default function ComingSoonSection() {
       return;
     }
     setNotifiedFeatures((prev) => new Set(prev).add(featureTitle));
+    authFetch('/api/app-feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        category: 'FEATURE_REQUEST',
+        message: `Notify me when "${featureTitle}" launches.`,
+        wantsUpdates: true,
+      }),
+    }).catch(() => null);
     toast.success(`You'll be notified when ${featureTitle} is live!`);
   };
 

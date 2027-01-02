@@ -22,9 +22,10 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
 import { enrichListingLite } from '@/lib/pg-enrichment';
 import { fetchListingsWithPendingClaims } from '@/lib/directory-ledger';
+import { getDemoPGs } from '@/lib/demo-data';
 
 interface DirectoryRow {
   id: string;
@@ -196,19 +197,120 @@ async function getFacets() {
   return facetCache;
 }
 
+function buildFallbackDirectory(opts: {
+  q: string;
+  area: string;
+  category: string;
+  minRating: number;
+  gender: string;
+  verifiedOnly: boolean;
+  sortBy: string;
+  page: number;
+  limit: number;
+  wantFacets: boolean;
+}) {
+  const allDemo = getDemoPGs({
+    query: opts.q,
+    gender: opts.gender === 'MALE' || opts.gender === 'FEMALE' ? opts.gender : '',
+  }).map((pg: Record<string, unknown>) => {
+    const address = String(pg.address || '');
+    const name = String(pg.name || 'Unnamed PG');
+    const areaGuess = name.includes(' - ') ? name.split(' - ').pop()!.trim() : address.split(',').pop()?.trim() || 'Bangalore';
+    const images = Array.isArray(pg.images) ? (pg.images as string[]) : [];
+    const rooms = Array.isArray(pg.rooms) ? (pg.rooms as { beds?: { status: string }[] }[]) : [];
+    const availableBeds = rooms.flatMap((r) => r.beds || []).filter((b) => b.status === 'AVAILABLE').length;
+    const price = Number(pg.price || 0);
+    const lite = enrichListingLite({
+      id: String(pg.id),
+      pg_name: name,
+      area: areaGuess,
+      address,
+      category: 'PG / Co-living',
+      phone: '',
+      rating_numeric: Number(pg.rating || 0),
+      reviews_numeric: Number(pg.total_reviews || 0),
+    });
+    const genderPolicy =
+      pg.gender === 'MALE' ? ('MALE' as const) : pg.gender === 'FEMALE' ? ('FEMALE' as const) : ('UNISEX' as const);
+    return {
+      id: String(pg.id),
+      name,
+      area: areaGuess,
+      address,
+      category: 'PG / Co-living',
+      phone: '',
+      rating: Number(pg.rating || 0),
+      reviews: Number(pg.total_reviews || 0),
+      mapsLink: null,
+      directoryStatus: pg.is_verified ? 'VERIFIED' : 'UNVERIFIED',
+      isVerified: pg.is_verified === true,
+      verificationRequested: false,
+      coverImage: images[0] || lite.coverImage,
+      priceFrom: price || lite.priceFrom,
+      priceFrom2026: price || lite.priceFrom2026,
+      priceFrom2027: price || lite.priceFrom2027,
+      escalationPct2026: lite.escalationPct2026,
+      genderPolicy,
+      genderLabel: genderPolicy === 'FEMALE' ? 'Ladies / Women only' : genderPolicy === 'MALE' ? 'Gents / Men only' : 'Co-living (All)',
+      availableBeds: availableBeds || lite.availableBeds,
+      popularity: lite.popularity,
+      categoryLabel: 'PG / Co-living',
+      areaTier: lite.areaTier,
+      source: 'OWNER' as const,
+    } satisfies DirectoryListing;
+  });
+
+  let filtered = allDemo;
+  if (opts.area) filtered = filtered.filter((l) => l.area.toLowerCase() === opts.area.toLowerCase());
+  if (opts.category) filtered = filtered.filter((l) => l.category.toLowerCase() === opts.category.toLowerCase());
+  if (!Number.isNaN(opts.minRating) && opts.minRating > 0) filtered = filtered.filter((l) => l.rating >= opts.minRating);
+  if (opts.verifiedOnly) filtered = filtered.filter((l) => l.isVerified);
+
+  if (opts.sortBy === 'reviews') filtered.sort((a, b) => b.reviews - a.reviews);
+  else if (opts.sortBy === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name));
+  else if (opts.sortBy === 'area') filtered.sort((a, b) => a.area.localeCompare(b.area) || b.rating - a.rating);
+  else filtered.sort((a, b) => b.rating - a.rating || b.reviews - a.reviews);
+
+  const total = filtered.length;
+  const from = (opts.page - 1) * opts.limit;
+  const payload: Record<string, unknown> = {
+    listings: filtered.slice(from, from + opts.limit),
+    total,
+    page: opts.page,
+    pages: Math.max(1, Math.ceil(total / opts.limit)),
+    limit: opts.limit,
+  };
+  if (opts.wantFacets) {
+    payload.facets = {
+      areas: Array.from(new Set(allDemo.map((l) => l.area))).sort(),
+      categories: ['PG / Co-living'],
+      total: allDemo.length,
+      at: Date.now(),
+    };
+  }
+  return payload;
+}
+
 export async function GET(request: NextRequest) {
+  const sp = new URL(request.url).searchParams;
+  const q = (sp.get('q') || '').trim().slice(0, 80);
+  const area = (sp.get('area') || '').trim();
+  const category = (sp.get('category') || '').trim();
+  const minRating = parseFloat(sp.get('minRating') || '');
+  const gender = (sp.get('gender') || '').trim().toUpperCase();
+  const verifiedOnly = sp.get('verifiedOnly') === 'true';
+  const sortBy = sp.get('sortBy') || 'rating';
+  const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
+  const limit = Math.min(48, Math.max(1, parseInt(sp.get('limit') || '12', 10) || 12));
+  const wantFacets = sp.get('facets') === 'true';
+
+  if (!isSupabaseReady()) {
+    return NextResponse.json(
+      buildFallbackDirectory({ q, area, category, minRating, gender, verifiedOnly, sortBy, page, limit, wantFacets })
+    );
+  }
+
   try {
-    const sp = new URL(request.url).searchParams;
-    const q = (sp.get('q') || '').trim().slice(0, 80);
-    const area = (sp.get('area') || '').trim();
-    const category = (sp.get('category') || '').trim();
-    const minRating = parseFloat(sp.get('minRating') || '');
-    const gender = (sp.get('gender') || '').trim().toUpperCase();
-    const verifiedOnly = sp.get('verifiedOnly') === 'true';
-    const sortBy = sp.get('sortBy') || 'rating';
-    const page = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
-    const limit = Math.min(48, Math.max(1, parseInt(sp.get('limit') || '12', 10) || 12));
-    const wantFacets = sp.get('facets') === 'true';
 
     let query = supabase
       .from('pg_directory_imports')
@@ -267,7 +369,14 @@ export async function GET(request: NextRequest) {
     query = query.range(from, to);
 
     const { data, error, count } = await query;
-    if (error) throw new Error(`Directory query failed: ${error.message}`);
+    if (error) {
+      if (isSupabaseNetworkError(error)) {
+        return NextResponse.json(
+          buildFallbackDirectory({ q, area, category, minRating, gender, verifiedOnly, sortBy, page, limit, wantFacets })
+        );
+      }
+      throw new Error(`Directory query failed: ${error.message}`);
+    }
 
     const rows = (data as DirectoryRow[]) ?? [];
     const total = count ?? 0;
@@ -356,6 +465,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(payload);
   } catch (error) {
+    if (isSupabaseNetworkError(error)) {
+      return NextResponse.json(
+        buildFallbackDirectory({ q, area, category, minRating, gender, verifiedOnly, sortBy, page, limit, wantFacets })
+      );
+    }
     console.error('GET /api/pg-directory error:', error);
     return NextResponse.json({ error: 'Failed to load PG directory' }, { status: 500 });
   }

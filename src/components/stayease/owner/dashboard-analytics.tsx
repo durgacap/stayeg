@@ -6,18 +6,25 @@ import { motion, type Variants } from 'framer-motion';
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, BedDouble, BellRing,
   BookOpen, Building2, CalendarDays, ChevronRight, Clock, CreditCard, Crown,
-  IndianRupee, MessageSquare, Phone, QrCode, Sparkles, Timer, TrendingUp, UserCog, UserPlus, Users, Wallet,
+  IndianRupee, Loader2, MessageSquare, Phone, QrCode, Send, Sparkles, Star, Timer, TrendingUp, UserCog, UserPlus, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
 import { useAppStore } from '@/store/use-app-store';
 import { authFetch } from '@/lib/api-client';
 import { computeSla } from '@/lib/sla';
 import LockedFeatureCard from '@/components/stayease/locked-feature';
 import { locksForSurface } from '@/lib/feature-locks';
+
+const toWaPhone = (raw: string) => {
+  const digits = raw.replace(/\D/g, '');
+  return digits.length === 10 ? `91${digits}` : digits;
+};
 
 const formatCurrency = (amount: number) =>
   new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
@@ -109,6 +116,11 @@ function AccentBars({ points, className }: { points?: number[]; className?: stri
 export default function OwnerDashboard() {
   const { setCurrentView, currentUser, setAIChatOpen, setSelectedTenantId } = useAppStore();
   const [showBenefits, setShowBenefits] = useState(false);
+  const [fbRating, setFbRating] = useState<number>(5);
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbCategory, setFbCategory] = useState<'GENERAL' | 'FEATURE_REQUEST' | 'UX_DESIGN' | 'BUG'>('GENERAL');
+  const [fbSubmitting, setFbSubmitting] = useState(false);
+  const [fbSubmitted, setFbSubmitted] = useState(false);
 
   const ownerId = currentUser?.id;
 
@@ -222,6 +234,45 @@ export default function OwnerDashboard() {
   /* Occupancy donut — driven by real analytics only. */
   const occupancyRate = Math.min(100, Math.max(0, Math.round(analytics?.occupancyRate || 0)));
   const occupancyRingOffset = OCCUPANCY_RING_CIRCUMFERENCE * (1 - occupancyRate / 100);
+  const availableBeds = Math.max(0, Number(analytics?.availableBeds ?? ((analytics?.totalBeds || 0) - (analytics?.occupiedBeds || 0))));
+  const hasUnpublishedWithBeds = useMemo(() => {
+    if (!Array.isArray(ownerPGs)) return false;
+    return ownerPGs.some((pg: { is_published?: boolean; isPublished?: boolean; rooms?: { beds?: { status: string }[] }[] }) => {
+      const pub = pg.isPublished === true || pg.is_published === true;
+      const open = (pg.rooms || []).reduce((s, r) => s + (r.beds?.filter((b) => b.status === 'AVAILABLE').length || 0), 0);
+      return !pub && open > 0;
+    });
+  }, [ownerPGs]);
+
+  const submitOwnerFeedback = async () => {
+    const msg = fbMessage.trim();
+    if (!msg) {
+      toast.error('Please write a short note about your experience');
+      return;
+    }
+    setFbSubmitting(true);
+    try {
+      const res = await authFetch('/api/app-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: fbCategory,
+          rating: fbRating,
+          message: msg,
+          wantsUpdates: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Failed to send feedback');
+      setFbSubmitted(true);
+      setFbMessage('');
+      toast.success('Thank you! Your feedback reached the StayEg team.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to send feedback');
+    } finally {
+      setFbSubmitting(false);
+    }
+  };
 
   const statCards = useMemo<StatItem[]>(() => {
     if (!analytics) return [];
@@ -395,13 +446,6 @@ export default function OwnerDashboard() {
               </h1>
               <p className="mt-1 text-xs text-white/75 sm:text-sm">Your PG business at a glance.</p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-2.5 py-1 text-[11px] font-medium backdrop-blur-sm">
-                  <span className="relative flex size-1.5" aria-hidden="true">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-lime-300 opacity-75" />
-                    <span className="relative inline-flex size-1.5 rounded-full bg-lime-300" />
-                  </span>
-                  Live · refreshes every 30s
-                </span>
                 <button
                   type="button"
                   onClick={() => setShowBenefits((v) => !v)}
@@ -450,7 +494,7 @@ export default function OwnerDashboard() {
                   </defs>
                 </svg>
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-sm font-bold">{occupancyRate}</span>
+                  <span className="text-sm font-bold">{occupancyRate}%</span>
                 </div>
               </div>
               <div>
@@ -585,6 +629,36 @@ export default function OwnerDashboard() {
                 ))}
               </div>
             )}
+          </Card>
+        </motion.div>
+      )}
+
+      {/* Vacant Beds -> Go Live nudge */}
+      {!noPGs && availableBeds > 0 && hasUnpublishedWithBeds && (
+        <motion.div variants={sectionItem}>
+          <Card className="border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-background to-teal-50/50">
+            <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                  <BedDouble className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">
+                    You have {availableBeds} open bed{availableBeds === 1 ? '' : 's'} hidden from public search
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Add real photos and switch Publish ON in My PGs so Bangalore tenants can find and contact you.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white"
+                onClick={() => setCurrentView('OWNER_PGS')}
+              >
+                Publish Now <ArrowUpRight className="size-4 ml-1" />
+              </Button>
+            </CardContent>
           </Card>
         </motion.div>
       )}
@@ -966,7 +1040,7 @@ export default function OwnerDashboard() {
                       </div>
                       {r.phone && (
                         <a
-                          href={`https://wa.me/${r.phone.replace(/\D/g, '')}?text=${waMsg}`}
+                          href={`https://wa.me/${toWaPhone(r.phone)}?text=${waMsg}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
@@ -1001,15 +1075,104 @@ export default function OwnerDashboard() {
                     <Badge className="border border-gold/30 bg-gold/15 text-gold-dark text-xs">1 Year Free</Badge>
                   </div>
                   <p className="text-sm text-muted-foreground mt-1">
-                    Free access until {new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                    Founding PG Owner plan — core tools are free for your first year.
                   </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">Upgrade anytime for advanced features</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Pro billing unlocks once paid plans launch.</p>
                 </div>
               </div>
               <Button variant="outline" size="sm" className="border-gold/40 text-gold-dark hover:bg-gold/10 shrink-0" disabled>
-                Upgrade Plan
+                Coming Soon
               </Button>
             </div>
+          </CardContent>
+        </Card>
+      </motion.div>
+
+      {/* Owner Feedback & Experience Card — posts to /api/app-feedback with OWNER role */}
+      <motion.div variants={sectionItem}>
+        <Card className="border-brand-teal/20">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-brand-teal/10">
+                <MessageSquare className="size-4 text-brand-teal" aria-hidden="true" />
+              </span>
+              How is StayEg helping your PG?
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Tell us what saves you time or what feature you need next — owner feedback decides our roadmap.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {fbSubmitted ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-emerald-800">Thank you for sharing your feedback!</p>
+                  <p className="text-xs text-emerald-700 mt-0.5">We also sent a confirmation inside your Notifications bell.</p>
+                </div>
+                <Button size="sm" variant="outline" className="shrink-0" onClick={() => setFbSubmitted(false)}>
+                  Send another
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1" role="radiogroup" aria-label="Rate StayEg">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setFbRating(star)}
+                        aria-label={`Rate ${star} out of 5`}
+                        className="p-1 rounded-md hover:bg-muted transition-colors"
+                      >
+                        <Star
+                          className={`size-5 ${star <= fbRating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40'}`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      ['GENERAL', 'Experience'],
+                      ['FEATURE_REQUEST', 'Feature Idea'],
+                      ['UX_DESIGN', 'Ease of Use'],
+                      ['BUG', 'Issue'],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setFbCategory(key)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                          fbCategory === key
+                            ? 'bg-brand-teal text-white border-brand-teal'
+                            : 'bg-background text-muted-foreground border-border hover:border-brand-teal/40'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <Textarea
+                  value={fbMessage}
+                  onChange={(e) => setFbMessage(e.target.value)}
+                  placeholder="Example: Bulk rent receipt sharing on WhatsApp or electricity meter billing would help my PG daily..."
+                  rows={2}
+                  maxLength={1000}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    size="sm"
+                    onClick={submitOwnerFeedback}
+                    disabled={fbSubmitting || !fbMessage.trim()}
+                    className="bg-gradient-to-r from-brand-deep to-brand-teal text-white"
+                  >
+                    {fbSubmitting ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Send className="size-3.5 mr-1.5" />}
+                    Send Owner Feedback
+                  </Button>
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </motion.div>

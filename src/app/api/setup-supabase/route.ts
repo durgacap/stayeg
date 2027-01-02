@@ -3,14 +3,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { requireAdminSecret } from '@/lib/api-auth';
+import { isPlaceholderSupabaseUrl } from '@/lib/supabase';
 
 // Use service_role key for admin operations
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
-const serviceClient = supabaseServiceKey
-  ? createClient(supabaseUrl, supabaseServiceKey)
-  : null;
+const serviceClient =
+  supabaseUrl && supabaseServiceKey && !isPlaceholderSupabaseUrl(supabaseUrl)
+    ? createClient(supabaseUrl, supabaseServiceKey)
+    : null;
 
 const REQUIRED_TABLES = [
   'users',

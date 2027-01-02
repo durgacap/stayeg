@@ -84,30 +84,35 @@ export default function RoomManagement() {
       // Create beds for the room
       const bedCount = Number(data.bedCount) || 2;
       for (let i = 1; i <= bedCount; i++) {
-        await authFetch('/api/beds', {
+        const bedRes = await authFetch('/api/beds', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ roomId: room.id, bedNumber: i, status: 'AVAILABLE' }),
         });
+        if (!bedRes.ok) {
+          const err = await bedRes.json().catch(() => ({}));
+          throw new Error(err.error || `Failed to create bed #${i}`);
+        }
       }
       return room;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-rooms'] });
       queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       toast.success('Room added successfully!');
       setAddRoomOpen(false);
       setRoomForm({ roomCode: '', roomType: 'DOUBLE', floor: '1', hasAC: false, hasAttachedBath: false, bedCount: '2' });
     },
-    onError: (e) => toast.error(e.message || 'Failed to add room'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to add room'),
   });
 
   const addBedsMutation = useMutation({
     mutationFn: async ({ roomId, count, price }: { roomId: string; count: number; price?: number }) => {
-      // Get current beds for this room to determine next bed number
       const roomData = rooms?.find((r: { id: string }) => r.id === roomId);
-      const existingBeds = roomData?.beds || [];
-      const startNumber = existingBeds.length + 1;
+      const existingBeds: { bedNumber?: number; bed_number?: number }[] = roomData?.beds || [];
+      const maxBedNum = existingBeds.reduce((max, b) => Math.max(max, Number(b.bedNumber ?? b.bed_number ?? 0)), 0);
+      const startNumber = maxBedNum + 1;
 
       for (let i = 0; i < count; i++) {
         const res = await authFetch('/api/beds', {
@@ -115,19 +120,21 @@ export default function RoomManagement() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ roomId, bedNumber: startNumber + i, status: 'AVAILABLE', price: price || undefined }),
         });
-        if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'Failed to add bed'); }
+        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Failed to add bed'); }
       }
       return { added: count };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-rooms'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       toast.success('Beds added successfully!');
       setAddBedOpen(false);
       setBedCountForm('1');
       setBedPriceForm('');
       setSelectedRoomForBeds(null);
     },
-    onError: (e) => toast.error(e.message || 'Failed to add beds'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to add beds'),
   });
 
   const toggleBedMutation = useMutation({
@@ -137,21 +144,26 @@ export default function RoomManagement() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: bedId, status: newStatus }),
       });
-      if (!res.ok) { const err = await res.json(); throw new Error(err.error || 'Failed to update bed'); }
+      if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.error || 'Failed to update bed'); }
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['owner-rooms'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
+      queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
+      const label = variables.newStatus.charAt(0) + variables.newStatus.slice(1).toLowerCase();
+      toast.success(`Bed set to ${label}`);
     },
-    onError: (e) => toast.error(e.message || 'Failed to update bed'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to update bed'),
   });
 
   const cycleBedStatus = (bedId: string, currentStatus: string) => {
-    const statuses = ['AVAILABLE', 'OCCUPIED', 'MAINTENANCE'];
-    const nextIndex = (statuses.indexOf(currentStatus) + 1) % statuses.length;
-    const statusLabel = statuses[nextIndex];
-    toggleBedMutation.mutate({ bedId, newStatus: statusLabel });
-    toast.success(`Bed set to ${statusLabel.charAt(0) + statusLabel.slice(1).toLowerCase()}`);
+    if (currentStatus === 'OCCUPIED') {
+      toast.info('Bed is occupied — use Quick Vacate below after tenant checkout.');
+      return;
+    }
+    const nextStatus = currentStatus === 'AVAILABLE' ? 'MAINTENANCE' : 'AVAILABLE';
+    toggleBedMutation.mutate({ bedId, newStatus: nextStatus });
   };
 
   const bedStatusColor = (status: string) => {
@@ -239,7 +251,7 @@ export default function RoomManagement() {
         <Card className="border-dashed"><CardContent className="p-12 text-center"><BedDouble className="size-12 text-muted-foreground mx-auto mb-4" /><h3 className="text-lg font-semibold text-muted-foreground">Select a PG Property</h3><p className="text-sm text-muted-foreground mt-1">Choose a PG from the dropdown above to manage rooms</p></CardContent></Card>
       ) : isLoading ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -358,7 +370,7 @@ export default function RoomManagement() {
                                         variant="outline"
                                         size="sm"
                                         className="text-xs h-7 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
-                                        onClick={(e) => { e.stopPropagation(); toggleBedMutation.mutate({ bedId: bed.id, newStatus: 'AVAILABLE' }); toast.success(`Bed #${bed.bedNumber} set to Available`); }}
+                                        onClick={(e) => { e.stopPropagation(); toggleBedMutation.mutate({ bedId: bed.id, newStatus: 'AVAILABLE' }); }}
                                       >
                                         <CheckCircle2 className="size-3 mr-1" />
                                         #{bed.bedNumber} Vacate
@@ -367,7 +379,7 @@ export default function RoomManagement() {
                                   </div>
                                 </div>
                               )}
-                              <p className="text-xs text-muted-foreground mt-2 text-center">Click a bed to cycle: Available &rarr; Occupied &rarr; Maintenance</p>
+                              <p className="text-xs text-muted-foreground mt-2 text-center">Tap an open/maintenance bed to toggle availability. Occupied beds use Quick Vacate.</p>
                             </motion.div>
                           )}
                         </AnimatePresence>

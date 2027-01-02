@@ -26,6 +26,7 @@
  *           or (HTTP 200, soft failure) { success:false, reply, fallback:true }
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
@@ -684,7 +685,7 @@ async function tasksSnapshotText(): Promise<string> {
 // Handlers
 // ────────────────────────────────────────────────────────────
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const agentId = String(body?.agentId || '');
   const agent = getAgent(agentId);
@@ -1033,4 +1034,9 @@ export async function POST(request: NextRequest) {
     });
   }
   return NextResponse.json({ success: false, reply: FALLBACK_TEXT.en, fallback: true });
+}
+
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
 }

@@ -9,6 +9,7 @@
  */
 
 import { verifyTokenClient } from '@/lib/jwt';
+import { getFreshFirebaseIdToken } from '@/lib/fetch-with-auth';
 
 // IMPORTANT: Use a separate key from Zustand persist!
 // Zustand persist writes to 'stayeg-auth-storage' and overwrites the entire object.
@@ -107,6 +108,14 @@ export async function authFetch(
   // JWT Bearer token
   if (token && !headers.has('authorization')) {
     headers.set('authorization', `Bearer ${token}`);
+  }
+
+  // Forward verified Firebase ID token when available (for Firestore-backed gates/AI routes)
+  if (!headers.has('x-firebase-id-token')) {
+    const fbToken = await getFreshFirebaseIdToken();
+    if (fbToken) {
+      headers.set('X-Firebase-Id-Token', fbToken);
+    }
   }
 
   const response = await fetch(input, { ...init, headers });

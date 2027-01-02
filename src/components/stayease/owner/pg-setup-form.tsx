@@ -21,6 +21,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 import { CITIES } from '@/lib/constants';
 import { AMENITIES_LIST } from '@/lib/constants';
 import type { PGSetup, PGSetupStatus } from '@/lib/types';
@@ -144,7 +145,7 @@ export default function PGSetupPage() {
       return;
     }
     try {
-      const res = await fetch(`/api/pg-setup?userId=${currentUser.id}`);
+      const res = await authFetch(`/api/pg-setup?userId=${currentUser.id}`);
       if (res.ok) {
         const json = await res.json();
         if (json.data) {
@@ -213,7 +214,7 @@ export default function PGSetupPage() {
     setError('');
 
     try {
-      const res = await fetch('/api/pg-setup', {
+      const res = await authFetch('/api/pg-setup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -101,17 +101,21 @@ export default function PricingPage() {
           </p>
 
           {/* Limited Time Banner */}
-          <div className="inline-flex items-center gap-3 bg-gradient-to-r from-brand-deep to-brand-teal text-white px-5 py-3 rounded-2xl shadow-lg shadow-brand-teal/20 mb-2">
+          <button
+            type="button"
+            onClick={() => setCurrentView('CLAIM_OFFER')}
+            className="inline-flex items-center gap-3 bg-gradient-to-r from-brand-deep to-brand-teal text-white px-5 py-3 rounded-2xl shadow-lg shadow-brand-teal/20 mb-2 hover:opacity-95 transition-opacity text-left"
+          >
             <Gift className="size-5 shrink-0" />
             <div className="text-left">
-              <div className="font-bold text-sm">First 1000 PG Owners Get 1 Year FREE!</div>
-              <div className="text-white/80 text-xs">Use code FIRSTFREE at checkout</div>
+              <div className="font-bold text-sm">First 1,000 PG Owners Get 1 Year FREE*</div>
+              <div className="text-white/85 text-xs">Tap to apply now &bull; *Terms &amp; Conditions apply</div>
             </div>
             <Badge variant="secondary" className="bg-white/20 text-white border-0 text-xs shrink-0">
               <Clock className="size-3 mr-1" />
-              Limited Time Offer
+              Apply Now
             </Badge>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -209,9 +213,9 @@ export default function PricingPage() {
                       ? 'bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white shadow-lg shadow-brand-teal/20'
                       : 'bg-foreground hover:bg-foreground/80 text-background'
                   }`}
-                  onClick={() => showToast(`${plan.name} plan selected! Proceeding to checkout...`)}
+                  onClick={() => setCurrentView('CLAIM_OFFER')}
                 >
-                  Get Started
+                  Apply — First Year Free*
                   <ChevronRight className="size-4 ml-1" />
                 </Button>
               </CardFooter>
@@ -412,18 +416,18 @@ export default function PricingPage() {
               <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                 <Button
                   className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white font-semibold px-6"
-                  onClick={() => showToast('Sales team will contact you shortly!')}
+                  onClick={() => setCurrentView('CLAIM_OFFER')}
                 >
                   <Phone className="size-4 mr-2" />
-                  Contact Sales
+                  Apply for 1-Year Free Offer
                 </Button>
                 <Button
                   variant="outline"
                   className="border-muted-foreground/30 text-muted-foreground hover:text-background hover:bg-muted-foreground/20 px-6"
-                  onClick={() => showToast('Our sales team will reach out — request recorded')}
+                  onClick={() => setCurrentView('CONTACT')}
                 >
                   <Mail className="size-4 mr-2" />
-                  the in-app sales request
+                  Contact Us
                 </Button>
               </div>
             </CardContent>

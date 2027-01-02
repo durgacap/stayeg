@@ -11,10 +11,69 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
 import { enrichListing, type DirectoryBase } from '@/lib/pg-enrichment';
 import { fetchDirectoryReviews, countInterests, ledgerFetch, fetchListingsWithPendingClaims } from '@/lib/directory-ledger';
 import { requireSession } from '@/lib/api-auth';
+import { getDemoPGById } from '@/lib/demo-data';
+
+function buildFallbackDetail(id: string): NextResponse {
+  const demo = getDemoPGById(id);
+  if (!demo) return NextResponse.json({ error: 'Listing not found' }, { status: 404 });
+  const area = demo.name.includes(' - ') ? demo.name.split(' - ').pop()!.trim() : demo.city || 'Bangalore';
+  const base: DirectoryBase = {
+    id: demo.id,
+    pg_name: demo.name,
+    area,
+    address: demo.address,
+    category: 'PG / Co-living',
+    phone: null,
+    rating_numeric: demo.rating,
+    reviews_numeric: demo.totalReviews,
+    maps_link: null,
+    directory_status: demo.isVerified ? 'VERIFIED' : 'UNVERIFIED',
+    claim_code: '',
+  };
+  const enrichment = enrichListing(base);
+  if (demo.imagesList.length > 0) {
+    enrichment.coverImage = demo.imagesList[0];
+    enrichment.images = demo.imagesList.map((url, idx) => ({ url, caption: idx === 0 ? 'Property view' : `Photo ${idx + 1}` }));
+  }
+  enrichment.priceFrom = demo.price;
+  enrichment.priceFrom2026 = demo.price;
+  enrichment.priceFrom2027 = demo.price;
+  enrichment.availableBeds = demo.availableBeds;
+  enrichment.totalBeds = demo.totalBeds;
+  return NextResponse.json({
+    listing: {
+      id: demo.id,
+      name: demo.name,
+      area,
+      address: demo.address,
+      category: 'PG / Co-living',
+      phone: '',
+      rating: demo.rating,
+      reviews: demo.totalReviews,
+      mapsLink: null,
+      directoryStatus: demo.isVerified ? 'VERIFIED' : 'UNVERIFIED',
+      isVerified: demo.isVerified,
+      verificationRequested: false,
+      source: 'OWNER' as const,
+      website: null,
+      ratingRaw: null,
+      reviewsRaw: null,
+      importBatch: null,
+      createdAt: new Date().toISOString(),
+      enrichment,
+      description: demo.description,
+    },
+    reviews: [],
+    interestCount: 0,
+    myInterest: null,
+    myReview: null,
+    similar: [],
+  });
+}
 
 interface DirectoryRow {
   id: string;
@@ -267,13 +326,20 @@ export async function GET(
     const { id } = await params;
     if (!id) return NextResponse.json({ error: 'Listing id is required' }, { status: 400 });
 
+    if (!isSupabaseReady()) {
+      return buildFallbackDetail(id);
+    }
+
     const { data, error } = await supabase
       .from('pg_directory_imports')
       .select('id,pg_name,area,address,category,phone,website,rating_raw,rating_numeric,reviews_raw,reviews_numeric,maps_link,directory_status,claim_code,import_batch,created_at')
       .eq('id', id)
       .limit(1);
 
-    if (error) throw new Error(`Directory detail failed: ${error.message}`);
+    if (error) {
+      if (isSupabaseNetworkError(error)) return buildFallbackDetail(id);
+      throw new Error(`Directory detail failed: ${error.message}`);
+    }
     const row = (data as DirectoryRow[] | null)?.[0] ?? null;
 
     // Owner-created PGs (pgs table) joined the Explore feed — when the id is

@@ -11,6 +11,7 @@
  * tasks_update tools inside /api/ai-team/chat.
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { prisma as db } from '@/lib/ai-team/store';
@@ -34,7 +35,7 @@ async function authorize(request: NextRequest): Promise<boolean> {
   return ['ADMIN', 'STAFF'].includes(auth.user.role);
 }
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   if (!(await authorize(request))) return forbidden();
 
   const tasks = await db.aiTeamTask.findMany({ orderBy: [{ createdAt: 'desc' }], take: 200 });
@@ -48,7 +49,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ success: true, tasks });
 }
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   if (!(await authorize(request))) return forbidden();
 
   const body = await request.json().catch(() => null);
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ success: true, task });
 }
 
-export async function PATCH(request: NextRequest) {
+async function _PATCHHandler(request: NextRequest) {
   if (!(await authorize(request))) return forbidden();
 
   const body = await request.json().catch(() => null);
@@ -97,11 +98,28 @@ export async function PATCH(request: NextRequest) {
   return NextResponse.json({ success: true, task });
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETEHandler(request: NextRequest) {
   if (!(await authorize(request))) return forbidden();
 
   const id = new URL(request.url).searchParams.get('id') || '';
   if (!id) return NextResponse.json({ error: 'id query param is required' }, { status: 400 });
   await db.aiTeamTask.delete({ where: { id } }).catch(() => null);
   return NextResponse.json({ success: true });
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
+}
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
+}
+
+export async function PATCH(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _PATCHHandler(request));
+}
+
+export async function DELETE(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _DELETEHandler(request));
 }

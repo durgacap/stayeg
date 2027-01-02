@@ -1,0 +1,761 @@
+{
+  "entities": {
+    "AdminMember": {
+      "title": "Admin Member",
+      "description": "Allowlisted Firebase administrator document for RBAC checks in Firestore rules.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "Staff Member",
+      "description": "Allowlisted company staff member who can access AI Team and Company OS collections.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "STAFF"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "role", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "UserPublicProfile": {
+      "title": "User Public Profile",
+      "description": "Non-PII public profile metadata linked to a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["TENANT", "OWNER", "VENDOR"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "User Private Info",
+      "description": "Strictly isolated PII document for an authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["password", "google.com", "phone", "other"]
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "emailVerified", "provider", "createdAt", "updatedAt"]
+    },
+    "AiTeamTask": {
+      "title": "AI Team Task",
+      "description": "Shared operational task board entry for the StayEg AI agent team.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "assignee": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["TODO", "IN_PROGRESS", "BLOCKED", "DONE"]
+        },
+        "workLog": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "details", "assignee", "priority", "status", "workLog", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AgentSop": {
+      "title": "Agent SOP",
+      "description": "Standard Operating Procedure stored in Firestore for AI agents.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "dept": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "agentId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "ACTIVE", "ARCHIVED"]
+        },
+        "version": {
+          "type": "number"
+        },
+        "sourceType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "tags": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "content", "dept", "priority", "status", "version", "sourceType", "tags", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AiProject": {
+      "title": "AI Project",
+      "description": "Top-level AI Agent project container.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PLANNED", "ACTIVE", "PAUSED", "COMPLETED", "ARCHIVED"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"]
+        },
+        "progress": {
+          "type": "number"
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leadAgent": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "description", "status", "priority", "progress", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AiProjectTask": {
+      "title": "AI Project Task",
+      "description": "Task belonging to an AI project.",
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "assignee": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["TODO", "IN_PROGRESS", "BLOCKED", "DONE"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"]
+        },
+        "workLog": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "details", "status", "priority", "workLog", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Automation": {
+      "title": "AI Automation",
+      "description": "Scheduled or triggered AI workflow definition.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "steps": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "schedule": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED", "DISABLED"]
+        },
+        "lastRunAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "nextRunAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastResult": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "description", "prompt", "steps", "schedule", "status", "lastResult", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AutomationRun": {
+      "title": "Automation Run",
+      "description": "Execution log entry nested under an automation parent document.",
+      "type": "object",
+      "properties": {
+        "automationId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["RUNNING", "SUCCESS", "FAILED"]
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 12000
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "stepsDone": {
+          "type": "number"
+        },
+        "stepsTotal": {
+          "type": "number"
+        },
+        "trigger": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "finishedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["automationId", "status", "output", "stepsDone", "stepsTotal", "trigger", "ownerId", "startedAt"]
+    },
+    "OpsSystemIssue": {
+      "title": "Company OS System Issue",
+      "description": "Platform health issue tracked by the autonomous Company Operational System.",
+      "type": "object",
+      "properties": {
+        "checkId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "DIAGNOSING", "FIXING", "RESOLVED", "FAILED"]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "diagnosis": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "fixPlan": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "assignedAgent": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "attempts": {
+          "type": "number"
+        },
+        "patchApplied": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "workLog": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "fixActions": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "resolvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["checkId", "title", "severity", "status", "detail", "attempts", "ownerId", "createdAt", "updatedAt"]
+    },
+    "OpsHealthRun": {
+      "title": "Company OS Health Run",
+      "description": "Snapshot of a platform health-check tick.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["HEALTHY", "DEGRADED", "CRITICAL"]
+        },
+        "results": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "issuesFound": {
+          "type": "number"
+        },
+        "issuesFixed": {
+          "type": "number"
+        },
+        "durationMs": {
+          "type": "number"
+        },
+        "trigger": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["status", "results", "issuesFound", "issuesFixed", "durationMs", "trigger", "ownerId", "createdAt"]
+    },
+    "HqRecord": {
+      "title": "Company HQ Record",
+      "description": "Shared Company Operational System ledger entry (CRM, HR, projects, tasks, onboarding, campaigns, payroll, vendors, ticket overlays).",
+      "type": "object",
+      "properties": {
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "HQ_EMPLOYEE",
+            "HQ_LEAD",
+            "HQ_CLIENT",
+            "HQ_PROJECT",
+            "HQ_TASK",
+            "HQ_ONBOARDING",
+            "HQ_CAMPAIGN",
+            "HQ_PAYROLL",
+            "HQ_VENDOR",
+            "HQ_TICKET_META"
+          ]
+        },
+        "entityId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["entityType", "entityId", "fields", "ownerId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AgentAccessConfig": {
+      "title": "Agent Access Config",
+      "description": "Global founder toggle flags for AI modules and Company OS auto-fix.",
+      "type": "object",
+      "properties": {
+        "master": {
+          "type": "boolean"
+        },
+        "ai_team": {
+          "type": "boolean"
+        },
+        "chat": {
+          "type": "boolean"
+        },
+        "voice": {
+          "type": "boolean"
+        },
+        "telegram": {
+          "type": "boolean"
+        },
+        "ops_autofix": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["master", "ai_team", "chat", "voice", "telegram", "ops_autofix", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin role allowlist documents."
+    },
+    "/staff_members/{uid}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Active company staff members allowed to operate AI Team and Company OS."
+    },
+    "/users/{userId}/public/{docId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-PII user profile metadata."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly isolated PII document for each user."
+    },
+    "/ai_team_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AiTeamTask" },
+      "description": "AI agent team shared task board."
+    },
+    "/agent_sops/{sopId}": {
+      "schema": { "$ref": "#/entities/AgentSop" },
+      "description": "AI agent standard operating procedures."
+    },
+    "/ai_projects/{projectId}": {
+      "schema": { "$ref": "#/entities/AiProject" },
+      "description": "AI agent projects."
+    },
+    "/ai_project_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AiProjectTask" },
+      "description": "Tasks inside AI projects."
+    },
+    "/automations/{automationId}": {
+      "schema": { "$ref": "#/entities/Automation" },
+      "description": "AI automation definitions."
+    },
+    "/automations/{automationId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/AutomationRun" },
+      "description": "Execution history nested under each automation."
+    },
+    "/ops_system_issues/{issueId}": {
+      "schema": { "$ref": "#/entities/OpsSystemIssue" },
+      "description": "Autonomous Company OS system health issues."
+    },
+    "/ops_health_runs/{runId}": {
+      "schema": { "$ref": "#/entities/OpsHealthRun" },
+      "description": "Company OS health-check run logs."
+    },
+    "/hq_records/{recordId}": {
+      "schema": { "$ref": "#/entities/HqRecord" },
+      "description": "Company Operational System (CRM, HR, projects, tasks, onboarding, campaigns, payroll, vendors, ticket metadata)."
+    },
+    "/agent_access_config/{configId}": {
+      "schema": { "$ref": "#/entities/AgentAccessConfig" },
+      "description": "Global AI agent and Company OS master switch document."
+    }
+  }
+}

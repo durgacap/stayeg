@@ -10,6 +10,7 @@
  * ADMIN/STAFF session (manual "check now").
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 import { runDueAutomations } from '@/lib/ai-team/automations';
@@ -31,7 +32,7 @@ function cronAuthorized(request: NextRequest): boolean {
   return false;
 }
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   let via = 'cron';
   if (!cronAuthorized(request)) {
     const auth = await requireSession(request);
@@ -73,4 +74,9 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
 }

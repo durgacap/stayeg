@@ -12,13 +12,14 @@
  * Body (optional): { force?: boolean }
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdminSecret } from '@/lib/api-auth';
 import { tick } from '@/lib/ops/engine';
 
 export const maxDuration = 120;
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   const authError = await requireAdminSecret(request);
   if (authError) return authError;
 
@@ -31,4 +32,9 @@ export async function POST(request: NextRequest) {
     console.error('POST /api/ops/tick error:', error);
     return NextResponse.json({ success: false, error: 'Ops tick failed' }, { status: 500 });
   }
+}
+
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
 }

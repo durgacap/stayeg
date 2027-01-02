@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { hashPassword, isPasswordStrong, generateResetToken } from '@/lib/auth';
 import { sanitizeEmail, securityLog } from '@/lib/security';
 import { authRateLimit } from '@/lib/api-auth';
+import crypto from 'crypto';
 
 /**
  * POST /api/auth/reset
@@ -97,8 +98,7 @@ async function handleRequest(body: Record<string, unknown>) {
 
   return NextResponse.json({
     success: true,
-    message: 'Reset token generated.',
-    token: resetToken,
+    message: 'If an account exists with this email, a password reset link has been sent.',
     expiresIn: '30 minutes',
   });
 }
@@ -146,7 +146,13 @@ async function handleConfirm(body: Record<string, unknown>) {
     return NextResponse.json({ error: 'No account found with this email.' }, { status: 404 });
   }
 
-  if (!user.reset_token || user.reset_token !== token) {
+  const storedBuf = Buffer.from(String(user.reset_token || ''), 'utf8');
+  const providedBuf = Buffer.from(String(token), 'utf8');
+  const tokenMatches =
+    storedBuf.length > 0 &&
+    storedBuf.length === providedBuf.length &&
+    crypto.timingSafeEqual(storedBuf, providedBuf);
+  if (!tokenMatches) {
     securityLog.audit('Invalid reset token attempt', { email: sanitizedEmail });
     return NextResponse.json({ error: 'Invalid reset token. Please request a new one.' }, { status: 401 });
   }

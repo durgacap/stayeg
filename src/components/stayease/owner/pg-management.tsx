@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Plus, Edit2, Building2, MapPin, Star, BedDouble, ChevronDown, ChevronUp, Check, Loader2,
-  Trash2, Search, Filter, Eye, EyeOff, AlertCircle, Images,
+  Trash2, Search, Filter, Eye, EyeOff, AlertCircle, Images, Copy,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -61,10 +61,11 @@ export default function PGManagement() {
   const [deleteTarget, setDeleteTarget] = useState<PG | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
-  const [form, setForm] = useState({
+  const EMPTY_FORM = {
     name: '', address: '', city: 'Bangalore', gender: 'UNISEX' as string,
     price: '', securityDeposit: '', description: '', amenities: [] as string[], images: [] as string[],
-  });
+  };
+  const [form, setForm] = useState(EMPTY_FORM);
 
   const ownerId = currentUser?.id;
 
@@ -105,17 +106,18 @@ export default function PGManagement() {
           securityDeposit: Number(data.securityDeposit) || 0,
         }),
       });
-      if (!res.ok) throw new Error('Failed to create PG');
-      return res.json();
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || 'Failed to create PG');
+      return body;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
       queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
-      showToast('PG created successfully!');
+      showToast('PG created! Add rooms & beds, then toggle Publish to go live.');
       setAddOpen(false);
-      setForm({ name: '', address: '', city: 'Bangalore', gender: 'UNISEX', price: '', securityDeposit: '', description: '', amenities: [], images: [] });
+      setForm(EMPTY_FORM);
     },
-    onError: () => showToast('Failed to create PG'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to create PG'),
   });
 
   const updateMutation = useMutation({
@@ -136,8 +138,9 @@ export default function PGManagement() {
           images: data.images,
         }),
       });
-      if (!res.ok) throw new Error('Failed to update PG');
-      return res.json();
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || 'Failed to update PG');
+      return body;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
@@ -146,7 +149,7 @@ export default function PGManagement() {
       setEditOpen(false);
       setEditPG(null);
     },
-    onError: () => showToast('Failed to update PG'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to update PG'),
   });
 
   // Publish / unpublish — backend guards publish=true behind >=1 bookable bed
@@ -171,12 +174,12 @@ export default function PGManagement() {
       queryClient.invalidateQueries({ queryKey: ['owner-analytics'] });
       if (variables.publish) {
         showToast(
-          variables.status === 'APPROVED'
-            ? 'PG published — now live for tenants'
-            : 'Publish saved — tenants will see it once StayEg approves this PG'
+          variables.status === 'REJECTED'
+            ? 'Publish saved — update your listing for review before it goes live.'
+            : 'PG is now LIVE — tenants can find your vacant beds and contact you!'
         );
       } else {
-        showToast('PG unpublished — hidden from tenants');
+        showToast('PG unpublished — hidden from public search');
       }
     },
     onError: (error) => {
@@ -195,8 +198,9 @@ export default function PGManagement() {
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
       const res = await authFetch(`/api/pgs?id=${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Failed to delete PG');
-      return res.json();
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || 'Failed to delete PG');
+      return body;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['owner-pgs'] });
@@ -205,7 +209,7 @@ export default function PGManagement() {
       setDeleteOpen(false);
       setDeleteTarget(null);
     },
-    onError: () => showToast('Failed to delete PG'),
+    onError: (e: Error) => toast.error(e.message || 'Failed to delete PG'),
   });
 
   const toggleAmenity = (amenityId: string) => {
@@ -260,13 +264,22 @@ export default function PGManagement() {
     return { total: totalBeds, occupied, rate: totalBeds > 0 ? Math.round((occupied / totalBeds) * 100) : 0 };
   };
 
-  // Beds a tenant could book right now (mirrors the backend publish guard:
-  // AVAILABLE or RESERVED count as bookable).
+  // Beds a tenant can see/book right now (mirrors the backend AVAILABLE publish guard).
   const getBookableBeds = (pg: PG) => {
     const rooms = pg.rooms || [];
     return rooms.reduce(
-      (sum, r) => sum + (r.beds?.filter((b: { status: string }) => b.status === 'AVAILABLE' || b.status === 'RESERVED').length || 0), 0
+      (sum, r) => sum + (r.beds?.filter((b: { status: string }) => b.status === 'AVAILABLE').length || 0), 0
     );
+  };
+
+  const copyPublicLink = async (pg: PG) => {
+    const url = `${window.location.origin}/?pg=${encodeURIComponent(pg.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success('Public PG link copied — share it on WhatsApp!');
+    } catch {
+      toast.info(url);
+    }
   };
 
   const parseAmenities = (formState: typeof form) => {
@@ -325,7 +338,7 @@ export default function PGManagement() {
       </div>
       <div className="space-y-2">
         <Label>Amenities</Label>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {AMENITIES_LIST.map(amenity => (
             <label key={amenity.id} className="flex items-center gap-2 text-sm cursor-pointer p-1.5 rounded-lg hover:bg-muted">
               <Checkbox
@@ -365,7 +378,7 @@ export default function PGManagement() {
           <h1 className="text-2xl font-bold text-foreground">My PG Properties</h1>
           <p className="text-muted-foreground mt-1">Manage your PG accommodations</p>
         </div>
-        <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <Dialog open={addOpen} onOpenChange={(open) => { setAddOpen(open); if (open) { setEditPG(null); setForm(EMPTY_FORM); } }}>
           <DialogTrigger asChild>
             <Button className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep hover:to-brand-teal text-white shadow-md">
               <Plus className="size-4 mr-2" /> Add New PG
@@ -515,9 +528,9 @@ export default function PGManagement() {
                             <div className="flex items-center gap-1">
                               <Star className="size-3.5 fill-amber-400 text-amber-400" />
                               <span className="text-sm font-medium text-foreground">
-                                {pg.rating != null ? pg.rating : 'New'}
+                                {pg.rating != null && Number(pg.rating) > 0 ? Number(pg.rating).toFixed(1) : 'New'}
                               </span>
-                              {pg.totalReviews != null && (
+                              {pg.totalReviews != null && Number(pg.totalReviews) > 0 && (
                                 <span className="text-xs text-muted-foreground">({pg.totalReviews})</span>
                               )}
                             </div>
@@ -535,13 +548,15 @@ export default function PGManagement() {
                           </div>
                         </div>
                         <div className="flex flex-col gap-2 shrink-0">
-                          <Button variant="outline" size="icon" className="size-8" onClick={() => openEdit(pg)}>
+                          <Button variant="outline" size="icon" className="size-8" title="Edit PG & Photos" aria-label={`Edit ${pg.name}`} onClick={() => openEdit(pg)}>
                             <Edit2 className="size-3.5" />
                           </Button>
                           <Button
                             variant="outline"
                             size="icon"
                             className="size-8"
+                            title="Manage Rooms & Beds"
+                            aria-label={`Manage rooms and beds for ${pg.name}`}
                             onClick={() => {
                               setSelectedPG(pg);
                               useAppStore.getState().setCurrentView('OWNER_ROOMS');
@@ -553,6 +568,8 @@ export default function PGManagement() {
                             variant="outline"
                             size="icon"
                             className="size-8 text-destructive hover:bg-destructive/10"
+                            title="Delete PG"
+                            aria-label={`Delete ${pg.name}`}
                             onClick={() => { setDeleteTarget(pg); setDeleteOpen(true); }}
                           >
                             <Trash2 className="size-3.5" />
@@ -604,18 +621,18 @@ export default function PGManagement() {
                                   </Badge>
                                 )}
                               </div>
-                              <p className="mt-1 truncate text-xs text-muted-foreground">
+                              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                                 {noBeds
-                                  ? 'Add beds first — publish needs at least 1 available bed'
+                                  ? 'Add beds first — publish needs at least 1 available bed.'
                                   : allFull
-                                    ? 'No bookable bed right now — tenants cannot see it'
+                                    ? 'All beds are full — hidden from public search until a bed opens.'
                                     : published
-                                      ? 'Live on StayEg — tenants can find and book it'
-                                      : 'Hidden from tenants — switch on to publish'}
+                                      ? `Live on StayEg with ${bookableBeds} open bed${bookableBeds === 1 ? '' : 's'} — tenants can discover and contact you.`
+                                      : `${bookableBeds} open bed${bookableBeds === 1 ? '' : 's'} waiting — toggle Publish to fill them faster.`}
                               </p>
                             </div>
                           </div>
-                          {noBeds && (
+                          {noBeds ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -627,7 +644,16 @@ export default function PGManagement() {
                             >
                               <BedDouble className="size-3.5 mr-1.5" /> Rooms &amp; Beds
                             </Button>
-                          )}
+                          ) : published && !allFull ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="shrink-0 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              onClick={() => copyPublicLink(pg)}
+                            >
+                              <Copy className="size-3.5 mr-1.5" /> Share Link
+                            </Button>
+                          ) : null}
                         </div>
                       </div>
 

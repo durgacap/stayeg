@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/use-app-store';
+import { authFetch } from '@/lib/api-client';
 
 interface DataExportProps {
   ownerId?: string;
@@ -35,12 +36,12 @@ export default function DataExport({ ownerId }: DataExportProps) {
     if (!ownerId) return;
     setExporting('tenants');
     try {
-      const res = await fetch(`/api/pgs?ownerId=${ownerId}`);
+      const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
       const pgs = await res.json();
-      const pgIds = (pgs || []).map((p: { id: string }) => p.id);
+      const pgIds = (Array.isArray(pgs) ? pgs : []).map((p: { id: string }) => p.id);
 
       const results = await Promise.all(
-        pgIds.map((id: string) => fetch(`/api/bookings?pgId=${id}`).then((r) => r.json()).catch(() => []))
+        pgIds.map((id: string) => authFetch(`/api/bookings?pgId=${id}`).then((r) => r.ok ? r.json() : []).catch(() => []))
       );
       const allBookings = results.flat().filter((b: { status: string }) => b.status === 'ACTIVE' || b.status === 'CONFIRMED');
 
@@ -63,7 +64,7 @@ export default function DataExport({ ownerId }: DataExportProps) {
         b.advancePaid?.toLocaleString('en-IN') || '0',
       ]);
 
-      const csv = [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
+      const csv = [headers, ...rows].map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
       downloadCSV(`stayeg-tenants-${new Date().toISOString().slice(0, 10)}`, csv);
       showToast('Tenants exported successfully!');
     } catch {
@@ -76,12 +77,12 @@ export default function DataExport({ ownerId }: DataExportProps) {
     if (!ownerId) return;
     setExporting('payments');
     try {
-      const res = await fetch(`/api/pgs?ownerId=${ownerId}`);
+      const res = await authFetch(`/api/pgs?ownerId=${ownerId}`);
       const pgs = await res.json();
-      const pgIds = (pgs || []).map((p: { id: string }) => p.id);
+      const pgIds = (Array.isArray(pgs) ? pgs : []).map((p: { id: string }) => p.id);
 
       const results = await Promise.all(
-        pgIds.map((id: string) => fetch(`/api/payments?pgId=${id}`).then((r) => r.json()).catch(() => []))
+        pgIds.map((id: string) => authFetch(`/api/payments?pgId=${id}`).then((r) => r.ok ? r.json() : []).catch(() => []))
       );
       const allPayments = results.flat();
 
@@ -103,7 +104,7 @@ export default function DataExport({ ownerId }: DataExportProps) {
         p.method || '',
       ]);
 
-      const csv = [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(',')).join('\n');
+      const csv = [headers, ...rows].map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
       downloadCSV(`stayeg-payments-${new Date().toISOString().slice(0, 10)}`, csv);
       showToast('Payments exported successfully!');
     } catch {

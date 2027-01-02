@@ -3,15 +3,14 @@
 // ================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
-
-const SITE_URL = 'https://stayeg.vercel.app';
+import { SITE_URL } from '@/lib/site-url';
 
 // SEO metadata for the platform
 const siteMeta = {
   siteName: 'StayEg',
-  tagline: "India's #1 Smart PG Platform",
+  tagline: 'Find PGs in Bangalore | Zero Brokerage',
   description:
-    "India's most trusted paying guest (PG) platform. Browse 10,000+ verified PGs across 20+ cities. Book instantly with zero brokerage.",
+    'Explore 2,400+ real PGs in Bangalore with zero brokerage. 100% free for tenants. First 1,000 PG owners get 1 year free management (*T&C apply).',
   url: SITE_URL,
   locale: 'en_IN',
   language: 'en',
@@ -100,8 +99,7 @@ function generateRobotsTxt(): string {
   return `User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /admin/
 
-Sitemap: ${SITE_URL}/api/seo?format=sitemap
+Sitemap: ${SITE_URL}/sitemap.xml
 `;
 }

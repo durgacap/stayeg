@@ -11,7 +11,7 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useAppStore } from '@/store/use-app-store';
-import { getDemoAnalytics, getDemoComplaints } from '@/lib/demo-data';
+import { authFetch } from '@/lib/api-client';
 
 const stagger = {
   animate: { transition: { staggerChildren: 0.06 } },
@@ -23,34 +23,40 @@ const fadeUp = {
 
 export default function DashboardScreen() {
   const { currentUser, setCurrentView, showToast } = useAppStore();
-  const ownerId = currentUser?.id || 'owner-1';
+  const ownerId = currentUser?.id;
 
   // Fetch analytics from API
-  const { data: analyticsData } = useQuery({
+  const { data: analyticsData, isLoading: analyticsLoading } = useQuery({
     queryKey: ['analytics', ownerId],
     queryFn: async () => {
-      const res = await fetch(`/api/analytics?ownerId=${encodeURIComponent(ownerId)}`);
+      const res = await authFetch(`/api/analytics?ownerId=${encodeURIComponent(ownerId!)}`);
       if (!res.ok) throw new Error('Failed to fetch analytics');
       const json = await res.json();
-      return json.data;
+      return json?.data ?? json;
     },
+    enabled: !!ownerId,
   });
 
   // Fetch complaints from API
-  const { data: complaintsData } = useQuery({
+  const { data: complaintsData, isLoading: complaintsLoading } = useQuery({
     queryKey: ['complaints', ownerId],
     queryFn: async () => {
-      const res = await fetch(`/api/complaints?userId=${encodeURIComponent(ownerId)}`);
+      const res = await authFetch('/api/complaints');
       if (!res.ok) throw new Error('Failed to fetch complaints');
       const json = await res.json();
-      return json.data;
+      return Array.isArray(json?.data) ? json.data : Array.isArray(json) ? json : [];
     },
+    enabled: !!ownerId,
   });
 
-  // Use API data or fall back to demo
-  const analytics = useMemo(() => analyticsData || getDemoAnalytics(ownerId), [analyticsData, ownerId]);
-  const complaints = useMemo(() => complaintsData || getDemoComplaints(), [complaintsData]);
-  const openComplaints = complaints.filter((c: any) => c.status !== 'RESOLVED' && c.status !== 'CLOSED').length;
+  const analytics = useMemo(() => analyticsData || {
+    totalTenants: 0,
+    occupancyRate: 0,
+    monthlyRevenue: 0,
+    pendingPayments: 0,
+  }, [analyticsData]);
+  const complaints = useMemo(() => Array.isArray(complaintsData) ? complaintsData : [], [complaintsData]);
+  const openComplaints = complaints.filter((c: { status?: string }) => c.status !== 'RESOLVED' && c.status !== 'CLOSED').length;
 
   const greeting = useMemo(() => {
     const h = new Date().getHours();
@@ -90,16 +96,6 @@ export default function DashboardScreen() {
       });
     });
 
-    // Add a booking placeholder if no complaints
-    if (items.length === 0) {
-      items.push(
-        { text: 'Vikram paid ₹12,000 rent', time: '2 hrs ago', type: 'payment' },
-        { text: 'Rent reminder sent to 8 tenants', time: '4 hrs ago', type: 'message' },
-        { text: 'WiFi complaint from Room A101', time: '5 hrs ago', type: 'complaint' },
-        { text: 'Ananya checked into Room C101', time: '1 day ago', type: 'booking' },
-      );
-    }
-
     return items.slice(0, 4);
   }, [complaints]);
 
@@ -107,14 +103,14 @@ export default function DashboardScreen() {
     const now = new Date();
     const diff = now.getTime() - date.getTime();
     const mins = Math.floor(diff / 60000);
-    if (mins < 60) return `${mins}m ago`;
+    if (mins < 60) return `${Math.max(1, mins)}m ago`;
     const hrs = Math.floor(mins / 60);
     if (hrs < 24) return `${hrs}h ago`;
     const days = Math.floor(hrs / 24);
     return `${days}d ago`;
   }
 
-  const isLoading = !analyticsData && !complaintsData;
+  const isLoading = analyticsLoading || complaintsLoading;
 
   return (
     <div className="px-4 py-4 space-y-5">
@@ -240,7 +236,11 @@ export default function DashboardScreen() {
               </div>
               <Card className="border-0 shadow-sm">
                 <CardContent className="p-0 divide-y divide-border">
-                  {recentActivity.map((item, i) => (
+                  {recentActivity.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-xs text-muted-foreground">
+                      No recent complaints or activity yet.
+                    </div>
+                  ) : recentActivity.map((item, i) => (
                     <div key={i} className="flex items-center gap-3 px-4 py-3">
                       <div className={`size-8 rounded-full flex items-center justify-center ${
                         item.type === 'payment' ? 'bg-emerald-500/10' :

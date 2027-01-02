@@ -1,3 +1,4 @@
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSessionWithRole } from '@/lib/api-auth';
 import { hqInsert, hqList, hqUpdate, hqDelete, type HqEntityType } from '@/lib/hq-ledger';
@@ -45,7 +46,7 @@ function sanitizeFields(fields: unknown): Record<string, unknown> {
   return out;
 }
 
-export async function GET(request: NextRequest) {
+async function _GETHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN', 'STAFF']);
     if ('error' in auth) return auth.error;
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN', 'STAFF']);
     if ('error' in auth) return auth.error;
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUTHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN', 'STAFF']);
     if ('error' in auth) return auth.error;
@@ -109,7 +110,7 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETEHandler(request: NextRequest) {
   try {
     const auth = await requireSessionWithRole(request, ['ADMIN', 'STAFF']);
     if ('error' in auth) return auth.error;
@@ -128,4 +129,21 @@ export async function DELETE(request: NextRequest) {
     console.error('DELETE /api/hq/records error:', error);
     return NextResponse.json({ success: false, error: 'Failed to delete record' }, { status: 500 });
   }
+}
+
+
+export async function GET(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _GETHandler(request));
+}
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
+}
+
+export async function PUT(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _PUTHandler(request));
+}
+
+export async function DELETE(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _DELETEHandler(request));
 }

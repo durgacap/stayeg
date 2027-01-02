@@ -1,4 +1,5 @@
-import { supabase } from '@/lib/supabase';
+import { supabase, isSupabaseReady, isSupabaseNetworkError } from '@/lib/supabase';
+import { getDemoPGById } from '@/lib/demo-data';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/api-auth';
 
@@ -9,6 +10,12 @@ export async function GET(
   try {
     const { id } = await params;
 
+    if (!isSupabaseReady()) {
+      const demo = getDemoPGById(id);
+      if (!demo) return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+      return NextResponse.json({ ...demo, images: demo.imagesList, amenities: demo.amenitiesList });
+    }
+
     const { data: pg, error } = await supabase
       .from('pgs')
       .select('*, owner:users(id,name,phone,avatar,email), rooms(*, beds(*))')
@@ -16,6 +23,11 @@ export async function GET(
       .single();
 
     if (error) {
+      if (isSupabaseNetworkError(error)) {
+        const demo = getDemoPGById(id);
+        if (!demo) return NextResponse.json({ error: 'PG not found' }, { status: 404 });
+        return NextResponse.json({ ...demo, images: demo.imagesList, amenities: demo.amenitiesList });
+      }
       if (error.code === 'PGRST116') {
         return NextResponse.json({ error: 'PG not found' }, { status: 404 });
       }
@@ -38,9 +50,14 @@ export async function GET(
     const isAdmin = !!viewer && viewer.role === 'ADMIN';
     const isPrivileged = isOwner || isAdmin;
 
-    const isPubliclyVisible = pg.status === 'APPROVED' || pg.is_verified === true;
+    // Match GET /api/pgs: tenants can view owner-published non-rejected PGs
+    // (or StayEg-approved/verified PGs). Moderation-rejected or unpublished drafts stay private.
+    const isPubliclyVisible =
+      (pg.is_published === true && pg.status !== 'REJECTED') ||
+      pg.status === 'APPROVED' ||
+      pg.is_verified === true;
     if (!isPubliclyVisible && !isPrivileged) {
-      // Do not reveal the existence of non-approved PGs to the public.
+      // Do not reveal the existence of non-public PGs to the public.
       return NextResponse.json({ error: 'PG not found' }, { status: 404 });
     }
 

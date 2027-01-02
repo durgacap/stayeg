@@ -4,6 +4,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { Providers } from "@/components/layout/providers";
+import { SITE_URL } from "@/lib/site-url";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -26,56 +27,52 @@ export const viewport: Viewport = {
   ],
 };
 
-const SITE_URL = "https://stayeg.in";
+const SEO_TITLE = "StayEg – Find PGs in Bangalore | Zero Brokerage";
+const SEO_DESCRIPTION =
+  "Explore 2,400+ real PGs in Bangalore with zero brokerage. 100% free for tenants. First 1,000 PG owners get 1 year free management (*T&C apply).";
+const GOOGLE_SITE_VERIFICATION =
+  process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() ||
+  "V6VnwKkWf4VZ_Kk7pANHniRDMrP_3nrcHZyBm0IJpTA";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default:
-      "StayEg — India's #1 Smart PG Platform | Find Verified PGs, Pay Zero Brokerage",
+    default: SEO_TITLE,
     template: "%s | StayEg",
   },
-  description:
-    "StayEg is India's most trusted paying guest (PG) platform. Browse 10,000+ verified PGs across 20+ cities. Book instantly with zero brokerage, manage rent digitally, join local communities, and experience hassle-free PG living. Trusted by 50,000+ tenants across Bangalore, Delhi, Mumbai, Pune, Hyderabad & more.",
+  description: SEO_DESCRIPTION,
+  applicationName: "StayEg",
   keywords: [
+    "PG in Bangalore",
     "PG near me",
     "paying guest accommodation",
-    "PG in Bangalore",
-    "PG in Delhi",
-    "PG in Mumbai",
-    "PG in Pune",
-    "PG in Hyderabad",
-    "PG in Chennai",
-    "boys PG",
-    "girls PG",
-    "unisex PG",
-    "PG booking online",
+    "PG in Koramangala",
+    "PG in BTM Layout",
+    "PG in HSR Layout",
+    "PG in Indiranagar",
+    "PG in Whitefield",
+    "PG in Electronic City",
+    "boys PG Bangalore",
+    "girls PG Bangalore",
+    "unisex PG Bangalore",
     "PG without brokerage",
     "PG management software",
     "PG owner app",
-    "paying guest India",
-    "student accommodation",
-    "shared rooms India",
-    "hostel alternative",
-    "PG rent",
-    "monthly PG",
+    "co-living Bangalore",
+    "student accommodation Bangalore",
     "PG with food",
-    "AC PG",
-    "PG near metro",
-    "PG near IT park",
-    "co-living India",
-    "room on rent",
     "StayEg",
-    "best PG platform India",
   ],
   authors: [{ name: "StayEg", url: SITE_URL }],
   creator: "StayEg",
-  publisher: "StayEg Technologies Pvt. Ltd.",
+  publisher: "StayEg",
   category: "Real Estate & Accommodation",
+  ...(GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: GOOGLE_SITE_VERIFICATION } }
+    : {}),
   openGraph: {
-    title: "StayEg — India's Smartest PG Ecosystem",
-    description:
-      "Find your perfect PG home in minutes. 10,000+ verified properties, zero brokerage, instant booking across 20+ Indian cities.",
+    title: SEO_TITLE,
+    description: SEO_DESCRIPTION,
     siteName: "StayEg",
     type: "website",
     locale: "en_IN",
@@ -85,16 +82,15 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "StayEg — India's Most Trusted PG Platform",
+        alt: "StayEg – Find PGs in Bangalore with Zero Brokerage",
         type: "image/png",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "StayEg — India's Smart PG Platform",
-    description:
-      "Verified PGs, zero brokerage, instant booking. Find your perfect PG home today!",
+    title: SEO_TITLE,
+    description: SEO_DESCRIPTION,
     images: ["/og-image.png"],
     creator: "@stayeg",
   },
@@ -134,7 +130,7 @@ export const metadata: Metadata = {
   },
 };
 
-// JSON-LD Structured Data
+// JSON-LD Structured Data for Google rich results
 const jsonLd = {
   "@context": "https://schema.org",
   "@graph": [
@@ -142,7 +138,6 @@ const jsonLd = {
       "@type": "Organization",
       "@id": `${SITE_URL}/#organization`,
       name: "StayEg",
-      legalName: "StayEg Technologies Pvt. Ltd.",
       url: SITE_URL,
       logo: {
         "@type": "ImageObject",
@@ -150,9 +145,7 @@ const jsonLd = {
         width: 200,
         height: 200,
       },
-      description:
-        "StayEg — India's smart PG platform. Explore 2,400+ real PG listings in Bangalore with zero brokerage, and give PG owners a complete operating system.",
-      foundingDate: "2024",
+      description: SEO_DESCRIPTION,
       address: {
         "@type": "PostalAddress",
         addressLocality: "Bangalore",
@@ -162,7 +155,7 @@ const jsonLd = {
       contactPoint: {
         "@type": "ContactPoint",
         contactType: "customer support",
-        url: "https://stayeg.in/?view=CONTACT",
+        url: `${SITE_URL}/?view=CONTACT`,
         availableLanguage: ["English", "Hindi"],
       },
     },
@@ -171,11 +164,68 @@ const jsonLd = {
       "@id": `${SITE_URL}/#website`,
       url: SITE_URL,
       name: "StayEg",
-      description:
-        "India's #1 Smart PG Platform — Find, book, and manage verified paying guest accommodations with zero brokerage.",
+      description: SEO_DESCRIPTION,
       publisher: {
         "@id": `${SITE_URL}/#organization`,
       },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: `${SITE_URL}/?view=EXPLORE&search={search_term_string}`,
+        "query-input": "required name=search_term_string",
+      },
+    },
+    {
+      "@type": "WebApplication",
+      "@id": `${SITE_URL}/#app`,
+      name: "StayEg",
+      url: SITE_URL,
+      applicationCategory: "LifestyleApplication",
+      operatingSystem: "All",
+      description: SEO_DESCRIPTION,
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "INR",
+        description: "100% free for tenants. First 1,000 PG owners get 1 year free management (*T&C apply).",
+      },
+    },
+    {
+      "@type": "FAQPage",
+      "@id": `${SITE_URL}/#faq`,
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "Is StayEg free for tenants?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Yes. StayEg is 100% free for tenants to search PGs, view surrounding places, send booking requests, raise complaints, and join local communities with zero brokerage.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How many PGs are listed on StayEg?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "StayEg currently lists 2,400+ real PG listings in Bangalore, with more being added regularly. Owner verification is actively underway, and directory listings are clearly labelled.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "What is the First 1,000 PG Owners 1-Year Free offer?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "The first 1,000 eligible PG owners who apply through StayEg receive 1 year of free PG management software. Terms and conditions apply, subject to ownership verification.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How can a PG owner claim an existing listing?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "PG owners can find their property on StayEg and submit an ownership claim via the Claim Existing Listing form. Our team reviews every claim manually before issuing a Verified badge.",
+          },
+        },
+      ],
     },
   ],
 };

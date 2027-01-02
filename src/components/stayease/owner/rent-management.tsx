@@ -40,7 +40,7 @@ export default function RentManagement() {
     id: string; amount: number; month: string; tenantName: string; tenantPhone?: string; method: string;
   } | null>(null);
   const [receiptData, setReceiptData] = useState<{
-    tenantName: string; month: string; amount: number; paidDate: string; method: string; pgName: string;
+    tenantName: string; tenantPhone?: string; month: string; amount: number; paidDate: string; method: string; pgName: string;
   } | null>(null);
   const [addRecordOpen, setAddRecordOpen] = useState(false);
   const [recordForm, setRecordForm] = useState({ userId: '', amount: '', dueDay: '5' });
@@ -163,21 +163,26 @@ export default function RentManagement() {
 
   const filteredRecords = useMemo(() => {
     let result: RentRecordRow[] = records;
-    if (filterPG !== 'all') result = result.filter((r: RentRecordRow) => r.tenant?.pg?.id === filterPG);
+    if (filterPG !== 'all') result = result.filter((r: RentRecordRow) => r.pgId === filterPG || r.tenant?.pg?.name === pgNameMap[filterPG]);
     if (filterStatus !== 'all') result = result.filter((r: RentRecordRow) => r.status === filterStatus);
     return result;
   }, [records, filterPG, filterStatus]);
 
-  const completedRecords = records.filter((r: RentRecordRow) => r.status === 'PAID');
-  const pendingRecords = records.filter((r: RentRecordRow) => r.status === 'PENDING' || r.status === 'OVERDUE');
-  const overdueRecords = records.filter((r: RentRecordRow) => r.status === 'OVERDUE');
+  const completedRecords = filteredRecords.filter((r: RentRecordRow) => r.status === 'PAID');
+  const pendingRecords = filteredRecords.filter((r: RentRecordRow) => r.status === 'PENDING' || r.status === 'OVERDUE');
+  const overdueRecords = filteredRecords.filter((r: RentRecordRow) => r.status === 'OVERDUE');
   const totalCollected = completedRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
   const totalPending = pendingRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
   const totalOverdue = overdueRecords.reduce((s: number, r: { amount: number }) => s + (r.amount || 0), 0);
-  const collectionRate = records.length > 0 ? Math.round((completedRecords.length / records.length) * 100) : 0;
+  const collectionRate = filteredRecords.length > 0 ? Math.round((completedRecords.length / filteredRecords.length) * 100) : 0;
 
   const pgNameMap: Record<string, string> = {};
   tenantOptions.forEach((t) => { if (t.pgName) pgNameMap[t.pgId] = t.pgName; });
+
+  const toWaPhone = (raw: string) => {
+    const digits = raw.replace(/\D/g, '');
+    return digits.length === 10 ? `91${digits}` : digits;
+  };
 
   const statusColor = (status: string) => {
     switch (status) { case 'PAID': return BADGE.green; case 'PENDING': return BADGE.yellow; case 'OVERDUE': return BADGE.red; case 'PARTIAL': return 'bg-teal-100 text-teal-700'; default: return 'bg-gray-100 text-gray-700'; }
@@ -189,7 +194,7 @@ export default function RentManagement() {
       r.tenant?.name || '', r.tenant?.pg?.name || '', r.tenant?.room?.roomCode || '',
       r.month, r.amount, r.status, r.paidDate ? formatDate(r.paidDate) : '', r.method || ''
     ]);
-    const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n');
+    const csv = [headers, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -202,7 +207,7 @@ export default function RentManagement() {
 
   const sendWhatsAppReminder = (tenantName: string, phone: string, amount: number) => {
     const msg = encodeURIComponent(`Hi ${tenantName}, your rent of ${formatCurrency(amount)} for this month is due. Please pay at the earliest. Thank you! - ${currentUser?.name || 'StayEg PG Owner'}`);
-    window.open(`https://wa.me/${phone.replace(/\D/g, '')}?text=${msg}`, '_blank');
+    window.open(`https://wa.me/${toWaPhone(phone)}?text=${msg}`, '_blank');
   };
 
   const handleMarkPaid = (record: { id: string; amount: number; month: string; tenant?: { name: string; phone?: string }; method: string }) => {
@@ -210,11 +215,15 @@ export default function RentManagement() {
     setPayDialogOpen(true);
   };
 
-  const handleViewReceipt = (record: { tenant?: { name: string; pg?: { name: string } }; month: string; amount: number; paidDate?: string; method?: string }) => {
+  const handleViewReceipt = (record: { tenant?: { name: string; phone?: string; pg?: { name: string } }; month: string; amount: number; paidDate?: string; method?: string }) => {
     setReceiptData({
-      tenantName: record.tenant?.name || 'Tenant', month: record.month, amount: record.amount,
+      tenantName: record.tenant?.name || 'Tenant',
+      tenantPhone: record.tenant?.phone,
+      month: record.month,
+      amount: record.amount,
       paidDate: record.paidDate ? formatDate(record.paidDate) : formatDate(new Date().toISOString()),
-      method: record.method || 'Cash', pgName: record.tenant?.pg?.name || 'PG',
+      method: record.method || 'Cash',
+      pgName: record.tenant?.pg?.name || 'PG',
     });
     setReceiptOpen(true);
   };
@@ -250,7 +259,7 @@ export default function RentManagement() {
           { label: 'Collected This Month', amount: formatCurrency(totalCollected), icon: Banknote, bg: CARD_BG.green, text: TEXT_COLOR.green, sub: `${completedRecords.length} payments` },
           { label: 'Pending', amount: formatCurrency(totalPending), icon: CalendarDays, bg: CARD_BG.yellow, text: TEXT_COLOR.yellow, sub: `${pendingRecords.length} tenants` },
           { label: 'Overdue', amount: formatCurrency(totalOverdue), icon: AlertTriangle, bg: CARD_BG.red, text: TEXT_COLOR.red, sub: `${overdueRecords.length} tenants` },
-          { label: 'Collection Rate', amount: `${collectionRate}%`, icon: TrendingUp, bg: 'bg-violet-50', text: 'text-violet-700', sub: `of ${records.length} total` },
+          { label: 'Collection Rate', amount: `${collectionRate}%`, icon: TrendingUp, bg: 'bg-violet-50', text: 'text-violet-700', sub: `of ${filteredRecords.length} shown` },
         ].map((card, i) => (
           <motion.div key={card.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
             <Card className="h-full">
@@ -314,21 +323,21 @@ export default function RentManagement() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.03 }}
-                  className="flex items-center gap-3 p-3 rounded-lg hover:bg-muted/50 transition-colors"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 p-3 rounded-lg hover:bg-muted/50 transition-colors border border-transparent hover:border-border/50"
                 >
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-[160px]">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium text-foreground truncate">{r.tenant?.name || 'Unknown'}</span>
                       <Badge className={`${statusColor(r.status)} text-[10px]`}>{r.status}</Badge>
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
+                    <div className="flex items-center flex-wrap gap-x-3 gap-y-0.5 mt-1 text-xs text-muted-foreground">
                       <span>{r.tenant?.pg?.name}</span>
                       {r.tenant?.room && <span>{r.tenant.room.roomCode} - #{r.tenant.bed?.bedNumber}</span>}
                       <span>{r.method || '-'}</span>
                       {r.paidDate && <span>{formatDate(r.paidDate)}</span>}
                     </div>
                   </div>
-                  <span className="font-semibold text-sm shrink-0">{formatCurrency(r.amount)}</span>
+                  <span className="font-semibold text-sm shrink-0 ml-auto">{formatCurrency(r.amount)}</span>
                   <div className="flex items-center gap-1 shrink-0">
                     {r.status !== 'PAID' && r.tenant?.phone && (
                       <button onClick={() => sendWhatsAppReminder(r.tenant?.name ?? '', r.tenant?.phone ?? '', r.amount)} className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition-colors" title="WhatsApp Reminder"><Phone className="size-3" /></button>
@@ -358,7 +367,18 @@ export default function RentManagement() {
           <div className="space-y-4 pt-2">
             <div className="space-y-2">
               <Label>Tenant</Label>
-              <Select value={recordForm.userId} onValueChange={v => setRecordForm(p => ({ ...p, userId: v }))}>
+              <Select
+                value={recordForm.userId}
+                onValueChange={v => {
+                  const picked = tenantOptions.find(t => t.userId === v);
+                  setRecordForm(p => ({
+                    ...p,
+                    userId: v,
+                    amount: picked?.rentAmount ? String(picked.rentAmount) : p.amount,
+                    dueDay: picked?.rentDueDay ? String(picked.rentDueDay) : p.dueDay,
+                  }));
+                }}
+              >
                 <SelectTrigger><SelectValue placeholder="Select tenant" /></SelectTrigger>
                 <SelectContent>{tenantOptions.map(t => <SelectItem key={t.bookingId} value={t.userId}>{t.name}{t.pgName ? ` — ${t.pgName}` : ''}</SelectItem>)}</SelectContent>
               </Select>
@@ -430,6 +450,20 @@ export default function RentManagement() {
               <div className="text-center text-xs text-muted-foreground pt-2 border-t">
                 <p>Generated by StayEg PG Management</p>
               </div>
+              {receiptData.tenantPhone && (
+                <Button
+                  variant="outline"
+                  className="w-full border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                  onClick={() => {
+                    const msg = encodeURIComponent(
+                      `Payment Receipt — ${receiptData.pgName}\nTenant: ${receiptData.tenantName}\nMonth: ${receiptData.month}\nAmount Paid: ${formatCurrency(receiptData.amount)}\nDate: ${receiptData.paidDate}\nMethod: ${receiptData.method}\nThank you!`
+                    );
+                    window.open(`https://wa.me/${toWaPhone(receiptData.tenantPhone!)}?text=${msg}`, '_blank');
+                  }}
+                >
+                  <Phone className="size-4 mr-2" /> Share Receipt on WhatsApp
+                </Button>
+              )}
             </div>
           )}
         </DialogContent>

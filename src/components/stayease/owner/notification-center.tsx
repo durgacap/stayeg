@@ -496,7 +496,7 @@ export default function NotificationCenter() {
     try {
       if (pendingAction === 'reminder') {
         if (selectedTenants.size === 0) { showToast('Select at least one tenant'); setSending(false); return; }
-        const res = await fetch('/api/messages/send', {
+        const res = await authFetch('/api/messages/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -529,7 +529,7 @@ export default function NotificationCenter() {
           title: massTitle,
         };
         if (massRecipient === 'by_pg') body.pgId = massPGId;
-        const res = await fetch('/api/messages/send', {
+        const res = await authFetch('/api/messages/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),

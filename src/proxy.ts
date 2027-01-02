@@ -77,8 +77,8 @@ export function proxy(request: NextRequest) {
   if (path.startsWith('/api/')) {
     // Restrict CORS to allowed origins
     const allowedOrigins = process.env.ALLOWED_ORIGINS
-      ? process.env.ALLOWED_ORIGINS.split(',')
-      : ['https://stayeg.in', 'https://www.stayeg.in'];
+      ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+      : ['https://stayeg.in', 'https://www.stayeg.in', 'https://stayeg.vercel.app'];
     const origin = request.headers.get('origin') || '';
     const isAllowed = allowedOrigins.some(allowed =>
       origin === allowed || origin.endsWith('.space.z.ai')
@@ -87,7 +87,7 @@ export function proxy(request: NextRequest) {
       response.headers.set('Access-Control-Allow-Origin', origin);
     }
     response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-secret');
+    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-Id-Token, x-admin-secret');
     response.headers.set('Access-Control-Max-Age', '86400');
   }
 

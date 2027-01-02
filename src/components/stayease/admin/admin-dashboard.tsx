@@ -32,6 +32,7 @@ import {
   UserCog, KeyRound, FileText, MessageSquare,
 } from 'lucide-react';
 import { AdminInboxView } from '@/components/stayease/admin/admin-inbox';
+import { AdminSubmissionsView } from '@/components/stayease/admin/admin-submissions';
 import { OpsHealthView } from '@/components/stayease/admin/ops-health';
 import OwnerApproval from './owner-approval';
 import ClaimApprovals from './claim-approvals';
@@ -95,9 +96,9 @@ const NotificationsPanel = dynamic(() => import('@/components/stayease/notificat
 // Types
 // ────────────────────────────────────────────────────────────
 
-type SectionKey = 'overview' | 'inbox' | 'ops' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'report' | 'admins' | 'agents';
+type SectionKey = 'overview' | 'inbox' | 'submissions' | 'ops' | 'verification' | 'claims' | 'owner-approval' | 'hq' | 'ai-team' | 'report' | 'admins' | 'agents';
 
-const SECTION_KEYS: SectionKey[] = ['overview', 'inbox', 'ops', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'report', 'admins', 'agents'];
+const SECTION_KEYS: SectionKey[] = ['overview', 'inbox', 'submissions', 'ops', 'verification', 'claims', 'owner-approval', 'hq', 'ai-team', 'report', 'admins', 'agents'];
 
 // The active section survives reloads: stored in sessionStorage AND mirrored
 // to ?tab= in the URL so a refresh, a deep link or a stray reload always
@@ -215,6 +216,7 @@ const NAV_GROUPS: {
       { key: 'verification', label: 'PG Verification', icon: BadgeCheck, badgeKey: 'pendingPGs' },
       { key: 'claims', label: 'PG Claims', icon: FileCheck, badgeKey: 'claims' },
       { key: 'owner-approval', label: 'Owner Approvals', icon: UserCheck, badgeKey: 'owners' },
+      { key: 'submissions', label: 'Offers & Feedback', icon: Inbox },
     ],
   },
   {
@@ -237,6 +239,7 @@ const NAV_GROUPS: {
 const SECTION_META: Record<SectionKey, { title: string; subtitle: string }> = {
   overview: { title: 'Mission Control', subtitle: 'Real-time pulse of the StayEg platform' },
   inbox: { title: 'Visitor Inbox', subtitle: 'Recorded public chats and captured visitor leads' },
+  submissions: { title: 'Offers & Feedback', subtitle: '1-year free offer claims, tenant & owner reviews, contact requests, and guest CRM' },
   ops: { title: 'Ops Health', subtitle: 'The Autonomous Tech Team — monitors, finds failures and fixes the platform' },
   verification: { title: 'PG Verification', subtitle: 'Review, approve and publish PG listings' },
   claims: { title: 'PG Claims', subtitle: 'Owner claims on directory listings' },
@@ -872,6 +875,7 @@ export default function AdminDashboard() {
               )}
 
               {section === 'inbox' && <AdminInboxView />}
+              {section === 'submissions' && <AdminSubmissionsView />}
               {section === 'ops' && <OpsHealthView />}
               {section === 'claims' && <ClaimApprovals />}
               {section === 'owner-approval' && <OwnerApproval />}

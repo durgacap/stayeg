@@ -23,6 +23,8 @@ import {
 import { useAppStore } from '@/store/use-app-store';
 import { CITIES } from '@/lib/constants';
 import { ALL_POSTS } from '@/lib/blog';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from '@/lib/toast';
 import type { PGGender } from '@/lib/types';
 
 // ============================
@@ -118,12 +120,19 @@ export default function HeroSection() {
   const [localGender, setLocalGender] = useState<string>(searchFilters.gender || 'ALL');
   const [localQuery, setLocalQuery] = useState(searchFilters.query || '');
   const [testimonialIdx, setTestimonialIdx] = useState(0);
+  const [fbName, setFbName] = useState('');
+  const [fbEmail, setFbEmail] = useState('');
+  const [fbType, setFbType] = useState<'GENERAL' | 'FEATURE_REQUEST' | 'COMMUNITY' | 'PAYMENTS'>('GENERAL');
+  const [fbRating, setFbRating] = useState(5);
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbSending, setFbSending] = useState(false);
+  const [fbSent, setFbSent] = useState(false);
 
-  const handleSearch = () => {
+  const handleSearch = (overrideQuery?: string, overrideCity?: string) => {
     setSearchFilters({
-      city: localCity,
+      city: overrideCity ?? localCity,
       gender: localGender as PGGender | 'ALL',
-      query: localQuery,
+      query: overrideQuery ?? localQuery,
     });
     setCurrentView('PG_LISTING');
   };
@@ -133,9 +142,38 @@ export default function HeroSection() {
   };
 
   const handleCityClick = (city: string) => {
-    setSearchFilters({ ...searchFilters, city });
     setLocalCity(city);
-    handleSearch();
+    handleSearch(localQuery, city);
+  };
+
+  const submitPublicFeedback = async () => {
+    if (!fbMessage.trim()) {
+      toast.error('Please write your feedback or request');
+      return;
+    }
+    setFbSending(true);
+    try {
+      const res = await fetch('/api/app-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: fbType,
+          rating: fbRating,
+          message: fbMessage.trim(),
+          name: fbName.trim() || undefined,
+          email: fbEmail.trim() || undefined,
+          wantsUpdates: true,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed');
+      setFbSent(true);
+      setFbMessage('');
+      toast.success('Thank you! Your message has been recorded for our team.');
+    } catch {
+      toast.error('Could not submit right now. Please try again.');
+    } finally {
+      setFbSending(false);
+    }
   };
 
   return (
@@ -229,7 +267,7 @@ export default function HeroSection() {
 
                 {/* Button */}
                 <Button
-                  onClick={handleSearch}
+                  onClick={() => handleSearch()}
                   className="bg-primary hover:bg-primary/90 text-white rounded-lg px-6 h-10 text-sm font-medium"
                 >
                   <Search className="size-4 sm:mr-1.5" />
@@ -262,7 +300,7 @@ export default function HeroSection() {
               ].map((tag) => (
                 <button
                   key={tag.label}
-                  onClick={() => { setLocalQuery(tag.label); handleSearch(); }}
+                  onClick={() => { setLocalQuery(tag.label); handleSearch(tag.label, localCity); }}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground bg-muted/50 rounded-full hover:bg-primary/10 hover:text-primary transition-colors cursor-pointer"
                 >
                   <tag.icon className="size-3" />
@@ -330,8 +368,8 @@ export default function HeroSection() {
               { icon: Banknote, title: 'Zero Brokerage, Ever', desc: 'No middlemen, no booking fees, no convenience charges. The price you see is the price you pay.', color: 'bg-primary/10 text-primary' },
               { icon: Smartphone, title: 'Complete PG Management', desc: 'PG Owners: Automate rent collection, track occupancy, manage staff, and monitor complaints — all from your phone.', color: 'bg-brand-teal/10 text-brand-teal' },
               { icon: UsersRound, title: 'Built-In Community', desc: 'Connect with fellow tenants, find roommates, join local events, and never feel alone in a new city.', color: 'bg-chart-3/10 text-chart-3' },
-              { icon: Lock, title: 'Bank-Grade Security', desc: '256-bit encrypted payments, Aadhaar/PAN KYC for all users, and PCI-DSS compliant gateways.', color: 'bg-brand-sage/10 text-brand-sage' },
-              { icon: Headphones, title: 'Dedicated Support', desc: 'Mon–Sat, 9 AM–6 PM IST with a 2-hour response SLA. Emergency helpline available 24/7.', color: 'bg-destructive/10 text-destructive' },
+              { icon: Lock, title: 'Privacy & Data Protection', desc: 'Your details are stored securely with strict access controls and used only to coordinate your stay or claim.', color: 'bg-brand-sage/10 text-brand-sage' },
+              { icon: Headphones, title: 'Direct Support & Feedback', desc: 'Every inquiry, claim, and suggestion goes straight to our team — emergency numbers 100 / 108 / 1091 available in-app.', color: 'bg-destructive/10 text-destructive' },
             ].map((item, idx) => (
               <FadeInSection key={item.title} delay={idx * 0.05}>
                 <Card className="border border-gold/20 shadow-gold-sm hover:shadow-gold hover:-translate-y-0.5 transition-all bg-card">
@@ -386,16 +424,26 @@ export default function HeroSection() {
 
                   <div className="inline-flex items-center gap-2 bg-white/10 border border-white/15 rounded-lg px-3 py-1.5 mb-5">
                     <Sparkles className="size-4 text-amber-400" />
-                    <span className="text-white text-xs font-semibold">First 1000 Owners Get 1 Year FREE!</span>
+                    <span className="text-white text-xs font-semibold">First 1,000 PG Owners Get 1 Year FREE*</span>
                   </div>
 
-                  <Button
-                    onClick={() => setCurrentView('PRICING')}
-                    className="bg-primary hover:bg-primary/90 text-white rounded-lg px-6 h-10 text-sm font-medium"
-                  >
-                    Start Free Trial
-                    <ArrowRight className="size-4 ml-1.5" />
-                  </Button>
+                  <div className="flex flex-wrap gap-3">
+                    <Button
+                      onClick={() => setCurrentView('CLAIM_OFFER')}
+                      className="bg-primary hover:bg-primary/90 text-white rounded-lg px-6 h-10 text-sm font-medium"
+                    >
+                      Claim 1 Year FREE
+                      <ArrowRight className="size-4 ml-1.5" />
+                    </Button>
+                    <Button
+                      onClick={() => setCurrentView('OWNER_CLAIM')}
+                      variant="outline"
+                      className="border-white/30 text-white hover:bg-white/10 rounded-lg px-5 h-10 text-sm font-medium bg-transparent"
+                    >
+                      Claim Existing Listing
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-gray-400 mt-2.5">*Terms &amp; Conditions apply. Subject to manual ownership verification by the StayEg team.</p>
                 </div>
 
                 {/* Feature cards */}
@@ -435,7 +483,7 @@ export default function HeroSection() {
                     Grow Your Service Business with StayEg
                   </h2>
                   <p className="text-white text-sm">
-                    Take control of your PG listing, get verified, and receive direct tenant leads. No marketing spend needed.
+                    List plumbing, electrical, cleaning, laundry, and repair services for PG owners and tenants in your city.
                   </p>
                 </div>
 
@@ -519,7 +567,7 @@ export default function HeroSection() {
                 { icon: Shield, label: 'Real Directory Listings', desc: 'Clearly labelled, honestly priced', color: 'bg-brand-lime/15 text-brand-lime' },
                 { icon: BadgeCheck, label: 'Owner Verification', desc: 'Rolling out now', color: 'bg-primary/10 text-primary' },
                 { icon: Banknote, label: 'Zero Brokerage', desc: 'No hidden charges', color: 'bg-primary/10 text-primary' },
-                { icon: Lock, label: 'Secure Payments', desc: '256-bit encrypted', color: 'bg-brand-teal/10 text-brand-teal' },
+                { icon: Lock, label: '₹0 Free Booking', desc: 'Direct-to-PG rent receipts', color: 'bg-brand-teal/10 text-brand-teal' },
               ].map((item) => (
                 <div key={item.label} className="flex items-center gap-2.5">
                   <div className={`size-10 rounded-lg ${item.color} flex items-center justify-center`}>
@@ -685,8 +733,114 @@ export default function HeroSection() {
 
             <div className="inline-flex items-center gap-1.5 text-white text-xs">
               <CheckCircle2 className="size-3.5" />
-              100% Free for Tenants
+              100% Free for Tenants &bull; First 1,000 PG Owners Get 1 Year Free* (*T&amp;C Apply)
             </div>
+          </FadeInSection>
+        </div>
+      </section>
+
+      {/* ===================== */}
+      {/* 9.5 FEEDBACK & REQUESTS */}
+      {/* ===================== */}
+      <section className="py-12 md:py-16 bg-background">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <SectionHeading
+            badge="We're Listening"
+            title="Share Feedback or"
+            highlight="Ask Us Anything"
+            description="Reviews, feature ideas, PG listing requests, or anything you want to tell our team — every submission is recorded and read directly by our founders."
+          />
+          <FadeInSection>
+            <Card className="border border-gold/25 shadow-gold-sm">
+              <CardContent className="p-5 sm:p-6 space-y-4">
+                {fbSent ? (
+                  <div className="text-center py-6 space-y-2">
+                    <CheckCircle2 className="size-10 text-emerald-500 mx-auto" />
+                    <h3 className="text-base font-bold text-foreground">Thank you! Recorded in StayEg OS.</h3>
+                    <p className="text-xs sm:text-sm text-muted-foreground max-w-md mx-auto">
+                      Our team reads every message and review as we verify PGs and roll out new features.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => setFbSent(false)} className="mt-2">
+                      Send another message
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {([
+                        ['GENERAL', 'Review / Feedback'],
+                        ['FEATURE_REQUEST', 'Suggest Feature'],
+                        ['COMMUNITY', 'City / Community Request'],
+                        ['PAYMENTS', 'List / Partner Query'],
+                      ] as const).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => setFbType(val)}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            fbType === val
+                              ? 'border-primary bg-primary text-white'
+                              : 'border-border bg-muted/40 text-muted-foreground hover:border-primary/40'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Rate StayEg">
+                      <span className="text-xs text-muted-foreground mr-1">Experience:</span>
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => setFbRating(s)}
+                          aria-label={`${s} star`}
+                          className="p-1"
+                        >
+                          <Star className={`size-5 ${s <= fbRating ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground/40'}`} />
+                        </button>
+                      ))}
+                    </div>
+                    <Textarea
+                      value={fbMessage}
+                      onChange={(e) => setFbMessage(e.target.value)}
+                      rows={3}
+                      maxLength={2000}
+                      placeholder="Tell us about your PG search, suggest a feature, request your city/PG to be added, or share an honest review..."
+                      className="rounded-xl text-sm"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Input
+                        value={fbName}
+                        onChange={(e) => setFbName(e.target.value)}
+                        placeholder="Your name (optional)"
+                        className="h-10 rounded-xl text-sm"
+                      />
+                      <Input
+                        type="email"
+                        value={fbEmail}
+                        onChange={(e) => setFbEmail(e.target.value)}
+                        placeholder="Email or contact (optional)"
+                        className="h-10 rounded-xl text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <button type="button" onClick={() => setCurrentView('OWNER_CLAIM')} className="text-primary font-semibold hover:underline">
+                          Claim your PG →
+                        </button>
+                        <button type="button" onClick={() => setCurrentView('CLAIM_OFFER')} className="text-primary font-semibold hover:underline">
+                          1-Yr Free Offer (*T&amp;C) →
+                        </button>
+                      </div>
+                      <Button onClick={submitPublicFeedback} disabled={fbSending} className="bg-primary hover:bg-primary/90 text-white rounded-xl px-6">
+                        {fbSending ? 'Sending...' : 'Submit'}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
           </FadeInSection>
         </div>
       </section>

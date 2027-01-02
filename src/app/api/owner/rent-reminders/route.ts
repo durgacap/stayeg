@@ -63,10 +63,11 @@ export async function POST(request: NextRequest) {
   const { data: bookings, error } = await query;
   if (error) return NextResponse.json({ error: 'Failed to load tenants' }, { status: 500 });
 
-  // Paid rent payments for the target month (payments of type RENT, completed)
+  // Paid rent payments for the target month (scoped to this owner's PGs)
   const { data: pays } = await supabase
     .from('payments')
     .select('user_id, pg_id, amount, status, paid_date, created_at')
+    .in('pg_id', pgIds)
     .eq('type', 'RENT')
     .in('status', ['COMPLETED', 'PAID']);
   const paidKeys = new Set(

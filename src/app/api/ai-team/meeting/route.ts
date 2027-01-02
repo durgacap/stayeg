@@ -15,6 +15,7 @@
  * Response: { success, agenda, participants, transcript: [{agentId,name,role,reply}], summary, moderator }
  */
 
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 import { NextRequest, NextResponse } from 'next/server';
 import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
@@ -82,7 +83,7 @@ async function authorize(request: NextRequest): Promise<{ ok: boolean; name?: st
   return { ok: true, name: auth.user.name || auth.user.email || 'founder' };
 }
 
-export async function POST(request: NextRequest) {
+async function _POSTHandler(request: NextRequest) {
   const auth = await authorize(request);
   if (!auth.ok) {
     return NextResponse.json({ error: 'Forbidden: the meeting room requires ADMIN or STAFF role' }, { status: 403 });
@@ -184,4 +185,9 @@ export async function POST(request: NextRequest) {
     moderator,
     heldAt: new Date().toISOString(),
   });
+}
+
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => _POSTHandler(request));
 }

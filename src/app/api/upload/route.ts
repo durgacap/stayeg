@@ -14,9 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { requireSession } from '@/lib/api-auth';
-
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+import { isPlaceholderSupabaseUrl } from '@/lib/supabase';
 
 const ALLOWED_BUCKETS = new Set([
   'pg-images',
@@ -36,7 +34,9 @@ export async function POST(request: NextRequest) {
     const auth = await requireSession(request);
     if ('error' in auth) return auth.error;
 
-    if (!SUPABASE_URL || !SERVICE_KEY) {
+    const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!supabaseUrl || !serviceKey || isPlaceholderSupabaseUrl(supabaseUrl)) {
       return NextResponse.json({ success: false, error: 'Storage is not configured' }, { status: 500 });
     }
 
@@ -62,7 +62,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const admin = createClient(SUPABASE_URL, SERVICE_KEY);
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
 
     // Build a collision-safe path: <userId>/<timestamp>-<random>.<ext>
     const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';

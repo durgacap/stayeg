@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/input-otp';
 import { useAppStore } from '@/store/use-app-store';
 import { FirebaseSignInButton } from '@/components/stayease/auth/firebase-sign-in-button';
+import { FirebaseEmailAuthCard } from '@/components/stayease/auth/firebase-email-auth-card';
 import type { User } from '@/lib/types';
 
 /* ───────── gradient button (outside render) ───────── */
@@ -635,7 +636,7 @@ export default function LoginPage() {
                                 />
                               </div>
                               <p className="text-[11px] text-muted-foreground">
-                                We&apos;ll email a REAL verification code to your inbox — no password needed
+                                Free email verification &amp; sign-in powered by Firebase Auth
                               </p>
                             </div>
 
@@ -652,6 +653,15 @@ export default function LoginPage() {
                                 </>
                               )}
                             </GradientButton>
+
+                            <div className="my-4 flex items-center gap-3">
+                              <div className="h-px flex-1 bg-border" />
+                              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                or email &amp; password
+                              </span>
+                              <div className="h-px flex-1 bg-border" />
+                            </div>
+                            <FirebaseEmailAuthCard />
                           </motion.div>
                         )}
                       </AnimatePresence>

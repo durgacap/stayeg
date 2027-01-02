@@ -44,6 +44,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import { useAppStore } from '@/store/use-app-store';
 import { fadeIn, slideUp, staggerContainer, staggerItem } from '@/lib/animations';
 
 // ---------------------------------------------------------------------------
@@ -108,9 +109,9 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
     ],
     tips: [
-      'Verified PGs undergo a physical inspection by the StayEg team — they are generally safer and more reliable.',
-      'Sort results by "Nearest", "Lowest Price", or "Highest Rated" to quickly find what suits you.',
-      'Enable location permissions to see PGs sorted by distance from your current position.',
+      '2,400+ real PGs are listed now and owner verification is underway — listings marked "Unverified" show indicative pricing, so always confirm with the owner.',
+      'Sort results by "Rating" or filter by budget, gender, and locality to quickly find what suits you.',
+      'Open any PG detail page to view surrounding malls, metro stations, hospitals, and daily essentials on the map.',
     ],
   },
   {
@@ -219,9 +220,9 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         number: 3,
-        title: 'Choose a Payment Method',
+        title: 'Pay Directly & Record Your Receipt',
         description:
-          'Select your preferred method: UPI, Credit/Debit Card, or Net Banking. UPI payments are instant — your payment is confirmed within seconds. Card and Net Banking may take up to 5 minutes to reflect.',
+          'StayEg charges ₹0 to tenants. Pay rent directly to your PG via UPI, cash, or bank transfer, then tap "Pay Rent" inside My Stay to submit the receipt so your history stays complete. In-app online checkout & card offers are coming soon.',
       },
       {
         number: 4,
@@ -348,15 +349,15 @@ const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         number: 3,
-        title: 'Complete KYC Verification',
+        title: 'Complete Your Profile Details',
         description:
-          'KYC (Know Your Customer) verification is mandatory for booking a PG on StayEg. Navigate to the "KYC" section and upload clear photos or scans of your Aadhaar card (front and back) and PAN card. Ensure all details are legible and the images are not blurry.',
+          'Keep your phone number, email, and emergency contact up to date in your Profile. Some PG owners may ask for ID proof directly at move-in as part of their house rules.',
       },
       {
         number: 4,
-        title: 'Wait for Verification',
+        title: 'Verification Status',
         description:
-          'After submitting your documents, the StayEg team verifies them within 24 hours. You will see a status indicator: "Pending" (yellow), "Verified" (green), or "Rejected" (red). If rejected, the reason is stated — fix the issue and re-upload.',
+          'Profile and KYC verification is being rolled out as we onboard verified PGs. You can still browse all 2,400+ listings and book for free right away.',
       },
       {
         number: 5,
@@ -379,9 +380,9 @@ const GUIDE_SECTIONS: GuideSection[] = [
     steps: [
       {
         number: 1,
-        title: 'Use the Emergency SOS Button',
+        title: 'Quick Emergency Helplines',
         description:
-          'The Support page has a prominent red SOS button. Tapping it shows emergency instructions and one-tap calling for Police (100), Ambulance (108), Women Helpline (1091), and Fire Department (101). Use this in genuine emergencies only.',
+          'The Support page lists one-tap calling for Police (100), Ambulance (108), Women Helpline (1091), and Fire Department (101). Use these immediately in genuine emergencies.',
       },
       {
         number: 2,
@@ -518,6 +519,7 @@ function SectionContent({ section }: { section: GuideSection }) {
 // ---------------------------------------------------------------------------
 
 export default function TenantUserGuide() {
+  const { setCurrentView } = useAppStore();
   const [expandedSections, setExpandedSections] = useState<string[]>(['search-find-pg']);
 
   const handleValueChange = (value: any) => {
@@ -671,10 +673,11 @@ export default function TenantUserGuide() {
                   Still need help?
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  If you couldn&apos;t find what you were looking for, reach out to our support team. We&apos;re available 24/7 to assist you with any questions or concerns.
+                  If you couldn&apos;t find what you were looking for, reach out via the Support page or share feedback — our team reads every message.
                 </p>
               </div>
               <Button
+                onClick={() => setCurrentView('TENANT_SUPPORT')}
                 className="bg-gradient-to-r from-brand-deep to-brand-teal hover:from-brand-deep/90 hover:to-brand-teal/90 text-white whitespace-nowrap shadow-sm"
               >
                 <PhoneCall className="size-4 mr-2" />

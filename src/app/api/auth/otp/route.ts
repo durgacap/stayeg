@@ -198,8 +198,8 @@ export async function POST(request: NextRequest) {
         data: {
           message: 'OTP sent successfully',
           expiresIn: OTP_EXPIRY_MS / 1000,
-          // Demo mode: return OTP so frontend can display it
-          demoOTP: otpCode,
+          // Never expose generated OTPs in production responses
+          ...(process.env.NODE_ENV !== 'production' ? { demoOTP: otpCode } : {}),
         },
       });
     }

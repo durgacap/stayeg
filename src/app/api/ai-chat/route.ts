@@ -19,11 +19,12 @@ import type { ChatMessage } from 'z-ai-web-dev-sdk';
 import { requireSession } from '@/lib/api-auth';
 import { agentModuleGate } from '@/lib/admin-access';
 import { llmChatComplete } from '@/lib/ai/llm';
+import { withFirebaseRequestContext } from '@/lib/firebase/request-context';
 
 // Allow the tool loop enough time on serverless hosts like Vercel.
 export const maxDuration = 60;
 
-const BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
+const DEFAULT_BASE = process.env.INTERNAL_API_BASE || 'http://127.0.0.1:3000';
 const MAX_ITERATIONS = 5;
 const MAX_TOOL_CHARS = 4000;
 const HISTORY_CAP = 16;
@@ -79,11 +80,20 @@ function daysOverdue(dueDateIso: unknown): number {
 
 interface ApiResult { ok: boolean; status: number; data: unknown }
 
-async function api(authorization: string, path: string, init?: { method?: string; body?: unknown }): Promise<ApiResult> {
+interface ApiAuthCtx {
+  baseUrl: string;
+  authorization: string;
+  firebaseToken: string;
+}
+
+async function api(auth: ApiAuthCtx, path: string, init?: { method?: string; body?: unknown }): Promise<ApiResult> {
   try {
-    const res = await fetch(`${BASE}${path}`, {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (auth.authorization) headers.Authorization = auth.authorization;
+    if (auth.firebaseToken) headers['X-Firebase-Id-Token'] = auth.firebaseToken;
+    const res = await fetch(`${auth.baseUrl}${path}`, {
       method: init?.method || 'GET',
-      headers: { 'Content-Type': 'application/json', Authorization: authorization },
+      headers,
       body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: 'no-store',
     });
@@ -136,7 +146,12 @@ function extractJson(raw: string): ModelTurn | null {
 // Tools
 // ────────────────────────────────────────────────────────────
 
-interface ToolCtx { userId: string; authHeader: string; pgs: { id: string; name: string }[]; lastUserMessage: string }
+interface ToolCtx {
+  userId: string;
+  auth: ApiAuthCtx;
+  pgs: { id: string; name: string }[];
+  lastUserMessage: string;
+}
 
 function resolvePg(ctx: ToolCtx, args: Record<string, unknown>): { pgId?: string; error?: string } {
   const given = str(args.pgId).trim();
@@ -158,8 +173,8 @@ function resolvePg(ctx: ToolCtx, args: Record<string, unknown>): { pgId?: string
   return { error: `Owner has ${ctx.pgs.length} PGs (${ctx.pgs.map((p) => p.name).join(', ')}). Ask which PG, or use the PG name in the answer.` };
 }
 
-async function fetchOwnerPgs(authorization: string, userId: string): Promise<{ id: string; name: string }[]> {
-  const res = await api(authorization, `/api/pgs?ownerId=${encodeURIComponent(userId)}`);
+async function fetchOwnerPgs(auth: ApiAuthCtx, userId: string): Promise<{ id: string; name: string }[]> {
+  const res = await api(auth, `/api/pgs?ownerId=${encodeURIComponent(userId)}`);
   if (!res.ok) return [];
   return asArray(res.data)
     .map((p) => ({ id: str(p.id), name: str(p.name) }))
@@ -186,7 +201,7 @@ function compactTenant(t: Record<string, unknown>): Record<string, unknown> {
 
 async function toolGetTenants(ctx: ToolCtx, args: Record<string, unknown>, topN: number, statusOverride?: string): Promise<Record<string, unknown>> {
   const status = statusOverride || (['ACTIVE', 'PENDING', 'ALL'].includes(str(args.status)) ? str(args.status) : 'ACTIVE');
-  const res = await api(ctx.authHeader, `/api/tenants?ownerId=${encodeURIComponent(ctx.userId)}&status=${status}`);
+  const res = await api(ctx.auth, `/api/tenants?ownerId=${encodeURIComponent(ctx.userId)}&status=${status}`);
   if (!res.ok) return errText(res, 'get_tenants');
   let rows = asArray(res.data);
   const name = str(args.name).trim().toLowerCase();
@@ -197,7 +212,7 @@ async function toolGetTenants(ctx: ToolCtx, args: Record<string, unknown>, topN:
 async function executeTool(tool: string, args: Record<string, unknown>, ctx: ToolCtx): Promise<Record<string, unknown>> {
   switch (tool) {
     case 'get_summary': {
-      const res = await api(ctx.authHeader, `/api/analytics?ownerId=${encodeURIComponent(ctx.userId)}`);
+      const res = await api(ctx.auth, `/api/analytics?ownerId=${encodeURIComponent(ctx.userId)}`);
       if (!res.ok) return errText(res, 'get_summary');
       const d = asRecord(res.data);
       const rentDue = asArray(d.rentDue).slice(0, 10).map((r) => ({
@@ -223,7 +238,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       const bookingId = str(args.bookingId);
       if (!bookingId) return { ok: false, error: 'bookingId is required' };
       const status = tool === 'approve_tenant' ? 'ACTIVE' : 'CANCELLED';
-      const res = await api(ctx.authHeader, '/api/tenants', { method: 'PUT', body: { bookingId, status } });
+      const res = await api(ctx.auth, '/api/tenants', { method: 'PUT', body: { bookingId, status } });
       if (!res.ok) return errText(res, tool);
       return { ok: true, message: `Booking ${bookingId} is now ${status}` };
     }
@@ -233,7 +248,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       if (!recordId) return { ok: false, error: 'recordId is required' };
       const body: Record<string, unknown> = { id: recordId, status: 'COMPLETED' };
       if (str(args.method)) body.method = str(args.method);
-      const res = await api(ctx.authHeader, '/api/rent-records', { method: 'PUT', body });
+      const res = await api(ctx.auth, '/api/rent-records', { method: 'PUT', body });
       if (!res.ok) return errText(res, 'mark_rent_paid');
       return { ok: true, recordId };
     }
@@ -241,7 +256,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
     case 'send_rent_reminders': {
       const body: Record<string, unknown> = {};
       if (ctx.pgs.length === 1) body.pgId = ctx.pgs[0].id;
-      const res = await api(ctx.authHeader, '/api/owner/rent-reminders', { method: 'POST', body });
+      const res = await api(ctx.auth, '/api/owner/rent-reminders', { method: 'POST', body });
       if (!res.ok) return errText(res, 'send_rent_reminders');
       const d = asRecord(res.data);
       return {
@@ -259,7 +274,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       if (pg.error) return { ok: false, error: pg.error };
       const category = EXPENSE_CATEGORIES.includes(str(args.category)) ? str(args.category) : 'OTHER';
       const date = /^\d{4}-\d{2}-\d{2}$/.test(str(args.date)) ? str(args.date) : todayIST().date;
-      const res = await api(ctx.authHeader, '/api/owner/expenses', {
+      const res = await api(ctx.auth, '/api/owner/expenses', {
         method: 'POST',
         body: { pgId: pg.pgId, date, category, amount, description: str(args.description).slice(0, 300), method: 'CASH' },
       });
@@ -271,7 +286,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       const pg = resolvePg(ctx, args);
       if (pg.error) return { ok: false, error: pg.error };
       const month = /^\d{4}-\d{2}$/.test(str(args.month)) ? str(args.month) : todayIST().date.slice(0, 7);
-      const res = await api(ctx.authHeader, `/api/owner/expenses?ownerId=${encodeURIComponent(ctx.userId)}&pgId=${pg.pgId}&month=${month}`);
+      const res = await api(ctx.auth, `/api/owner/expenses?ownerId=${encodeURIComponent(ctx.userId)}&pgId=${pg.pgId}&month=${month}`);
       if (!res.ok) return errText(res, 'get_expenses');
       const d = asRecord(res.data);
       const s = asRecord(d.summary);
@@ -291,7 +306,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       if (num(args.quantity) <= 0 && args.quantity !== 0) return { ok: false, error: 'quantity must be a number — ask the owner if missing' };
       const pg = resolvePg(ctx, args);
       if (pg.error) return { ok: false, error: pg.error };
-      const res = await api(ctx.authHeader, '/api/owner/inventory', {
+      const res = await api(ctx.auth, '/api/owner/inventory', {
         method: 'POST',
         body: {
           pgId: pg.pgId, name,
@@ -307,7 +322,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       const all: Record<string, unknown>[] = [];
       const status = str(args.status);
       for (const pg of ctx.pgs) {
-        const res = await api(ctx.authHeader, `/api/complaints?pgId=${pg.id}${status ? `&status=${encodeURIComponent(status)}` : ''}`);
+        const res = await api(ctx.auth, `/api/complaints?pgId=${pg.id}${status ? `&status=${encodeURIComponent(status)}` : ''}`);
         if (res.ok) all.push(...asArray(res.data));
       }
       return {
@@ -325,7 +340,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       if (!COMPLAINT_STATUSES.includes(str(args.status))) return { ok: false, error: `status must be one of ${COMPLAINT_STATUSES.join('/')}` };
       const body: Record<string, unknown> = { id, status: str(args.status) };
       if (str(args.resolution)) body.resolution = str(args.resolution);
-      const res = await api(ctx.authHeader, '/api/complaints', { method: 'PUT', body });
+      const res = await api(ctx.auth, '/api/complaints', { method: 'PUT', body });
       if (!res.ok) return errText(res, 'update_complaint');
       return { ok: true, id, status: str(args.status) };
     }
@@ -333,7 +348,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
     case 'get_menu': {
       const pg = resolvePg(ctx, args);
       if (pg.error) return { ok: false, error: pg.error };
-      const res = await api(ctx.authHeader, `/api/owner/menu?pgId=${pg.pgId}`);
+      const res = await api(ctx.auth, `/api/owner/menu?pgId=${pg.pgId}`);
       if (!res.ok) return errText(res, 'get_menu');
       let entries = asArray(asRecord(res.data).entries);
       if (args.dayOfWeek !== undefined && args.dayOfWeek !== null && str(args.dayOfWeek) !== '') {
@@ -345,7 +360,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
     case 'get_wifi': {
       const pg = resolvePg(ctx, args);
       if (pg.error) return { ok: false, error: pg.error };
-      const res = await api(ctx.authHeader, `/api/owner/ops-settings?pgId=${pg.pgId}`);
+      const res = await api(ctx.auth, `/api/owner/ops-settings?pgId=${pg.pgId}`);
       if (!res.ok) return errText(res, 'get_wifi');
       const s = asRecord(asRecord(res.data).settings);
       return {
@@ -359,7 +374,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
     case 'set_wifi': {
       const pg = resolvePg(ctx, args);
       if (pg.error) return { ok: false, error: pg.error };
-      const cur = await api(ctx.authHeader, `/api/owner/ops-settings?pgId=${pg.pgId}`);
+      const cur = await api(ctx.auth, `/api/owner/ops-settings?pgId=${pg.pgId}`);
       const s = cur.ok ? asRecord(asRecord(cur.data).settings) : {};
       const body: Record<string, unknown> = {
         pgId: pg.pgId,
@@ -372,7 +387,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       };
       if (typeof args.wifiName === 'string') body.wifiName = args.wifiName.slice(0, 120);
       if (typeof args.wifiPassword === 'string') body.wifiPassword = args.wifiPassword.slice(0, 120);
-      const res = await api(ctx.authHeader, '/api/owner/ops-settings', { method: 'PUT', body });
+      const res = await api(ctx.auth, '/api/owner/ops-settings', { method: 'PUT', body });
       if (!res.ok) return errText(res, 'set_wifi');
       return { ok: true, wifiName: str(body.wifiName), wifiPasswordSet: str(body.wifiPassword).length > 0 };
     }
@@ -385,7 +400,7 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
       if (pg.error) return { ok: false, error: pg.error };
       const names = Array.isArray(args.tenantNames) ? args.tenantNames.map(str).filter(Boolean) : [];
       if (names.length > 0) {
-        const tRes = await api(ctx.authHeader, `/api/tenants?ownerId=${encodeURIComponent(ctx.userId)}&status=ACTIVE`);
+        const tRes = await api(ctx.auth, `/api/tenants?ownerId=${encodeURIComponent(ctx.userId)}&status=ACTIVE`);
         const rows = tRes.ok ? asArray(tRes.data) : [];
         const tenantIds: string[] = [];
         const matched: string[] = [];
@@ -395,14 +410,14 @@ async function executeTool(tool: string, args: Record<string, unknown>, ctx: Too
           if (hit) { tenantIds.push(str(hit.id)); matched.push(str(hit.name)); }
         }
         if (tenantIds.length === 0) return { ok: false, error: `No active tenant matched: ${names.join(', ')}` };
-        const res = await api(ctx.authHeader, '/api/owner/announcements', {
+        const res = await api(ctx.auth, '/api/owner/announcements', {
           method: 'POST', body: { pgId: pg.pgId, title, message, audience: 'SELECTED', tenantIds },
         });
         if (!res.ok) return errText(res, 'broadcast');
         const d = asRecord(res.data);
         return { ok: true, audience: 'SELECTED', matched: names.length, deliveredCount: d.deliveredCount };
       }
-      const res = await api(ctx.authHeader, '/api/owner/announcements', {
+      const res = await api(ctx.auth, '/api/owner/announcements', {
         method: 'POST', body: { pgId: pg.pgId, title, message, audience: 'ALL' },
       });
       if (!res.ok) return errText(res, 'broadcast');
@@ -485,7 +500,7 @@ function tenantSystemPrompt(lang: string): string {
 // Handlers
 // ────────────────────────────────────────────────────────────
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const lang = LANG_NAMES[String(body?.language)] ? String(body.language) : 'en';
   try {
@@ -508,7 +523,11 @@ export async function POST(request: NextRequest) {
       .slice(-HISTORY_CAP);
 
     const context = body?.context === 'tenant' ? 'tenant' : 'owner';
-    const authHeader = request.headers.get('authorization') || '';
+    const apiAuth: ApiAuthCtx = {
+      baseUrl: process.env.INTERNAL_API_BASE || request.nextUrl.origin || DEFAULT_BASE,
+      authorization: request.headers.get('authorization') || '',
+      firebaseToken: request.headers.get('x-firebase-id-token') || '',
+    };
 
     // ── Tenant context: single call, no tools ──
     if (context === 'tenant') {
@@ -533,8 +552,8 @@ export async function POST(request: NextRequest) {
 
     const ctx: ToolCtx = {
       userId: auth.user.id,
-      authHeader,
-      pgs: await fetchOwnerPgs(authHeader, auth.user.id),
+      auth: apiAuth,
+      pgs: await fetchOwnerPgs(apiAuth, auth.user.id),
       lastUserMessage: [...history].reverse().find((m) => m.role === 'user')?.content || '',
     };
 
@@ -596,4 +615,8 @@ export async function POST(request: NextRequest) {
     console.error('AI chat error:', error);
     return NextResponse.json({ success: false, reply: FALLBACK_TEXT[lang], fallback: true });
   }
+}
+
+export async function POST(request: NextRequest) {
+  return withFirebaseRequestContext(request, () => handlePost(request));
 }
